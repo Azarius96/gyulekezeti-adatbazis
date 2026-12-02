@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
@@ -27,6 +28,8 @@ interface JelentesAdatok {
   csaladokSzama: number;
   csaladokEgyezoVallasu: number;
   csaladokVegyesVallasu: number;
+  csaladokVegyesNevbol: number;
+  csaladokVegyesKezi: number;
   csaladokOzvegy: number;
   csaladokEgyedulallo: number;
   hazassagokSzama: number;
@@ -98,11 +101,16 @@ export function LelekszamJelentes() {
           <div className="card stack">
             <strong>Családok vallási/családi bontása</strong>
             <div className="row" style={{ flexWrap: "wrap", gap: 24 }}>
-              <BontasSor label="Egyező vallású" ertek={data.csaladokEgyezoVallasu} />
-              <BontasSor label="Vegyes vallású" ertek={data.csaladokVegyesVallasu} />
+              <BontasSor label="Egyező vallású" ertek={data.csaladokEgyezoVallasu} to={`/haztartasok?gyulekezetId=${activeGyulekezetId}&csv=EGYEZO`} />
+              <BontasSor label="Vegyes vallású" ertek={data.csaladokVegyesVallasu} to={`/haztartasok?gyulekezetId=${activeGyulekezetId}&csv=VEGYES`} />
               <BontasSor label="Özvegy" ertek={data.csaladokOzvegy} />
               <BontasSor label="Egyedülálló" ertek={data.csaladokEgyedulallo} />
             </div>
+            <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+              A szám a vegyes vallású családokra kattintva a háztartások listáját nyitja meg, ahol minden családnál átállítható. A vegyes
+              családok közül {data.csaladokVegyesNevbol} a román hangzású nevekből következik (vallás nincs rögzítve), {data.csaladokVegyesKezi} kézzel
+              van megadva; a többi a rögzített vallásból vagy a más vallású házastársból adódik.
+            </span>
           </div>
 
           <div className="card stack">
@@ -145,11 +153,18 @@ function StatCardEgyutt({ label, ertek }: { label: string; ertek: number }) {
   );
 }
 
-function BontasSor({ label, ertek }: { label: string; ertek: number }) {
-  return (
-    <div>
+function BontasSor({ label, ertek, to }: { label: string; ertek: number; to?: string }) {
+  const tartalom = (
+    <>
       <div style={{ fontFamily: "var(--font-display)", fontSize: "var(--font-size-lg)", fontWeight: 700 }}>{ertek}</div>
-      <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{label}</div>
-    </div>
+      <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{label}{to ? " →" : ""}</div>
+    </>
+  );
+  return to ? (
+    <Link to={to} style={{ color: "inherit", textDecoration: "none" }} title="A családok listájának megnyitása">
+      {tartalom}
+    </Link>
+  ) : (
+    <div>{tartalom}</div>
   );
 }

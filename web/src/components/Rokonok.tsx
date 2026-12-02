@@ -39,6 +39,7 @@ export function SzerepRokonok({
   gyermekek,
   nagyszulok = [],
   unokak = [],
+  testverek = [],
   hazastarsak = [],
   nem,
 }: {
@@ -48,16 +49,19 @@ export function SzerepRokonok({
   gyermekek: RokonRef[];
   nagyszulok?: RokonRef[];
   unokak?: RokonRef[];
+  /** A testvérek: ugyanazon szülő(k) többi gyermeke (rögzített szülő-gyermek kapcsolatokból). */
+  testverek?: RokonRef[];
   /** Az (élő, rögzített vagy háztartási szerepből következő) házastárs(ak) - kattintható névvel, "Férje:" / "Felesége:" címkével. */
   hazastarsak?: RokonRef[];
   nem?: "FERFI" | "NO" | null;
 }) {
-  if (!fiatal && szulok.length + gyermekek.length + nagyszulok.length + unokak.length + hazastarsak.length === 0) return null;
+  if (!fiatal && szulok.length + gyermekek.length + nagyszulok.length + unokak.length + testverek.length + hazastarsak.length === 0) return null;
   return (
     <div style={{ fontSize: "var(--font-size-sm)", marginTop: 4, display: "flex", flexWrap: "wrap", gap: "2px 18px" }}>
       {hazastarsak.length > 0 && <Nevek cimke={nem === "FERFI" ? "Felesége" : nem === "NO" ? "Férje" : "Házastársa"} emberek={hazastarsak} />}
       <Nevek cimke="Gyerekei" emberek={gyermekek} />
       <Nevek cimke="Szülei" emberek={szulok} ures={fiatal ? "nincs rögzítve" : undefined} />
+      <Nevek cimke="Testvérei" emberek={testverek} />
       <Nevek cimke="Nagyszülei" emberek={nagyszulok} />
       <Nevek cimke="Unokái" emberek={unokak} />
     </div>

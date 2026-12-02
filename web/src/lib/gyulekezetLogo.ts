@@ -7,13 +7,22 @@ export const LOGO_MAX_PX = 256;
 /** A tárolt kép célmérete bájtban (a szerver felső korlátja ~110 KB). */
 const LOGO_CEL_BAJT = 60_000;
 
+/**
+ * A fájlt data: címként tölti be (nem blob:-ként): a szerver tartalombiztonsági szabálya (CSP) a képeknél csak a saját
+ * eredetet és a data: címeket engedi, a blob: címet tiltja.
+ */
 function kepBetolt(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("A kép nem olvasható (PNG, JPEG, WebP vagy SVG legyen)")); };
-    img.src = url;
+    const hiba = () => reject(new Error("A kép nem olvasható (PNG, JPEG, WebP vagy SVG legyen)"));
+    const olvaso = new FileReader();
+    olvaso.onerror = hiba;
+    olvaso.onload = () => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = hiba;
+      img.src = String(olvaso.result);
+    };
+    olvaso.readAsDataURL(file);
   });
 }
 

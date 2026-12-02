@@ -11,6 +11,7 @@ import { PageLoader } from "../components/Loading";
 import { memberHighlight, reszfizetesSzoveg, CSALADI_ALLAPOT_NEVEK, type CsaladiAllapot, ownGyulekezetIds, canEditGyulekezet, tartozasSzoveg, type TartozasEv, type DuesResult, type Gyulekezet } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { age as calcAge } from "../lib/age";
+import { VallasTipusGomb } from "../components/CsaladVallas";
 import { SzerepKerdes, type SzerepKerdesAdat, type HaztartasiSzerep } from "../components/SzerepKerdes";
 import { MezoLista, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, uresErtekek, torzsBol } from "../components/AnyakonyviMezok";
 import { szemelyNev, szuletesiSorrend } from "../lib/nev";
@@ -44,6 +45,8 @@ interface HouseholdView {
   address: { telepules: string; utca: string; hazszam: string; emeletAjto: string | null; iranyitoszam: string | null };
   tobbCsaladEzenACimen: boolean;
   vallasTipus: string;
+  vallasForras?: string;
+  vallasIndok?: string;
   tagok: HouseholdMemberTag[];
 }
 
@@ -60,10 +63,11 @@ const FILTER_LABELS: Record<string, (v: string) => string> = {
   vallas: (v) => `Vallás: ${v}`,
   csall: (v) => `Családi állapot: ${CSALADI_ALLAPOT_NEVEK[v as CsaladiAllapot] ?? v}`,
   hiany: () => "Nincs születési dátuma",
+  csv: (v) => (v === "VEGYES" ? "Vegyes vallású családok" : "Egyező vallású családok"),
 };
 
 /** Ezek a szűrők a böngészőben, a már betöltött listán dolgoznak - nem kerülnek a szerver felé. */
-const KLIENS_KULCSOK = ["rendez", "kisk", "idos", "csall", "vallas", "hiany"];
+const KLIENS_KULCSOK = ["rendez", "kisk", "idos", "csall", "vallas", "hiany", "csv"];
 
 function DuesBadge({ dues, becsult }: { dues: DuesResult; becsult?: boolean }) {
   if (dues.korsav === null) {
@@ -260,6 +264,7 @@ export function Households() {
     csall: searchParams.get("csall") ?? "",
     vallas: searchParams.get("vallas") ?? "",
     hiany: (searchParams.get("hiany") ?? "") as SzuroBeallitas["hiany"],
+    csv: (searchParams.get("csv") ?? "") as SzuroBeallitas["csv"],
   };
   function setSzuro(kulcs: keyof SzuroBeallitas, ertek: string) {
     const params = new URLSearchParams(searchParams);
@@ -407,6 +412,14 @@ export function Households() {
               ))}
             </select>
           </div>
+          <div className="field" style={{ minWidth: 190 }}>
+            <label htmlFor="csv">A család vallása</label>
+            <select id="csv" value={szuro.csv} onChange={(e) => setSzuro("csv", e.target.value)}>
+              <option value="">Mind</option>
+              <option value="VEGYES">Vegyes vallású családok</option>
+              <option value="EGYEZO">Egyező vallású családok</option>
+            </select>
+          </div>
           <div className="field" style={{ minWidth: 200 }}>
             <label htmlFor="hiany">Adathiány</label>
             <select id="hiany" value={szuro.hiany} onChange={(e) => setSzuro("hiany", e.target.value)}>
@@ -507,11 +520,16 @@ export function Households() {
                     }}
                   >
                     {addressText}{" "}
-                    {h.vallasTipus === "VEGYES" && (
-                      <>
-                        <span className="badge" style={{ background: "rgba(255, 159, 10, 0.16)", color: "#ffb340", fontWeight: 600 }}>vegyes vallású család</span>{" "}
-                      </>
-                    )}
+                    <VallasTipusGomb
+                      householdId={h.id}
+                      tipus={h.vallasTipus}
+                      forras={h.vallasForras}
+                      indok={h.vallasIndok}
+                      canEdit={canEdit}
+                      onChanged={(tipus, forras, indok) =>
+                        setHouseholds((lista) => lista.map((x) => (x.id === h.id ? { ...x, vallasTipus: tipus, vallasForras: forras, vallasIndok: indok } : x)))
+                      }
+                    />{" "}
                     <span style={{ color: "var(--color-text-muted)", fontWeight: 400, fontSize: "var(--font-size-sm)" }}>
                       — a teljes család megtekintése →
                     </span>

@@ -7,6 +7,7 @@ import { loadDuesBandsByYear, computeMemberDuesInfo } from "./duesCalc.js";
 import { ageOn } from "../lib/age.js";
 import { kapcsolatokHaztartasbol, hazassagokHaztartasbol } from "./family.js";
 import { matchesAllWords } from "../lib/search.js";
+import { csaladVallasBesorolas } from "../lib/vallasTipus.js";
 
 const memberPersonSelect = {
   id: true,
@@ -64,17 +65,6 @@ function memberMatchesFilters(
   return true;
 }
 
-function vallasokOfMembers(members: { person: { vallas: string | null; marriagesA: { kulsoHazastarsVallasa: string | null; masVallasu: boolean }[]; marriagesB: { kulsoHazastarsVallasa: string | null; masVallasu: boolean }[] } }[]) {
-  const vallasok = new Set<string>();
-  for (const m of members) {
-    if (m.person.vallas) vallasok.add(m.person.vallas);
-    for (const marr of m.person.marriagesA) if (marr.kulsoHazastarsVallasa) vallasok.add(marr.kulsoHazastarsVallasa);
-    for (const marr of m.person.marriagesB) if (marr.kulsoHazastarsVallasa) vallasok.add(marr.kulsoHazastarsVallasa);
-    if ([...m.person.marriagesA, ...m.person.marriagesB].some((x) => x.masVallasu)) { vallasok.add("__sajat__"); vallasok.add("__mas_vallasu_hazastars__"); }
-  }
-  return vallasok;
-}
-
 export async function householdRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAuth);
 
@@ -96,7 +86,7 @@ export async function householdRoutes(app: FastifyInstance) {
     }
 
     const bandsByYear = await loadDuesBandsByYear(household.gyulekezetId);
-    const vallasTipus = household.vallasTipusManualis ?? (vallasokOfMembers(household.members).size <= 1 ? "EGYEZO" : "VEGYES");
+    const vallasBesorolas = csaladVallasBesorolas(household.vallasTipusManualis, household.members.map((m) => m.person));
 
     // Rokoni kapcsolatok tagonként: a gyereknek a szülei, a szülőnek a gyerekei ÉS a saját szülei is
     const tagIds = household.members.map((m) => m.personId);
@@ -110,11 +100,18 @@ export async function householdRoutes(app: FastifyInstance) {
       prisma.familyLink.findMany({ where: { childId: { in: szuloLinkek.map((l) => l.parentId) } }, include: { parent: { select: rokonSelect } } }),
       prisma.familyLink.findMany({ where: { parentId: { in: gyerekLinkek.map((l) => l.childId) } }, include: { child: { select: rokonSelect } } }),
     ]);
+    // Testvérek: ugyanazon szülő(k) többi gyermeke (a rögzített szülő-gyermek kapcsolatokból, a tag saját magát nem számítva)
+    const testverLinkek = await prisma.familyLink.findMany({
+      where: { parentId: { in: szuloLinkek.map((l) => l.parentId) } },
+      include: { child: { select: rokonSelect } },
+    });
     const egyedi = <T extends { id: string }>(lista: T[]) => Array.from(new Map(lista.map((x) => [x.id, x])).values());
 
     return {
       ...household,
-      vallasTipus,
+      vallasTipus: vallasBesorolas.tipus,
+      vallasForras: vallasBesorolas.forras,
+      vallasIndok: vallasBesorolas.indok,
       members: household.members.map((m) => ({
         ...m,
         ...computeMemberDuesInfo(m.person, bandsByYear),
@@ -122,6 +119,9 @@ export async function householdRoutes(app: FastifyInstance) {
         gyermekek: gyerekLinkek.filter((l) => l.parentId === m.personId).map((l) => l.child),
         nagyszulok: egyedi(
           szuloLinkek.filter((l) => l.childId === m.personId).flatMap((sz) => nagyszuloLinkek.filter((n) => n.childId === sz.parentId).map((n) => n.parent))
+        ),
+        testverek: egyedi(
+          szuloLinkek.filter((l) => l.childId === m.personId).flatMap((sz) => testverLinkek.filter((t) => t.parentId === sz.parentId && t.childId !== m.personId).map((t) => t.child))
         ),
         unokak: egyedi(
           gyerekLinkek.filter((l) => l.parentId === m.personId).flatMap((gy) => unokaLinkek.filter((u) => u.parentId === gy.childId).map((u) => u.child))
@@ -218,7 +218,7 @@ export async function householdRoutes(app: FastifyInstance) {
 
     const result = [];
     for (const h of households) {
-      const vallasTipus = h.vallasTipusManualis ?? (vallasokOfMembers(h.members).size <= 1 ? "EGYEZO" : "VEGYES");
+      const vallasBesorolas = csaladVallasBesorolas(h.vallasTipusManualis, h.members.map((m) => m.person));
       const bandsByYear = await getDuesBands(h.gyulekezetId);
       const matching = matchingMembersByHousehold.get(h.id);
       const membersToShow = matching && matching.length > 0 ? matching : h.members;
@@ -228,7 +228,9 @@ export async function householdRoutes(app: FastifyInstance) {
         gyulekezetId: h.gyulekezetId,
         address: h.address,
         tobbCsaladEzenACimen: (addressCounts.get(h.addressId) ?? 0) > 1,
-        vallasTipus,
+        vallasTipus: vallasBesorolas.tipus,
+        vallasForras: vallasBesorolas.forras,
+        vallasIndok: vallasBesorolas.indok,
         tagok: membersToShow.map((m) => ({
           ...m.person,
           szerep: m.szerep,
@@ -342,7 +344,12 @@ export async function householdRoutes(app: FastifyInstance) {
   app.put("/api/households/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
     const parsed = z
-      .object({ csaladkonyviSzam: z.string().optional().nullable(), csaladkonyviHivatkozas: z.string().optional().nullable() })
+      .object({
+        csaladkonyviSzam: z.string().optional().nullable(),
+        csaladkonyviHivatkozas: z.string().optional().nullable(),
+        // Kézi besorolás: EGYEZO / VEGYES; null = automatikus (vallás- és névalapú következtetés)
+        vallasTipusManualis: z.enum(["EGYEZO", "VEGYES"]).nullable().optional(),
+      })
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const household = await prisma.household.findUnique({ where: { id } });
@@ -354,6 +361,7 @@ export async function householdRoutes(app: FastifyInstance) {
       data: {
         ...(parsed.data.csaladkonyviSzam !== undefined ? { csaladkonyviSzam: parsed.data.csaladkonyviSzam?.trim() || null } : {}),
         ...(parsed.data.csaladkonyviHivatkozas !== undefined ? { csaladkonyviHivatkozas: parsed.data.csaladkonyviHivatkozas?.trim() || null } : {}),
+        ...(parsed.data.vallasTipusManualis !== undefined ? { vallasTipusManualis: parsed.data.vallasTipusManualis } : {}),
       },
     });
   });

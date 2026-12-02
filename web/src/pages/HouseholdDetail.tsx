@@ -7,6 +7,7 @@ import { useReloadOnPayment } from "../context/PaymentSessionContext";
 import { memberHighlight, reszfizetesSzoveg, CSALADI_ALLAPOT_NEVEK, canEditGyulekezet, tartozasSzoveg, type CsaladiAllapot, type TartozasEv, type DuesResult } from "../lib/types";
 import { age as calcAge } from "../lib/age";
 import { useAuth } from "../context/AuthContext";
+import { CsaladVallasValaszto } from "../components/CsaladVallas";
 import { SzerepRokonok, type RokonRef } from "../components/Rokonok";
 import { szemelyNev, szuletesiSorrend } from "../lib/nev";
 
@@ -16,6 +17,7 @@ interface HouseholdMemberView {
   szulok: RokonRef[];
   gyermekek: RokonRef[];
   nagyszulok: RokonRef[];
+  testverek: RokonRef[];
   unokak: RokonRef[];
   egyhazfenntarto: DuesResult;
   fizetveIdenre: boolean;
@@ -45,6 +47,9 @@ interface HouseholdView {
   nev: string | null;
   gyulekezetId: string;
   vallasTipus: string;
+  vallasTipusManualis?: string | null;
+  vallasForras?: string;
+  vallasIndok?: string;
   address: { telepules: string; utca: string; hazszam: string; emeletAjto: string | null };
   members: HouseholdMemberView[];
 }
@@ -169,9 +174,14 @@ export function HouseholdDetail() {
       <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>
         {household.nev ?? `${household.address.telepules}, ${household.address.utca} ${household.address.hazszam}`}
       </h1>
-      {household.vallasTipus === "VEGYES" && (
-        <span className="badge" style={{ background: "rgba(255, 159, 10, 0.16)", color: "#ffb340", fontWeight: 600 }}>vegyes vallású család</span>
-      )}
+      <CsaladVallasValaszto
+        householdId={household.id}
+        kezi={household.vallasTipusManualis}
+        tipus={household.vallasTipus}
+        indok={household.vallasIndok}
+        canEdit={canEdit}
+        onSaved={load}
+      />
       {household.nev && (
         <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
           {household.address.telepules}, {household.address.utca} {household.address.hazszam}
@@ -246,7 +256,7 @@ export function HouseholdDetail() {
                   </span>
                 )}
               </Link>
-                <SzerepRokonok fiatal={age !== null && age < 18} szulok={m.szulok} gyermekek={m.gyermekek} nagyszulok={m.nagyszulok} unokak={m.unokak} />
+                <SzerepRokonok fiatal={age !== null && age < 18} szulok={m.szulok} gyermekek={m.gyermekek} nagyszulok={m.nagyszulok} testverek={m.testverek} unokak={m.unokak} />
               </div>
               {canEdit ? (
                 <CsaladiAllapotEditor personId={m.person.id} allapot={m.person.csaladiAllapot} onChanged={load} />

@@ -62,6 +62,28 @@ export async function giftsRoutes(app: FastifyInstance) {
     return rows.map((o) => ({ id: o.id, nev: o.nev, datum: dayString(o.datum), onresz: Number(o.onresz), ...osszesito(o.recipients) }));
   });
 
+  // Egy személy kapott ajándékai (alkalmanként, a legfrissebb elöl): a személy adatlapján az Adomány résznél jelenik meg.
+  app.get("/api/persons/:id/gifts", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const person = await prisma.person.findUnique({ where: { id }, select: { gyulekezetId: true } });
+    if (!person) return reply.code(404).send({ error: "Nem található" });
+    if (!(await canAccessGyulekezet(req.currentUser!, person.gyulekezetId))) return reply.code(403).send({ error: "Nincs jogosultság" });
+    const rows = await prisma.giftRecipient.findMany({
+      where: { personId: id },
+      select: { ...recipientSelect, occasion: { select: { id: true, nev: true, datum: true, onresz: true } } },
+    });
+    return rows
+      .map((r) => ({
+        occasionId: r.occasion.id,
+        nev: r.occasion.nev,
+        datum: dayString(r.occasion.datum),
+        ev: r.occasion.datum.getUTCFullYear(),
+        onresz: Number(r.occasion.onresz),
+        ...allapot(r),
+      }))
+      .sort((x, y) => y.datum.localeCompare(x.datum));
+  });
+
   const occasionBody = z.object({ nev: z.string().trim().min(1).max(120), datum: z.string().regex(isoDay), onresz: z.number().min(0).max(1_000_000) });
 
   app.post("/api/gift-occasions", async (req, reply) => {

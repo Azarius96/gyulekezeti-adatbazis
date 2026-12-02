@@ -22,9 +22,11 @@ export interface SzuroBeallitas {
   vallas: string;
   /** csak azok a személyek, akiknek hiányzik a születési dátuma */
   hiany: "" | "van";
+  /** csak a vegyes / csak az egyező vallású családok (a háztartás szintű besorolás szerint) */
+  csv: "" | "VEGYES" | "EGYEZO";
 }
 
-export const URES_SZURO: SzuroBeallitas = { rendez: "cim", kisk: "", idos: "", csall: "", vallas: "", hiany: "" };
+export const URES_SZURO: SzuroBeallitas = { rendez: "cim", kisk: "", idos: "", csall: "", vallas: "", hiany: "", csv: "" };
 
 export interface SzuroTag {
   vezeteknev: string;
@@ -78,9 +80,10 @@ function cimSorrend<T extends SzuroTag>(a: SzuroHaztartas<T>, b: SzuroHaztartas<
 
 export function szurRendez<T extends SzuroTag, H extends SzuroHaztartas<T>>(lista: H[], s: SzuroBeallitas, kor: (t: T) => number | null): H[] {
   // Személy szintű szűrés: a háztartásnál csak a megfelelő SZEMÉLYEK maradnak; akinek senkije sem felel meg, kimarad.
+  const csaladSzurt = s.csv ? lista.filter((h) => h.vallasTipus === s.csv) : lista;
   const szurt: H[] = aktivSzemelySzuro(s)
-    ? lista.map((h) => ({ ...h, tagok: h.tagok.filter((t) => !t.elhunyt && szemelyMegfelel(t, s, kor)) })).filter((h) => h.tagok.length > 0)
-    : lista;
+    ? csaladSzurt.map((h) => ({ ...h, tagok: h.tagok.filter((t) => !t.elhunyt && szemelyMegfelel(t, s, kor)) })).filter((h) => h.tagok.length > 0)
+    : csaladSzurt;
   const nevKulcs = (h: H) => h.nev ?? (h.tagok[0] ? `${h.tagok[0].vezeteknev} ${h.tagok[0].keresztnev}` : "");
   const rendezo: Record<Rendezes, (a: H, b: H) => number> = {
     cim: cimSorrend,

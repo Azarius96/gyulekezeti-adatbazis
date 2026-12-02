@@ -6,6 +6,7 @@ import { canAccessGyulekezet } from "../auth/scope.js";
 import { computeEligibleVoters, suggestSigners } from "./valasztok.routes.js";
 import { getDuesBandsForYear, resolveDuesForYear } from "./duesCalc.js";
 import { ageOn } from "../lib/age.js";
+import { csaladVallasBesorolas } from "../lib/vallasTipus.js";
 
 interface NemBontas {
   ferfi: number;
@@ -141,6 +142,9 @@ async function computeLelekszamAdatok(gyulekezetId: string, ev: number) {
           select: {
             person: {
               select: {
+                vezeteknev: true,
+                leanykoriNev: true,
+                keresztnev: true,
                 vallas: true,
                 elhunyt: true,
                 csaladiAllapot: true,
@@ -198,19 +202,18 @@ async function computeLelekszamAdatok(gyulekezetId: string, ev: number) {
 
   let csaladokEgyezoVallasu = 0;
   let csaladokVegyesVallasu = 0;
+  let csaladokVegyesNevbol = 0; // ebből csak a román hangzású nevek alapján következtetett
+  let csaladokVegyesKezi = 0; // ebből a lelkész által kézzel megadott
   let csaladokOzvegy = 0;
   let csaladokEgyedulallo = 0;
   for (const h of households) {
-    const vallasok = new Set<string>();
-    for (const m of h.members) {
-      if (m.person.vallas) vallasok.add(m.person.vallas);
-      for (const marr of m.person.marriagesA) if (marr.kulsoHazastarsVallasa) vallasok.add(marr.kulsoHazastarsVallasa);
-      for (const marr of m.person.marriagesB) if (marr.kulsoHazastarsVallasa) vallasok.add(marr.kulsoHazastarsVallasa);
-      if ([...m.person.marriagesA, ...m.person.marriagesB].some((x) => x.masVallasu)) { vallasok.add("__sajat__"); vallasok.add("__mas_vallasu_hazastars__"); }
+    const besorolas = csaladVallasBesorolas(h.vallasTipusManualis, h.members.map((m) => m.person));
+    if (besorolas.tipus === "EGYEZO") csaladokEgyezoVallasu++;
+    else {
+      csaladokVegyesVallasu++;
+      if (besorolas.forras === "NEV") csaladokVegyesNevbol++;
+      if (besorolas.forras === "KEZI") csaladokVegyesKezi++;
     }
-    const tipus = h.vallasTipusManualis ?? (vallasok.size <= 1 ? "EGYEZO" : "VEGYES");
-    if (tipus === "EGYEZO") csaladokEgyezoVallasu++;
-    else csaladokVegyesVallasu++;
 
     const eloHaztartasTagok = h.members.filter((m) => !m.person.elhunyt);
     if (eloHaztartasTagok.length === 1) {
@@ -241,6 +244,8 @@ async function computeLelekszamAdatok(gyulekezetId: string, ev: number) {
     csaladokSzama: households.length,
     csaladokEgyezoVallasu,
     csaladokVegyesVallasu,
+    csaladokVegyesNevbol,
+    csaladokVegyesKezi,
     csaladokOzvegy,
     csaladokEgyedulallo,
     hazassagokSzama: hazassagok.length,

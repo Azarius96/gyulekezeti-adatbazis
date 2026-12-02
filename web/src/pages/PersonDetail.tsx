@@ -1567,6 +1567,36 @@ function MoveAwayForm({
   );
 }
 
+interface KapottAjandek { occasionId: string; nev: string; datum: string; ev: number; onresz: number; igenyelt: boolean; fizetett: boolean; fizetettOsszeg: number | null }
+
+/** A személy kapott ajándékai (a Pénzügyek → Adományok és ajándékok kijelölései alapján): év, alkalom, igényelt / fizetett. Ha nincs, nem jelenik meg. */
+function KapottAjandekok({ personId }: { personId: string }) {
+  const [sorok, setSorok] = useState<KapottAjandek[]>([]);
+  useEffect(() => {
+    let aktiv = true;
+    api.get<KapottAjandek[]>(`/api/persons/${personId}/gifts`).then((r) => aktiv && setSorok(r)).catch(() => aktiv && setSorok([]));
+    return () => { aktiv = false; };
+  }, [personId]);
+  if (sorok.length === 0) return null;
+  return (
+    <div className="stack" style={{ gap: 6, borderTop: "1px solid var(--color-border)", paddingTop: 10 }}>
+      <strong>Kapott ajándék</strong>
+      {sorok.map((a) => (
+        <div key={a.occasionId} className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <span style={{ fontWeight: 700, minWidth: 44 }}>{a.ev}</span>
+          <span>{a.nev}</span>
+          <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{new Date(a.datum).toLocaleDateString("hu-HU")}</span>
+          {a.fizetett ? (
+            <span className="badge">fizetett{a.fizetettOsszeg !== null ? `: ${a.fizetettOsszeg} lej` : ""}</span>
+          ) : a.igenyelt ? (
+            <span className="badge">igényelt</span>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function PersonDetail() {
   const { user } = useAuth();
   const { id } = useParams<{ id: string }>();
@@ -1765,6 +1795,7 @@ export function PersonDetail() {
             szulok={person.csalad.szulok}
             gyermekek={person.csalad.gyermekek}
             nagyszulok={person.csalad.nagyszulok}
+            testverek={person.csalad.testverek}
             unokak={person.csalad.unokak}
           />
           <div className="row">
@@ -1920,6 +1951,7 @@ export function PersonDetail() {
             />
           ))}
           {canEdit && !person.elhunyt && <QuickPaymentForm personId={person.id} nev={`${szemelyNev(person)}`} kind="donation" defaultOsszeg={null} onAdded={load} />}
+          <KapottAjandekok personId={person.id} />
         </div>
       )}
 
