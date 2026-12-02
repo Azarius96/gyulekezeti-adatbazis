@@ -3,9 +3,9 @@ import { api } from "../lib/api";
 import { LOGO_MAX_PX, logoFeldolgoz, useGyulekezetLogo } from "../lib/gyulekezetLogo";
 
 /** Logó feltöltése / törlése. A kép a böngészőben max. 256×256 px-re és néhány tíz KB-ra tömörödik; törlés után az alapértelmezett jelkép látszik. */
-export function GyulekezetLogoSzerkeszto({ gyulekezetId, nev }: { gyulekezetId: string; nev: string }) {
+export function GyulekezetLogoSzerkeszto({ gyulekezetId }: { gyulekezetId: string }) {
   const [frissites, setFrissites] = useState(0);
-  const logo = useGyulekezetLogo(gyulekezetId, nev, frissites);
+  const logo = useGyulekezetLogo(gyulekezetId, frissites);
   const [foglalt, setFoglalt] = useState(false);
   const [hiba, setHiba] = useState<string | null>(null);
   const [meret, setMeret] = useState<number | null>(null);
@@ -45,20 +45,24 @@ export function GyulekezetLogoSzerkeszto({ gyulekezetId, nev }: { gyulekezetId: 
     <div className="field">
       <label>Logó</label>
       <div className="row" style={{ gap: 14, alignItems: "center", flexWrap: "wrap" }}>
-        <img src={logo.url} alt="Logó" style={{ width: 72, height: 72, objectFit: "contain", background: "#fff", borderRadius: 8, padding: 4 }} />
+        {logo.url ? (
+          <img src={logo.url} alt="Logó" style={{ width: 72, height: 72, objectFit: "contain", background: "#fff", borderRadius: 8, padding: 4 }} />
+        ) : (
+          <div style={{ width: 72, height: 72, border: "1px dashed var(--color-border)", borderRadius: 8, display: "grid", placeItems: "center", color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>nincs</div>
+        )}
         <div className="stack" style={{ gap: 6 }}>
           <div className="row" style={{ gap: 8 }}>
             <button type="button" className="btn btn-secondary btn-sm" disabled={foglalt} onClick={() => bemenet.current?.click()}>
-              {logo.sajat ? "Logó cseréje" : "Logó feltöltése"}
+              {logo.url ? "Logó cseréje" : "Logó feltöltése"}
             </button>
-            {logo.sajat && (
+            {logo.url && (
               <button type="button" className="btn btn-secondary btn-sm" disabled={foglalt} onClick={torol}>
-                Törlés (alapértelmezett jelkép)
+                Logó törlése
               </button>
             )}
           </div>
           <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-            {logo.sajat ? "Feltöltött logó" : "Alapértelmezett jelkép"} · PNG, JPEG vagy WebP; automatikusan legfeljebb {LOGO_MAX_PX}×{LOGO_MAX_PX} px-re méretezi
+            {logo.url ? "Feltöltött logó" : "Nincs logó feltöltve"} · PNG, JPEG vagy WebP; automatikusan legfeljebb {LOGO_MAX_PX}×{LOGO_MAX_PX} px-re méretezi
             {meret !== null ? ` (most ~${meret} KB)` : " (általában 10–50 KB)"}.
           </span>
           {hiba && <span style={{ color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>{hiba}</span>}

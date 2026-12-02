@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { prisma } from "../lib/prisma.js";
+import { prisma, auditEsemeny } from "../lib/prisma.js";
+import { logoEllenoriz } from "../lib/logoCheck.js";
 import { getAccessibleGyulekezetIds, canEditGyulekezet, canAccessGyulekezet, isAdmin } from "../auth/scope.js";
 import { requireAuth } from "../auth/plugin.js";
 
@@ -69,6 +70,7 @@ export async function orgRoutes(app: FastifyInstance) {
       cimRo: z.string().optional().nullable(),
       codFiscal: z.string().optional().nullable(),
       postaiCim: z.string().optional().nullable(),
+      megyeKod: z.string().regex(/^[A-Z]{1,2}$/).optional().nullable(),
       egyhazmegyeId: z.string().optional().nullable(),
     });
     const parsed = schema.safeParse(req.body);
@@ -95,6 +97,7 @@ export async function orgRoutes(app: FastifyInstance) {
         cimRo: parsed.data.cimRo?.trim() || null,
         codFiscal: parsed.data.codFiscal?.trim() || null,
         postaiCim: parsed.data.postaiCim?.trim() || null,
+        megyeKod: parsed.data.megyeKod || null,
         egyhazmegyeId,
       },
     });
@@ -159,6 +162,7 @@ export async function orgRoutes(app: FastifyInstance) {
       telepulesRo: z.string().optional().nullable(),
       cimRo: z.string().optional().nullable(),
       postaiCim: z.string().optional().nullable(),
+      megyeKod: z.string().regex(/^[A-Z]{1,2}$/).optional().nullable(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
@@ -166,8 +170,7 @@ export async function orgRoutes(app: FastifyInstance) {
     return gyulekezet;
   });
 
-  // Logó: külön tábla, legfeljebb ~150 KB-os data URL (a kliens 256 px-re méretezi át, ez általában 10-50 KB).
-  const LOGO_MAX_KARAKTER = 150_000;
+  // Logó: külön tábla, szigorúan ellenőrzött (lásd lib/logoCheck.ts): csak PNG/JPEG/WebP, max. 512 px, ~70 KB; SVG tilos.
   app.get("/api/gyulekezetek/:id/logo", async (req, reply) => {
     const { id } = req.params as { id: string };
     const user = req.currentUser!;
@@ -176,30 +179,40 @@ export async function orgRoutes(app: FastifyInstance) {
     return { adat: logo?.adat ?? null };
   });
 
-  app.put("/api/gyulekezetek/:id/logo", async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const user = req.currentUser!;
-    if (!isAdmin(user) && !canEditGyulekezet(user, id)) return reply.code(403).send({ error: "Nincs jogosultság" });
-    const parsed = z.object({ adat: z.string() }).safeParse(req.body);
-    if (!parsed.success || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(parsed.data.adat)) {
-      return reply.code(400).send({ error: "A logó PNG, JPEG vagy WebP kép legyen" });
+  app.put(
+    "/api/gyulekezetek/:id/logo",
+    { bodyLimit: 128 * 1024, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      const { id } = req.params as { id: string };
+      const user = req.currentUser!;
+      if (!isAdmin(user) && !canEditGyulekezet(user, id)) return reply.code(403).send({ error: "Nincs jogosultság" });
+      const parsed = z.object({ adat: z.string() }).strict().safeParse(req.body);
+      if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+      if (!(await prisma.gyulekezet.findUnique({ where: { id }, select: { id: true } }))) return reply.code(404).send({ error: "Nem található" });
+      const ell = logoEllenoriz(parsed.data.adat);
+      if (!ell.ok) return reply.code(400).send({ error: ell.hiba });
+      await prisma.gyulekezetLogo.upsert({
+        where: { gyulekezetId: id },
+        create: { gyulekezetId: id, adat: parsed.data.adat },
+        update: { adat: parsed.data.adat },
+      });
+      await auditEsemeny("UPDATE", "GyulekezetLogo", id, null, { gyulekezetId: id, formatum: ell.mime, szelesseg: ell.szelesseg, magassag: ell.magassag, bajt: ell.bajt });
+      return { ok: true };
     }
-    if (parsed.data.adat.length > LOGO_MAX_KARAKTER) return reply.code(413).send({ error: "A logó túl nagy (legfeljebb ~110 KB)" });
-    await prisma.gyulekezetLogo.upsert({
-      where: { gyulekezetId: id },
-      create: { gyulekezetId: id, adat: parsed.data.adat },
-      update: { adat: parsed.data.adat },
-    });
-    return { ok: true };
-  });
+  );
 
-  app.delete("/api/gyulekezetek/:id/logo", async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const user = req.currentUser!;
-    if (!isAdmin(user) && !canEditGyulekezet(user, id)) return reply.code(403).send({ error: "Nincs jogosultság" });
-    await prisma.gyulekezetLogo.deleteMany({ where: { gyulekezetId: id } });
-    return { ok: true };
-  });
+  app.delete(
+    "/api/gyulekezetek/:id/logo",
+    { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      const { id } = req.params as { id: string };
+      const user = req.currentUser!;
+      if (!isAdmin(user) && !canEditGyulekezet(user, id)) return reply.code(403).send({ error: "Nincs jogosultság" });
+      const { count } = await prisma.gyulekezetLogo.deleteMany({ where: { gyulekezetId: id } });
+      if (count) await auditEsemeny("DELETE", "GyulekezetLogo", id, { gyulekezetId: id }, null);
+      return { ok: true };
+    }
+  );
 
   app.get("/api/gyulekezetek/:id/beallitasok", async (req, reply) => {
     const { id } = req.params as { id: string };

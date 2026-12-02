@@ -37,6 +37,7 @@ interface GyulekezetFejlec {
   codFiscal: string | null;
   romanCim: string | null;
   postaiCim: string | null;
+  megyeKod?: string | null;
   lelkeszNev: string;
 }
 
@@ -372,7 +373,7 @@ export function HivatalosIgazolasok() {
   const navigate = useNavigate();
   const [person, setPerson] = useState<PersonDetail | null>(null);
   const [gyulekezet, setGyulekezet] = useState<GyulekezetFejlec | null>(null);
-  const logo = useGyulekezetLogo(gyulekezet?.id, gyulekezet?.nev);
+  const logo = useGyulekezetLogo(gyulekezet?.id);
   const [error, setError] = useState<string | null>(null);
 
   const [tipus, setTipus] = useState<Tipus>("egyhaztagsag");
@@ -727,7 +728,7 @@ export function HivatalosIgazolasok() {
 
       <div className="print-document" style={{ padding: 24, fontSize: 14 }}>
         <div className="row" style={{ justifyContent: "flex-start", alignItems: "center", gap: 14 }}>
-          <img src={logo.url} alt="" style={{ width: "17mm", height: "17mm", objectFit: "contain", flexShrink: 0 }} />
+          {logo.url && <img src={logo.url} alt="" style={{ width: "17mm", height: "17mm", objectFit: "contain", flexShrink: 0 }} />}
           <div>
             <strong>{gyulekezetNevNyelv(gyulekezet, nyelv)}</strong>
             <div>{labels.hivatal}</div>

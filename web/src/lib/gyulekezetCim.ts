@@ -1,3 +1,5 @@
+import { megyeSzoveg } from "./megyek";
+
 /** A gyülekezet kétnyelvű adatai a hivatalos fejlécekhez (levélfejléc, nyomtatott listák). */
 export interface GyulekezetCimAdatok {
   nev: string;
@@ -8,6 +10,7 @@ export interface GyulekezetCimAdatok {
   publicAddress?: string | null;
   postaiCim?: string | null;
   romanCim?: string | null;
+  megyeKod?: string | null;
 }
 
 /** A postacímből az irányítószám (a régi, szöveges postacímeknél a kezdő számjegyek). */
@@ -20,11 +23,14 @@ export function telepulesNyelv(g: GyulekezetCimAdatok, nyelv: "hu" | "ro" | "en"
   return g.telepulesHu?.trim() || "";
 }
 
-/** Egy soros cím az adott nyelven: "utca szám, irányítószám település". Ha nincs bontott adat, null (a hívó a régi mezőkre eshet vissza). */
-export function cimsor(g: GyulekezetCimAdatok, nyelv: "hu" | "ro" | "en"): string | null {
+/** A cím két sora az adott nyelven: [utca, "irányítószám település, megye (rövidítés)"]. Az üres sorok kimaradnak. */
+export function cimSorok(g: GyulekezetCimAdatok, nyelv: "hu" | "ro" | "en"): string[] {
   const utca = (nyelv === "ro" ? g.cimRo : g.publicAddress)?.trim() ?? "";
-  const telepules = telepulesNyelv(g, nyelv);
-  const hely = `${iranyitoszam(g)} ${telepules}`.trim();
-  const sor = [utca, hely].filter(Boolean).join(", ");
-  return sor || null;
+  const hely = [`${iranyitoszam(g)} ${telepulesNyelv(g, nyelv)}`.trim(), megyeSzoveg(g.megyeKod, nyelv)].filter(Boolean).join(", ");
+  return [utca, hely].filter(Boolean);
+}
+
+/** Egy soros cím az adott nyelven: "utca szám, irányítószám település, megye (rövidítés)". Ha nincs bontott adat, null (a hívó a régi mezőkre eshet vissza). */
+export function cimsor(g: GyulekezetCimAdatok, nyelv: "hu" | "ro" | "en"): string | null {
+  return cimSorok(g, nyelv).join(", ") || null;
 }

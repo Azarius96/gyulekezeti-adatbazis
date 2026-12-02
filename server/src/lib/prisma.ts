@@ -118,6 +118,7 @@ export async function resolveGyulekezetId(model: string, row: Record<string, unk
     case "UserRole":
     case "GiftOccasion":
     case "GiftRecipient":
+    case "GyulekezetLogo":
       return (row.gyulekezetId as string | null) ?? null;
     case "MovingRequest":
       return (row.forrasGyulekezetId as string | null) ?? (row.celGyulekezetId as string | null) ?? null;
@@ -201,6 +202,11 @@ async function writeAuditLog(params: {
     // eslint-disable-next-line no-console
     console.error("Audit napló írása sikertelen:", err);
   }
+}
+
+/** Kézi auditbejegyzés olyan műveletről, amelynek a teljes adatát nem szabad a naplóba írni (pl. kép). */
+export async function auditEsemeny(action: AuditAction, entity: string, entityId: string, before: unknown, after: unknown) {
+  await writeAuditLog({ action, entity, entityId, before, after });
 }
 
 function isSoftDeleteToggle(model: string, data: unknown): "DELETE" | "RESTORE" | null {

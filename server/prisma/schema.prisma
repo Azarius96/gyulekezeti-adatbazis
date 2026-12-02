@@ -69,6 +69,8 @@ model Gyulekezet {
   codFiscal String?
   romanCim  String?
   postaiCim String?
+  // A megye rövidítése (pl. AB = Fehér megye / jud. Alba); a magyar és román nevet a kliens táblázata adja.
+  megyeKod  String?
 
   createdAt DateTime @default(now())
   deletedAt DateTime?

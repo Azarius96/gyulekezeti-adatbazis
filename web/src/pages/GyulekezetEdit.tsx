@@ -19,6 +19,7 @@ interface GyulekezetData {
   publicAddress: string | null;
   codFiscal: string | null;
   postaiCim: string | null;
+  megyeKod?: string | null;
   egyhazmegyeId: string;
   _count: { persons: number; households: number };
 }
@@ -495,7 +496,7 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
           {alapadatokNyitva && (
             <form onSubmit={saveBasic} className="stack">
               <AlapadatMezok ertek={alap} onChange={setAlap} />
-              <GyulekezetLogoSzerkeszto gyulekezetId={gyulekezet.id} nev={alap.nev || gyulekezet.nev} />
+              <GyulekezetLogoSzerkeszto gyulekezetId={gyulekezet.id} />
               <div className="field">
                 <label>Egyházmegye</label>
                 <select value={egyhazmegyeId} onChange={(e) => setEgyhazmegyeId(e.target.value)}>

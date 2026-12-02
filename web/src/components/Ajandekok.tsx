@@ -54,7 +54,7 @@ interface GyulekezetFejlec extends GyulekezetCimAdatok {
 const lej = (n: number) => `${Math.round(n * 100) / 100} lej`;
 
 /** A kijelölt gyerekek nyomtatható listája: igénylés, befizetett összeg, cím szerint rendezve, kézi "Átadva" rovattal. */
-function nyomtat(alkalom: Alkalom & { onresz: number }, gyerekek: Gyerek[], gyulekezet: GyulekezetFejlec | null, logoUrl: string) {
+function nyomtat(alkalom: Alkalom & { onresz: number }, gyerekek: Gyerek[], gyulekezet: GyulekezetFejlec | null, logoUrl: string | null) {
   const rendezett = [...gyerekek].sort((a, b) => a.cim.localeCompare(b.cim, "hu", { numeric: true }) || a.nev.localeCompare(b.nev, "hu"));
   const igenyelt = gyerekek.filter((g) => g.igenyelt).length;
   const fizetett = gyerekek.filter((g) => g.fizetett);
@@ -161,7 +161,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   const [hiba, setHiba] = useState<string | null>(null);
   const [sorok, setSorok] = useState<Gyerek[] | null>(null);
   const [fejlec, setFejlec] = useState<GyulekezetFejlec | null>(null);
-  const logo = useGyulekezetLogo(gyulekezetId, fejlec?.nev);
+  const logo = useGyulekezetLogo(gyulekezetId);
 
   // Hozzáadás
   const [hozzaad, setHozzaad] = useState(false);

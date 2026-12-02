@@ -1,3 +1,5 @@
+import { MEGYEK } from "../lib/megyek";
+
 /** A gyülekezet kétnyelvű alapadatai: név, település és cím magyarul és románul; a postacím (irányítószám) és az adószám csak egy-egy. */
 export interface AlapadatErtekek {
   nev: string;
@@ -7,10 +9,11 @@ export interface AlapadatErtekek {
   cimHu: string;
   cimRo: string;
   postaiCim: string;
+  megyeKod: string;
   codFiscal: string;
 }
 
-export const URES_ALAPADAT: AlapadatErtekek = { nev: "", nevRo: "", telepulesHu: "", telepulesRo: "", cimHu: "", cimRo: "", postaiCim: "", codFiscal: "" };
+export const URES_ALAPADAT: AlapadatErtekek = { nev: "", nevRo: "", telepulesHu: "", telepulesRo: "", cimHu: "", cimRo: "", postaiCim: "", megyeKod: "", codFiscal: "" };
 
 interface GyulekezetAdatok {
   nev: string;
@@ -20,6 +23,7 @@ interface GyulekezetAdatok {
   publicAddress?: string | null;
   cimRo?: string | null;
   postaiCim?: string | null;
+  megyeKod?: string | null;
   codFiscal?: string | null;
 }
 
@@ -32,6 +36,7 @@ export function alapadatBetoltes(g: GyulekezetAdatok): AlapadatErtekek {
     cimHu: g.publicAddress ?? "",
     cimRo: g.cimRo ?? "",
     postaiCim: g.postaiCim ?? "",
+    megyeKod: g.megyeKod ?? "",
     codFiscal: g.codFiscal ?? "",
   };
 }
@@ -47,6 +52,7 @@ export function alapadatKuldes(a: AlapadatErtekek) {
     publicAddress: v(a.cimHu),
     cimRo: v(a.cimRo),
     postaiCim: v(a.postaiCim),
+    megyeKod: v(a.megyeKod),
     codFiscal: v(a.codFiscal),
   };
 }
@@ -87,11 +93,20 @@ export function AlapadatMezok({ ertek, onChange }: { ertek: AlapadatErtekek; onC
           </div>
           <div className="field">
             <label>Cím</label>
-            <input value={ertek.cimRo} onChange={set("cimRo")} placeholder="pl. str. Petőfi Sándor nr. 4, jud. Alba" />
+            <input value={ertek.cimRo} onChange={set("cimRo")} placeholder="pl. str. Petőfi Sándor nr. 4" />
           </div>
         </div>
       </div>
       <div className="row" style={{ flexWrap: "wrap" }}>
+        <div className="field" style={{ flex: "1 1 200px" }}>
+          <label>Megye (județ)</label>
+          <select value={ertek.megyeKod} onChange={set("megyeKod")}>
+            <option value="">— nincs kiválasztva —</option>
+            {MEGYEK.map((m) => (
+              <option key={m.kod} value={m.kod}>{m.hu} / {m.ro} ({m.kod})</option>
+            ))}
+          </select>
+        </div>
         <div className="field" style={{ flex: "1 1 200px" }}>
           <label>Postacím (irányítószám)</label>
           <input value={ertek.postaiCim} onChange={set("postaiCim")} placeholder="pl. 517261" />
