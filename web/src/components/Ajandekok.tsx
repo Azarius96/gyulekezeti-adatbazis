@@ -43,6 +43,7 @@ const ma = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
+const ekezetnelkuli = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const huDatum = (iso: string) => new Date(iso).toLocaleDateString("hu-HU");
 
 const HTML_ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
@@ -245,6 +246,9 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   const [jeloltek, setJeloltek] = useState<Gyerek[] | null>(null);
   const [kereses, setKereses] = useState("");
   const [talalatok, setTalalatok] = useState<Talalat[]>([]);
+  // Kereső a listán: a már hozzáadott gyerekek közt szűr; aki nincs a listán, azt felkínálja hozzáadásra.
+  const [listaKereses, setListaKereses] = useState("");
+  const [listaTalalatok, setListaTalalatok] = useState<Talalat[]>([]);
 
   const alkalom = alkalmak?.find((a) => a.id === alkalomId) ?? null;
 
@@ -271,6 +275,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
     if (alkalom) setEv(alkalom.datum.slice(0, 4));
     setHozzaad(false);
     setKereses("");
+    setListaKereses("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alkalomId]);
 
@@ -317,7 +322,22 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
     return () => clearTimeout(h);
   }, [kereses, hozzaad, gyulekezetId]);
 
+  // A listakereső javaslatai: a gyülekezet élő tagjai közt név szerint keres (a már a listán lévők kimaradnak).
+  useEffect(() => {
+    if (listaKereses.trim().length < 2 || !gyulekezetId) return setListaTalalatok([]);
+    const h = setTimeout(() => {
+      api
+        .get<Talalat[]>(`/api/persons?q=${encodeURIComponent(listaKereses)}&elhunyt=false&gyulekezetId=${gyulekezetId}`)
+        .then((rows) => setListaTalalatok(rows))
+        .catch(() => setListaTalalatok([]));
+    }, 250);
+    return () => clearTimeout(h);
+  }, [listaKereses, gyulekezetId]);
+
   const bennevan = new Set((sorok ?? []).map((g) => g.id));
+  const keresSzavak = ekezetnelkuli(listaKereses).split(/\s+/).filter(Boolean);
+  const lathatoSorok = sorok && keresSzavak.length ? sorok.filter((g) => keresSzavak.every((w) => ekezetnelkuli(`${g.nev} ${g.cim}`).includes(w))) : sorok;
+  const felajanlott = listaKereses.trim().length >= 2 ? listaTalalatok.filter((t) => !bennevan.has(t.id)).slice(0, 6) : [];
 
   function osszesitoFrissit(r: Osszesito) {
     setAlkalmak((cur) => cur?.map((a) => (a.id === alkalomId ? { ...a, ...r } : a)) ?? cur);
@@ -559,11 +579,50 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
 
           {hiba && <p style={{ color: "#ffb4b4", fontWeight: 600, margin: 0 }}>{hiba}</p>}
 
+          <div className="row" style={{ alignItems: "center", gap: 8 }}>
+            <input
+              type="search"
+              style={{ flex: 1, minWidth: 220 }}
+              value={listaKereses}
+              placeholder="Gyerek keresése névvel vagy címmel…"
+              onChange={(e) => setListaKereses(e.target.value)}
+            />
+            {listaKereses && (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setListaKereses("")}>
+                Törlés
+              </button>
+            )}
+          </div>
+          {listaKereses.trim() && lathatoSorok && (
+            <span className="ajandek-reszlet">
+              {lathatoSorok.length > 0 ? `${lathatoSorok.length} találat a listán` : "Nincs ilyen gyerek a listán."}
+            </span>
+          )}
+          {listaKereses.trim().length >= 2 && szerkeszthet && felajanlott.length > 0 && (
+            <div className="stack" style={{ gap: 6 }}>
+              <h3 className="szekcio-alcim">Nincs a listán, hozzáadja?</h3>
+              {felajanlott.map((t) => (
+                <div key={t.id} className="ajandek-sor row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <strong>{szemelyNev(t)}</strong>
+                    <div className="ajandek-reszlet">
+                      {t.szuletesiDatum ? `${Number(ev) - 1 - Number(t.szuletesiDatum.slice(0, 4))} éves` : "nincs szül. dátum"}
+                      {t.cim ? ` · ${t.cim}` : ""}
+                    </div>
+                  </div>
+                  <button className="btn btn-sm" onClick={() => void kijeloles([t.id], true)}>
+                    Hozzáadom a listához
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           {sorok && sorok.length === 0 && <p style={{ color: "#e3ebff", margin: 0 }}>Még nincs gyerek a listán. A „+ Hozzáadás” gombbal vehet fel valakit.</p>}
 
-          {sorok?.map((g, i) => (
+          {lathatoSorok?.map((g, i) => (
             <div key={g.id} className="ajandek-csoport">
-              {(i === 0 || sorok[i - 1].cim !== g.cim) && <div className="ajandek-cim">{g.cim || "Cím nélkül"}</div>}
+              {(i === 0 || lathatoSorok[i - 1].cim !== g.cim) && <div className="ajandek-cim">{g.cim || "Cím nélkül"}</div>}
             <div className="ajandek-sor">
               <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ minWidth: 0 }}>
