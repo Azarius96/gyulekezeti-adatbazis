@@ -4,6 +4,8 @@ import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { canEditGyulekezet } from "../lib/types";
 import { szemelyNev } from "../lib/nev";
+import { SzerkesztoSzekcio } from "./SzerkesztoSzekcio";
+import { IconGift, IconUsers, IconHeart } from "./icons";
 
 interface Osszesito {
   kijelolt: number;
@@ -288,8 +290,8 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   if (!gyulekezetId) return <p style={{ color: "var(--color-text-muted)" }}>Válasszon gyülekezetet.</p>;
 
   return (
-    <div className="stack">
-      <div className="card stack">
+    <div className="stack" style={{ gap: "var(--space-3)" }}>
+      <SzerkesztoSzekcio cim="Alkalom" leiras="Az ajándékozási alkalom adatai: név, dátum, önrész" szin="kek" ikon={IconGift}>
         <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
           <div className="field" style={{ minWidth: 220 }}>
             <label>Alkalom</label>
@@ -331,144 +333,147 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
         </div>
 
         {urlap && (
-          <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
-            <div className="field" style={{ minWidth: 220 }}>
-              <label>Alkalom neve</label>
-              <input value={urlap.nev} placeholder="pl. Karácsony 2026" onChange={(e) => setUrlap({ ...urlap, nev: e.target.value })} autoFocus />
-            </div>
-            <div className="field">
-              <label>Dátum</label>
-              <input type="date" value={urlap.datum} onChange={(e) => setUrlap({ ...urlap, datum: e.target.value })} />
-            </div>
-            <div className="field" style={{ width: 150 }}>
-              <label>Önrész (lej / gyerek)</label>
-              <input type="text" inputMode="decimal" placeholder="pl. 50" value={urlap.onresz} onChange={(e) => setUrlap({ ...urlap, onresz: e.target.value })} />
-            </div>
-            <div className="field">
-              <label style={{ visibility: "hidden" }}>_</label>
-              <button className="btn" onClick={urlapMentes} disabled={!urlap.nev.trim() || urlap.onresz.trim() === "" || Number.isNaN(Number(urlap.onresz.replace(",", ".")))}>
-                Mentés
-              </button>
-            </div>
-            <div className="field">
-              <label style={{ visibility: "hidden" }}>_</label>
-              <button className="btn btn-secondary" onClick={() => setUrlap(null)}>
-                Mégse
-              </button>
+          <div className="ajandek-sor">
+            <strong>{urlap.id ? "Alkalom szerkesztése" : "Új alkalom"}</strong>
+            <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap", marginTop: 8 }}>
+              <div className="field" style={{ minWidth: 220 }}>
+                <label>Alkalom neve</label>
+                <input value={urlap.nev} placeholder="pl. Karácsony 2026" onChange={(e) => setUrlap({ ...urlap, nev: e.target.value })} autoFocus />
+              </div>
+              <div className="field">
+                <label>Dátum</label>
+                <input type="date" value={urlap.datum} onChange={(e) => setUrlap({ ...urlap, datum: e.target.value })} />
+              </div>
+              <div className="field" style={{ width: 150 }}>
+                <label>Önrész (lej / gyerek)</label>
+                <input type="text" inputMode="decimal" placeholder="pl. 50" value={urlap.onresz} onChange={(e) => setUrlap({ ...urlap, onresz: e.target.value })} />
+              </div>
+              <div className="field">
+                <label style={{ visibility: "hidden" }}>_</label>
+                <button className="btn" onClick={urlapMentes} disabled={!urlap.nev.trim() || urlap.onresz.trim() === "" || Number.isNaN(Number(urlap.onresz.replace(",", ".")))}>
+                  Mentés
+                </button>
+              </div>
+              <div className="field">
+                <label style={{ visibility: "hidden" }}>_</label>
+                <button className="btn btn-secondary" onClick={() => setUrlap(null)}>
+                  Mégse
+                </button>
+              </div>
             </div>
           </div>
         )}
-      </div>
 
-      {alkalmak && alkalmak.length === 0 && !urlap && (
-        <p style={{ color: "var(--color-text-muted)", margin: 0 }}>Hozzon létre egy alkalmat (pl. „Karácsony 2026”), majd adja hozzá a gyerekeket.</p>
+        {alkalmak && alkalmak.length === 0 && !urlap && (
+          <p style={{ color: "#e3ebff", margin: 0 }}>Hozzon létre egy alkalmat (pl. „Karácsony 2026”), majd adja hozzá a gyerekeket.</p>
+        )}
+
+        {alkalom && (
+          <div className="ajandek-osszesito">
+            <span><b>{alkalom.onresz} lej</b> önrész</span>
+            <span><b>{alkalom.kijelolt}</b> gyerek</span>
+            <span><b>{alkalom.igenyelt}</b> igényelt</span>
+            <span><b>{alkalom.fizetett}</b> fizetett</span>
+            <span><b>{alkalom.befolyt} lej</b> befolyt</span>
+          </div>
+        )}
+      </SzerkesztoSzekcio>
+
+      {alkalom && hozzaad && szerkeszthet && (
+        <SzerkesztoSzekcio cim="Hozzáadás" leiras="Gyerekek felvétele a listára szűrő szerint vagy névvel" szin="zold" ikon={IconHeart}>
+          <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
+            <div className="field" style={{ width: 150 }}>
+              <label>Mérvadó év</label>
+              <input type="number" min={1900} max={3000} value={ev} onChange={(e) => setEv(e.target.value)} />
+            </div>
+            <div className="field" style={{ width: 150 }}>
+              <label>Életkor: kevesebb mint (év)</label>
+              <input type="number" min={1} max={120} value={maxEletkor} onChange={(e) => setMaxEletkor(e.target.value)} />
+            </div>
+            <label className="row" style={{ gap: 8, alignItems: "center", paddingBottom: 10 }}>
+              <input type="checkbox" checked={konf} onChange={(e) => setKonf(e.target.checked)} />
+              Konfirmáltak is
+            </label>
+            <div className="field">
+              <label style={{ visibility: "hidden" }}>_</label>
+              <button className="btn" disabled={!jeloltek || jeloltek.length === 0} onClick={() => jeloltek && void kijeloles(jeloltek.map((g) => g.id), true)}>
+                Mind hozzáadása ({jeloltek?.length ?? 0})
+              </button>
+            </div>
+          </div>
+          <span style={{ color: "#e3ebff", fontSize: "var(--font-size-sm)" }}>
+            Alapból a 15 évnél fiatalabb, még nem konfirmált gyerekek jelennek meg. Az életkor mindig a mérvadó évet megelőző év december 31-én számít ({Number(ev) - 1}. 12. 31.),
+            nem az alkalom napján; a konfirmáltság az alkalom napján ({huDatum(alkalom.datum)}) érvényes állapot. A születési dátum nélküli személyek itt nem jelennek meg.
+          </span>
+
+          <h3 className="szekcio-alcim">Szűrőnek megfelelő gyerekek</h3>
+          {jeloltek && jeloltek.length === 0 && <p style={{ color: "#e3ebff", margin: 0 }}>A szűrőnek megfelelő gyerek már mind a listán van.</p>}
+          {jeloltek?.map((g) => (
+            <div key={g.id} className="ajandek-sor row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+              <div style={{ minWidth: 0 }}>
+                <strong>{g.nev}</strong>
+                <div className="ajandek-reszlet">
+                  {g.kor !== null ? `${g.kor} éves` : ""}
+                  {g.cim ? ` · ${g.cim}` : ""}
+                  {g.konfirmalt ? " · konfirmált" : ""}
+                </div>
+              </div>
+              <button className="btn btn-secondary" onClick={() => void kijeloles([g.id], true)}>
+                Hozzáadás
+              </button>
+            </div>
+          ))}
+
+          <h3 className="szekcio-alcim">Bárki hozzáadása névvel</h3>
+          <div className="field">
+            <input value={kereses} placeholder="Kezdje el beírni a nevet…" onChange={(e) => setKereses(e.target.value)} />
+          </div>
+          {talalatok.map((t) => (
+            <div key={t.id} className="ajandek-sor row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+              <div style={{ minWidth: 0 }}>
+                <strong>{szemelyNev(t)}</strong>
+                <div className="ajandek-reszlet">
+                  {t.szuletesiDatum ? `${Number(ev) - 1 - Number(t.szuletesiDatum.slice(0, 4))} éves` : "nincs szül. dátum"}
+                  {t.cim ? ` · ${t.cim}` : ""}
+                </div>
+              </div>
+              {bennevan.has(t.id) ? (
+                <span className="ajandek-reszlet">már a listán van</span>
+              ) : (
+                <button className="btn btn-secondary" onClick={() => void kijeloles([t.id], true)}>
+                  Hozzáadás
+                </button>
+              )}
+            </div>
+          ))}
+        </SzerkesztoSzekcio>
       )}
 
       {alkalom && (
-        <>
-          <p style={{ margin: 0, fontWeight: 600 }}>
-            Önrész: {alkalom.onresz} lej · gyerek: {alkalom.kijelolt} · igényelt: {alkalom.igenyelt} · fizetett: {alkalom.fizetett} · befolyt: {alkalom.befolyt} lej
-          </p>
-
+        <SzerkesztoSzekcio cim={`Gyerekek az alkalmon (${sorok?.length ?? alkalom.kijelolt})`} leiras="Igénylés és befizetés gyerekenként" szin="narancs" ikon={IconUsers}>
           <div className="row" style={{ flexWrap: "wrap" }}>
             {szerkeszthet && (
               <button className={hozzaad ? "btn" : "btn btn-secondary"} onClick={() => setHozzaad((v) => !v)}>
                 {hozzaad ? "Hozzáadás bezárása" : "+ Hozzáadás"}
               </button>
             )}
-            <button
-              className="btn btn-secondary"
-              disabled={!sorok || sorok.length === 0}
-              onClick={() => sorok && nyomtat(alkalom, sorok)}
-            >
+            <button className="btn btn-secondary" disabled={!sorok || sorok.length === 0} onClick={() => sorok && nyomtat(alkalom, sorok)}>
               Nyomtatás
             </button>
           </div>
 
-          {hozzaad && szerkeszthet && (
-            <div className="card stack">
-              <strong>Hozzáadás</strong>
-              <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
-                <div className="field" style={{ width: 150 }}>
-                  <label>Mérvadó év</label>
-                  <input type="number" min={1900} max={3000} value={ev} onChange={(e) => setEv(e.target.value)} />
-                </div>
-                <div className="field" style={{ width: 150 }}>
-                  <label>Életkor: kevesebb mint (év)</label>
-                  <input type="number" min={1} max={120} value={maxEletkor} onChange={(e) => setMaxEletkor(e.target.value)} />
-                </div>
-                <label className="row" style={{ gap: 8, alignItems: "center", paddingBottom: 10 }}>
-                  <input type="checkbox" checked={konf} onChange={(e) => setKonf(e.target.checked)} />
-                  Konfirmáltak is
-                </label>
-                <div className="field">
-                  <label style={{ visibility: "hidden" }}>_</label>
-                  <button className="btn" disabled={!jeloltek || jeloltek.length === 0} onClick={() => jeloltek && void kijeloles(jeloltek.map((g) => g.id), true)}>
-                    Mind hozzáadása ({jeloltek?.length ?? 0})
-                  </button>
-                </div>
-              </div>
-              <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-                Alapból a 15 évnél fiatalabb, még nem konfirmált gyerekek jelennek meg. Az életkor mindig a mérvadó évet megelőző év december 31-én számít ({Number(ev) - 1}. 12. 31.),
-                nem az alkalom napján; a konfirmáltság az alkalom napján ({huDatum(alkalom.datum)}) érvényes állapot. A születési dátum nélküli személyek itt nem jelennek meg.
-              </span>
+          {hiba && <p style={{ color: "#ffb4b4", fontWeight: 600, margin: 0 }}>{hiba}</p>}
 
-              {jeloltek && jeloltek.length === 0 && <p style={{ color: "var(--color-text-muted)", margin: 0 }}>A szűrőnek megfelelő gyerek már mind a listán van.</p>}
-              {jeloltek?.map((g) => (
-                <div key={g.id} className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <strong>{g.nev}</strong>
-                    <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-                      {g.kor !== null ? `${g.kor} éves` : ""}
-                      {g.cim ? ` · ${g.cim}` : ""}
-                      {g.konfirmalt ? " · konfirmált" : ""}
-                    </div>
-                  </div>
-                  <button className="btn btn-secondary" onClick={() => void kijeloles([g.id], true)}>
-                    Hozzáadás
-                  </button>
-                </div>
-              ))}
-
-              <div className="field" style={{ marginTop: 8 }}>
-                <label>Bárki hozzáadása névvel</label>
-                <input value={kereses} placeholder="Kezdje el beírni a nevet…" onChange={(e) => setKereses(e.target.value)} />
-              </div>
-              {talalatok.map((t) => (
-                <div key={t.id} className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <strong>{szemelyNev(t)}</strong>
-                    <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-                      {t.szuletesiDatum ? t.szuletesiDatum.slice(0, 4) : "nincs szül. dátum"}
-                      {t.cim ? ` · ${t.cim}` : ""}
-                    </div>
-                  </div>
-                  {bennevan.has(t.id) ? (
-                    <span style={{ color: "var(--color-text-muted)" }}>már a listán van</span>
-                  ) : (
-                    <button className="btn btn-secondary" onClick={() => void kijeloles([t.id], true)}>
-                      Hozzáadás
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {hiba && <p style={{ color: "var(--color-danger)", margin: 0 }}>{hiba}</p>}
-
-          {sorok && sorok.length === 0 && (
-            <p style={{ color: "var(--color-text-muted)", margin: 0 }}>Még nincs gyerek a listán. A „+ Hozzáadás” gombbal vehet fel valakit.</p>
-          )}
+          {sorok && sorok.length === 0 && <p style={{ color: "#e3ebff", margin: 0 }}>Még nincs gyerek a listán. A „+ Hozzáadás” gombbal vehet fel valakit.</p>}
 
           {sorok?.map((g) => (
-            <div key={g.id} className="card" style={{ minWidth: 0 }}>
+            <div key={g.id} className="ajandek-sor">
               <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ minWidth: 0 }}>
                   <Link to={`/szemelyek/${g.id}`} state={{ vissza }} style={{ fontWeight: 700 }}>
                     {g.nev}
                   </Link>
-                  <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+                  <div className="ajandek-reszlet">
                     {g.kor !== null ? `${g.kor} éves` : ""}
                     {g.cim ? ` · ${g.cim}` : ""}
                     {g.konfirmalt ? " · konfirmált" : ""}
@@ -483,7 +488,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
               <AjandekMezok g={g} szerkeszthet={szerkeszthet} onPatch={(b) => void allapotMentes(g.id, b)} />
             </div>
           ))}
-        </>
+        </SzerkesztoSzekcio>
       )}
     </div>
   );
