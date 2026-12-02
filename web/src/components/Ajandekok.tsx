@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
@@ -109,40 +109,100 @@ function nyomtat(alkalom: Alkalom & { onresz: number }, gyerekek: Gyerek[], gyul
   }, 250);
 }
 
-/** Egy kijelölt gyerek igénylés / fizetés mezői. A fizetett összeg a mezőből kilépve (vagy Enterre) mentődik. */
-function AjandekMezok({ g, szerkeszthet, onPatch }: { g: Gyerek; szerkeszthet: boolean; onPatch: (b: { igenyelt?: boolean; fizetett?: boolean; fizetettOsszeg?: number | null }) => void }) {
-  const [osszeg, setOsszeg] = useState(g.fizetettOsszeg === null ? "" : String(g.fizetettOsszeg));
-  useEffect(() => setOsszeg(g.fizetettOsszeg === null ? "" : String(g.fizetettOsszeg)), [g.fizetettOsszeg]);
-  function mentOsszeg() {
-    const n = osszeg.trim() === "" ? null : Number(osszeg.replace(",", "."));
-    if (n !== null && (Number.isNaN(n) || n < 0)) return setOsszeg(g.fizetettOsszeg === null ? "" : String(g.fizetettOsszeg));
-    if (n === g.fizetettOsszeg) return;
-    onPatch({ fizetettOsszeg: n });
+type AjandekPatch = { igenyelt?: boolean; fizetett?: boolean; fizetettOsszeg?: number | null };
+
+/**
+ * Egy kijelölt gyerek igénylés / fizetés mezői. A pipák azonnal mentődnek. A befizetett összeg automatikusan mentődik (gépelés
+ * után rövid szünettel, kilépéskor vagy Enterre), és mentés után szöveggé alakul (nem marad szerkeszthető mező); a "Módosít"
+ * gombbal nyitható meg újra. Mentve ✓ jelzés mutatja, hogy az adat bekerült.
+ */
+function AjandekMezok({ g, szerkeszthet, onPatch }: { g: Gyerek; szerkeszthet: boolean; onPatch: (b: AjandekPatch) => Promise<boolean> }) {
+  const eredeti = g.fizetettOsszeg === null ? "" : String(g.fizetettOsszeg);
+  const [osszeg, setOsszeg] = useState(eredeti);
+  const [szerk, setSzerk] = useState(false);
+  const [jelzes, setJelzes] = useState<"" | "mentes" | "mentve" | "hiba">("");
+  const ido = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jelzesIdo = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const aktualis = useRef({ osszeg, eredeti });
+  aktualis.current = { osszeg, eredeti };
+  useEffect(() => setOsszeg(eredeti), [eredeti]);
+
+  async function ment() {
+    if (ido.current) clearTimeout(ido.current);
+    ido.current = null;
+    const { osszeg: ertek, eredeti: regi } = aktualis.current;
+    const n = ertek.trim() === "" ? null : Number(ertek.replace(",", "."));
+    if (n !== null && (Number.isNaN(n) || n < 0)) return setJelzes("hiba");
+    if (n === (regi === "" ? null : Number(regi))) {
+      setJelzes("");
+      return setSzerk(false);
+    }
+    setJelzes("mentes");
+    const ok = await onPatch({ fizetettOsszeg: n });
+    setJelzes(ok ? "mentve" : "hiba");
+    if (ok) {
+      setSzerk(false);
+      if (jelzesIdo.current) clearTimeout(jelzesIdo.current);
+      jelzesIdo.current = setTimeout(() => setJelzes(""), 2000);
+    }
   }
+  function valtozas(ertek: string) {
+    setOsszeg(ertek);
+    setJelzes("");
+    if (ido.current) clearTimeout(ido.current);
+    ido.current = setTimeout(() => void ment(), 900);
+  }
+  // Kilépéskor (pl. másik alkalomra váltás) a még el nem mentett gépelés se vesszen el.
+  useEffect(() => () => {
+    if (ido.current) { clearTimeout(ido.current); void ment(); }
+    if (jelzesIdo.current) clearTimeout(jelzesIdo.current);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const szerkesztoNyitva = szerkeszthet && (szerk || g.fizetettOsszeg === null);
   return (
     <div className="row" style={{ gap: 16, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
       <label className="row" style={{ gap: 6, alignItems: "center" }}>
-        <input type="checkbox" checked={g.igenyelt} disabled={!szerkeszthet} onChange={(e) => onPatch({ igenyelt: e.target.checked })} />
+        <input type="checkbox" checked={g.igenyelt} disabled={!szerkeszthet} onChange={(e) => void onPatch({ igenyelt: e.target.checked })} />
         Igényelt
       </label>
       <label className="row" style={{ gap: 6, alignItems: "center" }}>
-        <input type="checkbox" checked={g.fizetett} disabled={!szerkeszthet} onChange={(e) => onPatch({ fizetett: e.target.checked })} />
+        <input type="checkbox" checked={g.fizetett} disabled={!szerkeszthet} onChange={(e) => void onPatch({ fizetett: e.target.checked })} />
         Fizetett
       </label>
       {g.fizetett && (
-        <label className="row" style={{ gap: 6, alignItems: "center" }}>
-          <input
-            type="text"
-            inputMode="decimal"
-            style={{ width: 90 }}
-            value={osszeg}
-            disabled={!szerkeszthet}
-            onChange={(e) => setOsszeg(e.target.value)}
-            onBlur={mentOsszeg}
-            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          />
-          lej
-        </label>
+        <span className="row" style={{ gap: 6, alignItems: "center" }}>
+          {szerkesztoNyitva ? (
+            <>
+              <input
+                type="text"
+                inputMode="decimal"
+                style={{ width: 90, ...(jelzes === "hiba" ? { borderColor: "var(--color-danger)" } : {}) }}
+                value={osszeg}
+                autoFocus={szerk}
+                placeholder="összeg"
+                onChange={(e) => valtozas(e.target.value)}
+                onBlur={() => void ment()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                  if (e.key === "Escape") { if (ido.current) clearTimeout(ido.current); setOsszeg(eredeti); setJelzes(""); setSzerk(false); }
+                }}
+              />
+              lej
+            </>
+          ) : (
+            <>
+              <strong>{g.fizetettOsszeg} lej</strong>
+              {szerkeszthet && (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSzerk(true)}>
+                  Módosít
+                </button>
+              )}
+            </>
+          )}
+          {jelzes === "mentes" && <span className="ajandek-reszlet">Mentés…</span>}
+          {jelzes === "mentve" && <span className="ajandek-reszlet" style={{ color: "#8be28b" }}>Mentve ✓</span>}
+          {jelzes === "hiba" && <span className="ajandek-reszlet" style={{ color: "var(--color-danger)" }}>Érvénytelen összeg vagy a mentés nem sikerült</span>}
+        </span>
       )}
     </div>
   );
@@ -280,14 +340,16 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
     void kijeloles([g.id], false);
   }
 
-  async function allapotMentes(personId: string, body: { igenyelt?: boolean; fizetett?: boolean; fizetettOsszeg?: number | null }) {
+  async function allapotMentes(personId: string, body: AjandekPatch): Promise<boolean> {
     try {
       const r = await api.patch<{ allapot: { igenyelt: boolean; fizetett: boolean; fizetettOsszeg: number | null }; osszesito: Osszesito }>(`/api/gift-occasions/${alkalomId}/recipients/${personId}`, body);
       setSorok((cur) => cur?.map((g) => (g.id === personId ? { ...g, ...r.allapot } : g)) ?? cur);
       osszesitoFrissit(r.osszesito);
       setHiba(null);
+      return true;
     } catch {
       setHiba("A mentés nem sikerült");
+      return false;
     }
   }
 
@@ -519,7 +581,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
                   </button>
                 )}
               </div>
-              <AjandekMezok g={g} szerkeszthet={szerkeszthet} onPatch={(b) => void allapotMentes(g.id, b)} />
+              <AjandekMezok g={g} szerkeszthet={szerkeszthet} onPatch={(b) => allapotMentes(g.id, b)} />
             </div>
             </div>
           ))}
