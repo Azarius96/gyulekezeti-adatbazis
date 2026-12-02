@@ -61,9 +61,13 @@ export async function orgRoutes(app: FastifyInstance) {
     const schema = z.object({
       nev: z.string().min(1),
       publicAddress: z.string().optional().nullable(),
-      // A román nyelvű cím és a postacím külön kérése már gyülekezet-létrehozáskor megelőzi, hogy
-      // a román nyelvű hivatalos iratokon utólag kelljen pótolni a helyes (nem magyar) településnevet.
-      romanCim: z.string().optional().nullable(),
+      // Kétnyelvű alapadatok: a román megnevezések már létrehozáskor megadhatók, hogy a román nyelvű
+      // hivatalos iratokon utólag ne kelljen pótolni a helyes (nem magyar) neveket.
+      nevRo: z.string().optional().nullable(),
+      telepulesHu: z.string().optional().nullable(),
+      telepulesRo: z.string().optional().nullable(),
+      cimRo: z.string().optional().nullable(),
+      codFiscal: z.string().optional().nullable(),
       postaiCim: z.string().optional().nullable(),
       egyhazmegyeId: z.string().optional().nullable(),
     });
@@ -85,8 +89,12 @@ export async function orgRoutes(app: FastifyInstance) {
       data: {
         nev: parsed.data.nev,
         publicAddress: parsed.data.publicAddress ?? null,
-        romanCim: parsed.data.romanCim ?? null,
-        postaiCim: parsed.data.postaiCim ?? null,
+        nevRo: parsed.data.nevRo?.trim() || null,
+        telepulesHu: parsed.data.telepulesHu?.trim() || null,
+        telepulesRo: parsed.data.telepulesRo?.trim() || null,
+        cimRo: parsed.data.cimRo?.trim() || null,
+        codFiscal: parsed.data.codFiscal?.trim() || null,
+        postaiCim: parsed.data.postaiCim?.trim() || null,
         egyhazmegyeId,
       },
     });
@@ -146,12 +154,51 @@ export async function orgRoutes(app: FastifyInstance) {
       publicServiceInfo: z.string().optional().nullable(),
       codFiscal: z.string().optional().nullable(),
       romanCim: z.string().optional().nullable(),
+      nevRo: z.string().optional().nullable(),
+      telepulesHu: z.string().optional().nullable(),
+      telepulesRo: z.string().optional().nullable(),
+      cimRo: z.string().optional().nullable(),
       postaiCim: z.string().optional().nullable(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const gyulekezet = await prisma.gyulekezet.update({ where: { id }, data: parsed.data });
     return gyulekezet;
+  });
+
+  // Logó: külön tábla, legfeljebb ~150 KB-os data URL (a kliens 256 px-re méretezi át, ez általában 10-50 KB).
+  const LOGO_MAX_KARAKTER = 150_000;
+  app.get("/api/gyulekezetek/:id/logo", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const user = req.currentUser!;
+    if (!isAdmin(user) && !(await canAccessGyulekezet(user, id))) return reply.code(403).send({ error: "Nincs jogosultság" });
+    const logo = await prisma.gyulekezetLogo.findUnique({ where: { gyulekezetId: id } });
+    return { adat: logo?.adat ?? null };
+  });
+
+  app.put("/api/gyulekezetek/:id/logo", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const user = req.currentUser!;
+    if (!isAdmin(user) && !canEditGyulekezet(user, id)) return reply.code(403).send({ error: "Nincs jogosultság" });
+    const parsed = z.object({ adat: z.string() }).safeParse(req.body);
+    if (!parsed.success || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(parsed.data.adat)) {
+      return reply.code(400).send({ error: "A logó PNG, JPEG vagy WebP kép legyen" });
+    }
+    if (parsed.data.adat.length > LOGO_MAX_KARAKTER) return reply.code(413).send({ error: "A logó túl nagy (legfeljebb ~110 KB)" });
+    await prisma.gyulekezetLogo.upsert({
+      where: { gyulekezetId: id },
+      create: { gyulekezetId: id, adat: parsed.data.adat },
+      update: { adat: parsed.data.adat },
+    });
+    return { ok: true };
+  });
+
+  app.delete("/api/gyulekezetek/:id/logo", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const user = req.currentUser!;
+    if (!isAdmin(user) && !canEditGyulekezet(user, id)) return reply.code(403).send({ error: "Nincs jogosultság" });
+    await prisma.gyulekezetLogo.deleteMany({ where: { gyulekezetId: id } });
+    return { ok: true };
   });
 
   app.get("/api/gyulekezetek/:id/beallitasok", async (req, reply) => {

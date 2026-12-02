@@ -4,6 +4,8 @@ import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { canEditGyulekezet } from "../lib/types";
 import { szemelyNev } from "../lib/nev";
+import { type GyulekezetCimAdatok } from "../lib/gyulekezetCim";
+import { FEJLEC_CSS, fejlecHtml, useGyulekezetLogo } from "../lib/gyulekezetLogo";
 import { SzerkesztoSzekcio } from "./SzerkesztoSzekcio";
 import { IconGift, IconUsers, IconHeart } from "./icons";
 
@@ -44,18 +46,15 @@ const huDatum = (iso: string) => new Date(iso).toLocaleDateString("hu-HU");
 const HTML_ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 const esc = (v: string) => v.replace(/[&<>"]/g, (c) => HTML_ESC[c]);
 
-interface GyulekezetFejlec {
-  nev: string;
-  publicAddress: string | null;
-  publicContact: string | null;
+interface GyulekezetFejlec extends GyulekezetCimAdatok {
   codFiscal: string | null;
-  postaiCim: string | null;
+  egyhazmegye?: { nev: string; nevRo?: string | null } | null;
 }
 
 const lej = (n: number) => `${Math.round(n * 100) / 100} lej`;
 
 /** A kijelölt gyerekek nyomtatható listája: igénylés, befizetett összeg, cím szerint rendezve, kézi "Átadva" rovattal. */
-function nyomtat(alkalom: Alkalom & { onresz: number }, gyerekek: Gyerek[], gyulekezet: GyulekezetFejlec | null) {
+function nyomtat(alkalom: Alkalom & { onresz: number }, gyerekek: Gyerek[], gyulekezet: GyulekezetFejlec | null, logoUrl: string) {
   const rendezett = [...gyerekek].sort((a, b) => a.cim.localeCompare(b.cim, "hu", { numeric: true }) || a.nev.localeCompare(b.nev, "hu"));
   const igenyelt = gyerekek.filter((g) => g.igenyelt).length;
   const fizetett = gyerekek.filter((g) => g.fizetett);
@@ -67,18 +66,9 @@ function nyomtat(alkalom: Alkalom & { onresz: number }, gyerekek: Gyerek[], gyul
     table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #888; padding: 6px 8px; text-align: left; }
     th { background: #dfe6ee; } tr { page-break-inside: avoid; } .c { text-align: center; white-space: nowrap; } .r { text-align: right; white-space: nowrap; }
     .sum td { background: #f2f5f9; font-weight: bold; }
-    .fejlec { border-bottom: 2px solid #333; padding-bottom: 8px; margin-bottom: 14px; line-height: 1.45; }
-    .fejlec .nev { font-size: 15px; font-weight: bold; }
+    ${FEJLEC_CSS}
   </style></head><body>
-    ${
-      gyulekezet
-        ? `<div class="fejlec"><div class="nev">${esc(gyulekezet.nev)}</div><div>Lelkészi Hivatala</div>${
-            gyulekezet.publicAddress ? `<div>${esc(gyulekezet.publicAddress)}</div>` : ""
-          }${gyulekezet.postaiCim ? `<div>${esc(gyulekezet.postaiCim)}</div>` : ""}${
-            gyulekezet.publicContact ? `<div>${esc(gyulekezet.publicContact)}</div>` : ""
-          }${gyulekezet.codFiscal ? `<div>Adószám (C.U.I.): ${esc(gyulekezet.codFiscal)}</div>` : ""}</div>`
-        : ""
-    }
+    ${fejlecHtml(gyulekezet, logoUrl)}
     <h1>Ajándékok – ${esc(alkalom.nev)}</h1>
     <p>${huDatum(alkalom.datum)} · önrész: ${lej(alkalom.onresz)} · ${gyerekek.length} gyerek · igényelt: ${igenyelt} · fizetett: ${fizetett.length} · befolyt: ${lej(befolyt)}</p>
     <table><thead><tr><th>#</th><th>Név</th><th>Kor</th><th>Cím</th><th class="c">Igényelt</th><th class="r">Fizetett</th><th class="c">Átadva</th></tr></thead><tbody>${rendezett
@@ -171,6 +161,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   const [hiba, setHiba] = useState<string | null>(null);
   const [sorok, setSorok] = useState<Gyerek[] | null>(null);
   const [fejlec, setFejlec] = useState<GyulekezetFejlec | null>(null);
+  const logo = useGyulekezetLogo(gyulekezetId, fejlec?.nev);
 
   // Hozzáadás
   const [hozzaad, setHozzaad] = useState(false);
@@ -486,7 +477,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
                 {hozzaad ? "Hozzáadás bezárása" : "+ Hozzáadás"}
               </button>
             )}
-            <button className="btn btn-sm ajandek-nyomtat" disabled={!sorok || sorok.length === 0} onClick={() => sorok && nyomtat(alkalom, sorok, fejlec)}>
+            <button className="btn btn-sm ajandek-nyomtat" disabled={!sorok || sorok.length === 0} onClick={() => sorok && nyomtat(alkalom, sorok, fejlec, logo.url)}>
               🖨 Nyomtatás
             </button>
           </div>

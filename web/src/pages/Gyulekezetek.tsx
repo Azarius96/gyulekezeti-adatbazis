@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { isAdmin, isStatsOnly, ownGyulekezetIds } from "../lib/types";
 import { GyulekezetEdit } from "./GyulekezetEdit";
+import { AlapadatMezok, URES_ALAPADAT, alapadatKuldes, type AlapadatErtekek } from "../components/GyulekezetAlapadatok";
 import type { DashboardStats } from "../lib/types";
 
 interface GyulekezetOverview {
@@ -18,6 +19,7 @@ interface GyulekezetOverview {
 interface Egyhazmegye {
   id: string;
   nev: string;
+  nevRo?: string | null;
 }
 
 const szerepLabels: Record<string, string> = {
@@ -294,9 +296,7 @@ function AdminGyulekezetekLista() {
 }
 
 function NewGyulekezetForm({ egyhazmegyek, onCreated }: { egyhazmegyek: Egyhazmegye[]; onCreated: () => void }) {
-  const [nev, setNev] = useState("");
-  const [romanCim, setRomanCim] = useState("");
-  const [postaiCim, setPostaiCim] = useState("");
+  const [alap, setAlap] = useState<AlapadatErtekek>(URES_ALAPADAT);
   const [egyhazmegyeId, setEgyhazmegyeId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -312,14 +312,10 @@ function NewGyulekezetForm({ egyhazmegyek, onCreated }: { egyhazmegyek: Egyhazme
     setSaving(true);
     try {
       await api.post("/api/gyulekezetek", {
-        nev,
+        ...alapadatKuldes(alap),
         egyhazmegyeId: egyhazmegyeId || null,
-        romanCim: romanCim || null,
-        postaiCim: postaiCim || null,
       });
-      setNev("");
-      setRomanCim("");
-      setPostaiCim("");
+      setAlap(URES_ALAPADAT);
       onCreated();
     } catch {
       setError("Nem sikerült létrehozni a gyülekezetet");
@@ -331,31 +327,18 @@ function NewGyulekezetForm({ egyhazmegyek, onCreated }: { egyhazmegyek: Egyhazme
   return (
     <form onSubmit={handleSubmit} className="card stack">
       <h3 style={{ margin: 0 }}>Új gyülekezet</h3>
+      <AlapadatMezok ertek={alap} onChange={setAlap} />
       <div className="row">
-        <div className="field" style={{ flex: 1 }}>
-          <label>Név</label>
-          <input required value={nev} onChange={(e) => setNev(e.target.value)} placeholder="pl. Búzásbocsárdi Református Egyházközség" />
-        </div>
         <div className="field" style={{ flex: 1 }}>
           <label>Egyházmegye</label>
           <select value={egyhazmegyeId} onChange={(e) => setEgyhazmegyeId(e.target.value)}>
             {egyhazmegyek.length === 0 && <option value="">— nincs felvéve egyházmegye —</option>}
             {egyhazmegyek.map((em) => (
               <option key={em.id} value={em.id}>
-                {em.nev}
+                {em.nev}{em.nevRo ? ` / ${em.nevRo}` : ""}
               </option>
             ))}
           </select>
-        </div>
-      </div>
-      <div className="row">
-        <div className="field" style={{ flex: 1 }}>
-          <label>Postacím (irányítószámmal, hivatalos iratokhoz)</label>
-          <input value={postaiCim} onChange={(e) => setPostaiCim(e.target.value)} placeholder="pl. 517261 Bucerdea Grânoasă, Petőfi Sándor 4, Jud. Alba" />
-        </div>
-        <div className="field" style={{ flex: 1 }}>
-          <label>Cím románul (a román nyelvű iratokhoz)</label>
-          <input value={romanCim} onChange={(e) => setRomanCim(e.target.value)} placeholder="pl. Bucerdea Grânoasă, str. Petőfi Sándor nr. 4, jud. Alba" />
         </div>
       </div>
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}

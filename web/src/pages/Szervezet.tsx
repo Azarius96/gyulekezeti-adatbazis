@@ -12,6 +12,7 @@ interface Kerulet {
 interface Egyhazmegye {
   id: string;
   nev: string;
+  nevRo?: string | null;
   keruletId: string;
   kerulet: { id: string; nev: string };
 }
@@ -199,13 +200,14 @@ function EgyhazmegyeRow({
 }) {
   const [editing, setEditing] = useState(false);
   const [nev, setNev] = useState(egyhazmegye.nev);
+  const [nevRo, setNevRo] = useState(egyhazmegye.nevRo ?? "");
   const [keruletId, setKeruletId] = useState(egyhazmegye.keruletId);
   const [saving, setSaving] = useState(false);
 
   async function save() {
     setSaving(true);
     try {
-      await api.put(`/api/egyhazmegyek/${egyhazmegye.id}`, { nev, keruletId });
+      await api.put(`/api/egyhazmegyek/${egyhazmegye.id}`, { nev, nevRo: nevRo.trim() || null, keruletId });
       setEditing(false);
       onChanged();
     } finally {
@@ -216,7 +218,8 @@ function EgyhazmegyeRow({
   if (editing) {
     return (
       <div className="row">
-        <input value={nev} onChange={(e) => setNev(e.target.value)} style={{ flex: 1 }} />
+        <input value={nev} onChange={(e) => setNev(e.target.value)} placeholder="Egyházmegye neve (magyarul)" style={{ flex: 1 }} />
+        <input value={nevRo} onChange={(e) => setNevRo(e.target.value)} placeholder="Denumirea în română" style={{ flex: 1 }} />
         <select value={keruletId} onChange={(e) => setKeruletId(e.target.value)}>
           {keruletek.map((k) => (
             <option key={k.id} value={k.id}>
@@ -237,7 +240,9 @@ function EgyhazmegyeRow({
   return (
     <div className="row" style={{ justifyContent: "space-between" }}>
       <span>
-        {egyhazmegye.nev} <span style={{ color: "var(--color-text-muted)" }}>— {egyhazmegye.kerulet.nev}</span>
+        {egyhazmegye.nev}
+        {egyhazmegye.nevRo && <span style={{ color: "var(--color-text-muted)" }}> / {egyhazmegye.nevRo}</span>}{" "}
+        <span style={{ color: "var(--color-text-muted)" }}>— {egyhazmegye.kerulet.nev}</span>
       </span>
       {canEdit && (
         <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)}>
@@ -250,6 +255,7 @@ function EgyhazmegyeRow({
 
 function NewEgyhazmegyeForm({ keruletek, onCreated }: { keruletek: Kerulet[]; onCreated: () => void }) {
   const [nev, setNev] = useState("");
+  const [nevRo, setNevRo] = useState("");
   const [keruletId, setKeruletId] = useState(keruletek[0]?.id ?? "");
   const [error, setError] = useState<string | null>(null);
 
@@ -266,8 +272,9 @@ function NewEgyhazmegyeForm({ keruletek, onCreated }: { keruletek: Kerulet[]; on
       return;
     }
     try {
-      await api.post("/api/egyhazmegyek", { nev, keruletId });
+      await api.post("/api/egyhazmegyek", { nev, nevRo: nevRo.trim() || null, keruletId });
       setNev("");
+      setNevRo("");
       onCreated();
     } catch {
       setError("Nem sikerült létrehozni");
@@ -276,7 +283,8 @@ function NewEgyhazmegyeForm({ keruletek, onCreated }: { keruletek: Kerulet[]; on
 
   return (
     <form onSubmit={handleSubmit} className="row" style={{ borderTop: "1px solid var(--color-border)", paddingTop: 12 }}>
-      <input required value={nev} onChange={(e) => setNev(e.target.value)} placeholder="Új egyházmegye neve" style={{ flex: 1 }} />
+      <input required value={nev} onChange={(e) => setNev(e.target.value)} placeholder="Új egyházmegye neve (magyarul)" style={{ flex: 1 }} />
+      <input value={nevRo} onChange={(e) => setNevRo(e.target.value)} placeholder="Denumirea în română" style={{ flex: 1 }} />
       <select value={keruletId} onChange={(e) => setKeruletId(e.target.value)}>
         {keruletek.map((k) => (
           <option key={k.id} value={k.id}>

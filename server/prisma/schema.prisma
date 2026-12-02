@@ -21,6 +21,8 @@ model Kerulet {
 model Egyhazmegye {
   id          String       @id @default(cuid())
   nev         String
+  // Román megnevezés (a román nyelvű iratokhoz); a rendszergazda adja meg.
+  nevRo       String?
   kerulet     Kerulet      @relation(fields: [keruletId], references: [id])
   keruletId   String
   gyulekezetek Gyulekezet[]
@@ -32,6 +34,13 @@ model Egyhazmegye {
 model Gyulekezet {
   id            String       @id @default(cuid())
   nev           String
+  // Kétnyelvű alapadatok (magyar + román): név, település, cím. A magyar cím a `publicAddress`, a román a `cimRo`.
+  nevRo         String?
+  // A gyülekezet logója külön táblában (kicsi, átméretezett kép), hogy a listák és az auditnapló ne hordozzák.
+  logo          GyulekezetLogo?
+  telepulesHu   String?
+  telepulesRo   String?
+  cimRo         String?
   egyhazmegye   Egyhazmegye  @relation(fields: [egyhazmegyeId], references: [id])
   egyhazmegyeId String
 
@@ -55,8 +64,8 @@ model Gyulekezet {
   publicContact     String?
   publicServiceInfo String?
 
-  // Hivatalos iratokhoz (levélfejléc): adószám, román nyelvű cím (a román nyelvű dokumentumok
-  // helyes településnevéhez/címéhez, pl. Búzásbocsárd -> Bucerdea Grânoasă) és a hivatalos postacím.
+  // Hivatalos iratokhoz (levélfejléc): adószám és a hivatalos postacím (irányítószám). A `romanCim` régi, összevont
+  // mező (település + cím románul): helyette a `telepulesRo` és a `cimRo` használandó, régi adatoknál tartalékként olvassuk.
   codFiscal String?
   romanCim  String?
   postaiCim String?
@@ -677,4 +686,12 @@ model TeendoTeljesites {
   teljesitve   DateTime   @default(now())
 
   @@unique([gyulekezetId, teendoId, ev])
+}
+
+/// A gyülekezet feltöltött logója: legfeljebb ~256x256 px, base64 data URL (néhány tíz KB).
+model GyulekezetLogo {
+  gyulekezetId String     @id
+  gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  adat         String
+  frissitve    DateTime   @updatedAt
 }

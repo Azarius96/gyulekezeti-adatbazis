@@ -1,3 +1,5 @@
+import { cimsor } from "../lib/gyulekezetCim";
+import { useGyulekezetLogo } from "../lib/gyulekezetLogo";
 import { useEffect, useState } from "react";
 import { PageLoader } from "../components/Loading";
 import { useParams, useNavigate, Link } from "react-router-dom";
@@ -26,6 +28,10 @@ const NYILATKOZAT_TIPUSOK: Tipus[] = ["kiiratkozas", "visszairatkozas"];
 interface GyulekezetFejlec {
   id: string;
   nev: string;
+  nevRo?: string | null;
+  telepulesHu?: string | null;
+  telepulesRo?: string | null;
+  cimRo?: string | null;
   publicAddress: string | null;
   publicContact: string | null;
   codFiscal: string | null;
@@ -177,11 +183,12 @@ const L: Record<Nyelv, {
  * (vessző előtti) szakaszát használjuk település névként, ha az meg van adva. Enélkül a
  * dokumentum a magyar nevet mutatná románul is (pl. "Búzásbocsárd" "Bucerdea Grânoasă" helyett). */
 function roTelepules(g: GyulekezetFejlec): string {
-  return g.romanCim ? g.romanCim.split(",")[0].trim() : "";
+  return g.telepulesRo?.trim() || (g.romanCim ? g.romanCim.split(",")[0].trim() : "");
 }
 
 function gyulekezetNevNyelv(g: GyulekezetFejlec, nyelv: Nyelv): string {
   if (nyelv === "ro") {
+    if (g.nevRo?.trim()) return g.nevRo.trim();
     const telepules = roTelepules(g);
     return telepules ? `Parohia Reformată ${telepules}` : g.nev;
   }
@@ -365,6 +372,7 @@ export function HivatalosIgazolasok() {
   const navigate = useNavigate();
   const [person, setPerson] = useState<PersonDetail | null>(null);
   const [gyulekezet, setGyulekezet] = useState<GyulekezetFejlec | null>(null);
+  const logo = useGyulekezetLogo(gyulekezet?.id, gyulekezet?.nev);
   const [error, setError] = useState<string | null>(null);
 
   const [tipus, setTipus] = useState<Tipus>("egyhaztagsag");
@@ -718,11 +726,12 @@ export function HivatalosIgazolasok() {
       </div>
 
       <div className="print-document" style={{ padding: 24, fontSize: 14 }}>
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+        <div className="row" style={{ justifyContent: "flex-start", alignItems: "center", gap: 14 }}>
+          <img src={logo.url} alt="" style={{ width: "17mm", height: "17mm", objectFit: "contain", flexShrink: 0 }} />
           <div>
             <strong>{gyulekezetNevNyelv(gyulekezet, nyelv)}</strong>
             <div>{labels.hivatal}</div>
-            {(gyulekezet.postaiCim || gyulekezet.publicAddress) && <div>{gyulekezet.postaiCim || gyulekezet.publicAddress}</div>}
+            {(cimsor(gyulekezet, nyelv) || gyulekezet.postaiCim || gyulekezet.publicAddress) && <div>{cimsor(gyulekezet, nyelv) || gyulekezet.postaiCim || gyulekezet.publicAddress}</div>}
             {gyulekezet.publicContact && <div>{gyulekezet.publicContact}</div>}
             {gyulekezet.codFiscal && <div>{labels.cuiLabel}: {gyulekezet.codFiscal}</div>}
           </div>

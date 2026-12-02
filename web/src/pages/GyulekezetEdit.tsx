@@ -5,14 +5,19 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../lib/api";
 import { canEditGyulekezet, isAdmin } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
+import { GyulekezetLogoSzerkeszto } from "../components/GyulekezetLogoSzerkeszto";
+import { AlapadatMezok, URES_ALAPADAT, alapadatBetoltes, alapadatKuldes, type AlapadatErtekek } from "../components/GyulekezetAlapadatok";
 import { IconPlus, IconCross, IconWallet, IconChevronRight, IconChevronDown } from "../components/icons";
 
 interface GyulekezetData {
   id: string;
   nev: string;
+  nevRo: string | null;
+  telepulesHu: string | null;
+  telepulesRo: string | null;
+  cimRo: string | null;
   publicAddress: string | null;
   codFiscal: string | null;
-  romanCim: string | null;
   postaiCim: string | null;
   egyhazmegyeId: string;
   _count: { persons: number; households: number };
@@ -21,6 +26,7 @@ interface GyulekezetData {
 interface EgyhazmegyeOption {
   id: string;
   nev: string;
+  nevRo?: string | null;
   kerulet: { nev: string };
 }
 
@@ -358,11 +364,7 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
   const [alapadatokNyitva, setAlapadatokNyitva] = useState(false);
   const [beallitasokHiba, setBeallitasokHiba] = useState(false);
 
-  const [nev, setNev] = useState("");
-  const [cim, setCim] = useState("");
-  const [codFiscal, setCodFiscal] = useState("");
-  const [romanCim, setRomanCim] = useState("");
-  const [postaiCim, setPostaiCim] = useState("");
+  const [alap, setAlap] = useState<AlapadatErtekek>(URES_ALAPADAT);
   const [egyhazmegyeId, setEgyhazmegyeId] = useState("");
   const [egyhazmegyek, setEgyhazmegyek] = useState<EgyhazmegyeOption[]>([]);
   const [saving, setSaving] = useState(false);
@@ -385,11 +387,7 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
       .get<GyulekezetData>(`/api/gyulekezetek/${id}`)
       .then((g) => {
         setGyulekezet(g);
-        setNev(g.nev);
-        setCim(g.publicAddress ?? "");
-        setCodFiscal(g.codFiscal ?? "");
-        setRomanCim(g.romanCim ?? "");
-        setPostaiCim(g.postaiCim ?? "");
+        setAlap(alapadatBetoltes(g));
         setEgyhazmegyeId(g.egyhazmegyeId ?? "");
       })
       .catch(() => setError("Nem sikerült betölteni a gyülekezet adatait"));
@@ -413,12 +411,8 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
     setSaved(false);
     try {
       await api.put(`/api/gyulekezetek/${id}`, {
-        nev,
+        ...alapadatKuldes(alap),
         egyhazmegyeId,
-        publicAddress: cim || null,
-        codFiscal: codFiscal || null,
-        romanCim: romanCim || null,
-        postaiCim: postaiCim || null,
       });
       setSaved(true);
       load();
@@ -494,39 +488,21 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
             <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Alapadatok</h2>
             {!alapadatokNyitva && (
               <span style={{ color: "var(--color-text-muted)", fontWeight: 400, fontSize: "var(--font-size-sm)" }}>
-                — {nev}
+                — {alap.nev}{alap.nevRo ? ` / ${alap.nevRo}` : ""}
               </span>
             )}
           </button>
           {alapadatokNyitva && (
             <form onSubmit={saveBasic} className="stack">
-              <div className="field">
-                <label>Gyülekezet neve</label>
-                <input required value={nev} onChange={(e) => setNev(e.target.value)} />
-              </div>
-              <div className="field">
-                <label>Cím</label>
-                <input value={cim} onChange={(e) => setCim(e.target.value)} />
-              </div>
-              <div className="field">
-                <label>Postacím (irányítószámmal, hivatalos iratokhoz)</label>
-                <input value={postaiCim} onChange={(e) => setPostaiCim(e.target.value)} placeholder="pl. 517261 Bucerdea Grânoasă, Petőfi Sándor 4, Jud. Alba" />
-              </div>
-              <div className="field">
-                <label>Cím románul (a román nyelvű iratokhoz)</label>
-                <input value={romanCim} onChange={(e) => setRomanCim(e.target.value)} placeholder="pl. Bucerdea Grânoasă, str. Petőfi Sándor nr. 4, jud. Alba" />
-              </div>
-              <div className="field">
-                <label>Adószám (Cod fiscal / C.U.I.)</label>
-                <input value={codFiscal} onChange={(e) => setCodFiscal(e.target.value)} placeholder="pl. 10341226" />
-              </div>
+              <AlapadatMezok ertek={alap} onChange={setAlap} />
+              <GyulekezetLogoSzerkeszto gyulekezetId={gyulekezet.id} nev={alap.nev || gyulekezet.nev} />
               <div className="field">
                 <label>Egyházmegye</label>
                 <select value={egyhazmegyeId} onChange={(e) => setEgyhazmegyeId(e.target.value)}>
                   <option value="">— nincs kiválasztva —</option>
                   {egyhazmegyek.map((em) => (
                     <option key={em.id} value={em.id}>
-                      {em.nev} — {em.kerulet.nev}
+                      {em.nev}{em.nevRo ? ` / ${em.nevRo}` : ""} — {em.kerulet.nev}
                     </option>
                   ))}
                 </select>

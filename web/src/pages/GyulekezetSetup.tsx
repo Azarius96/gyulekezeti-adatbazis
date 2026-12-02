@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import { AlapadatMezok, URES_ALAPADAT, alapadatKuldes, type AlapadatErtekek } from "../components/GyulekezetAlapadatok";
 
 export function GyulekezetSetup() {
   const { refresh } = useAuth();
@@ -9,8 +10,7 @@ export function GyulekezetSetup() {
   const [step, setStep] = useState<"alap" | "kesz">("alap");
   const [gyulekezetId, setGyulekezetId] = useState<string | null>(null);
 
-  const [nev, setNev] = useState("");
-  const [cim, setCim] = useState("");
+  const [alap, setAlap] = useState<AlapadatErtekek>(URES_ALAPADAT);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -28,7 +28,7 @@ export function GyulekezetSetup() {
     setError(null);
     setSaving(true);
     try {
-      const g = await api.post<{ id: string }>("/api/gyulekezetek", { nev, publicAddress: cim || null });
+      const g = await api.post<{ id: string }>("/api/gyulekezetek", alapadatKuldes(alap));
       setGyulekezetId(g.id);
       await refresh();
       setStep("kesz");
@@ -62,22 +62,15 @@ export function GyulekezetSetup() {
 
   if (step === "alap") {
     return (
-      <div className="stack" style={{ maxWidth: 560 }}>
+      <div className="stack" style={{ maxWidth: 760 }}>
         <h1 style={{ fontSize: "var(--font-size-xl)" }}>Üdvözöljük! Hozza létre a gyülekezetét</h1>
         <p style={{ color: "var(--color-text-muted)" }}>
-          Első belépéskor még nincs gyülekezet hozzárendelve a fiókjához. Adja meg a gyülekezet nevét és címét — utána
+          Első belépéskor még nincs gyülekezet hozzárendelve a fiókjához. Adja meg a gyülekezet nevét, települését és címét magyarul és románul — utána
           beállíthatja az egyházfenntartó díjat és a sírhelymegváltás díját is, majd hozzáadhatja a gondnokot,
           presbitereket és nőszövetségi tagokat a Háztartások oldalon.
         </p>
         <form onSubmit={handleCreate} className="card stack">
-          <div className="field">
-            <label>Gyülekezet neve</label>
-            <input required value={nev} onChange={(e) => setNev(e.target.value)} placeholder="pl. Búzásbocsárdi Református Egyházközség" />
-          </div>
-          <div className="field">
-            <label>Cím</label>
-            <input value={cim} onChange={(e) => setCim(e.target.value)} placeholder="pl. Búzásbocsárd, Fő utca 1." />
-          </div>
+          <AlapadatMezok ertek={alap} onChange={setAlap} />
           {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
           <button className="btn" type="submit" disabled={saving}>
             {saving ? "Létrehozás..." : "Gyülekezet létrehozása"}

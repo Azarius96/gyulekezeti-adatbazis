@@ -45,20 +45,20 @@ export async function orgStructureRoutes(app: FastifyInstance) {
   app.post("/api/egyhazmegyek", async (req, reply) => {
     const user = req.currentUser!;
     if (!isAdmin(user)) return reply.code(403).send({ error: "Csak rendszergazda hozhat létre egyházmegyét" });
-    const schema = z.object({ nev: z.string().min(1), keruletId: z.string() });
+    const schema = z.object({ nev: z.string().min(1), nevRo: z.string().optional().nullable(), keruletId: z.string() });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
-    return prisma.egyhazmegye.create({ data: parsed.data });
+    return prisma.egyhazmegye.create({ data: { ...parsed.data, nevRo: parsed.data.nevRo?.trim() || null } });
   });
 
   app.put("/api/egyhazmegyek/:id", async (req, reply) => {
     const user = req.currentUser!;
     if (!isAdmin(user)) return reply.code(403).send({ error: "Csak rendszergazda szerkesztheti" });
     const { id } = req.params as { id: string };
-    const schema = z.object({ nev: z.string().min(1).optional(), keruletId: z.string().optional() });
+    const schema = z.object({ nev: z.string().min(1).optional(), nevRo: z.string().optional().nullable(), keruletId: z.string().optional() });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
-    return prisma.egyhazmegye.update({ where: { id }, data: parsed.data });
+    return prisma.egyhazmegye.update({ where: { id }, data: { ...parsed.data, ...(parsed.data.nevRo !== undefined ? { nevRo: parsed.data.nevRo?.trim() || null } : {}) } });
   });
 
   // Gyülekezetek a szervezeti felépítés nézethez, a lelkészükkel/gondnokukkal/presbitereikkel
