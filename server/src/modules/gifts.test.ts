@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ajandekAllapotValtozas, gyerekSor, localDay, szuroGyerekek, type GyerekForras } from "./gifts.js";
+import { ajandekAllapotValtozas, gyerekSor, haztartasSorrend, localDay, szuroGyerekek, type GyerekForras } from "./gifts.js";
 
 const szem = (id: string, szul: string | null, konf?: string): GyerekForras => ({
   id, vezeteknev: id, leanykoriNev: null, keresztnev: "X", nem: null,
@@ -67,4 +67,13 @@ test("a fizetés visszavonása törli az összeget, de az igénylés marad; az i
 test("pozitív összeg beírása fizetettnek számít (és igényeltnek is); 0 nem", () => {
   assert.deepEqual(ajandekAllapotValtozas(U, { fizetettOsszeg: 20 }, 50), { igenyelt: true, fizetett: true, fizetettOsszeg: 20 });
   assert.deepEqual(ajandekAllapotValtozas(U, { fizetettOsszeg: 0 }, 50), { igenyelt: false, fizetett: false, fizetettOsszeg: null });
+});
+
+test("háztartás szerinti sorrend: utca ABC, házszám számként, azonos háztartás egymás mellett, cím nélküliek a végén", () => {
+  const e = (nev: string, utca: string, hazszam: string) => ({ nev, utca, hazszam });
+  const lista = [
+    e("Zita", "Petőfi", "10"), e("Béla", "", ""), e("Anna", "Kossuth", "2"), e("Cili", "Petőfi", "2"),
+    e("Dóri", "Petőfi", "10"), e("Emil", "Árpád", "7"), e("Fanni", "Petőfi", "12/B"), e("Gina", "Petőfi", "12/A"),
+  ].sort(haztartasSorrend);
+  assert.deepEqual(lista.map((x) => x.nev), ["Emil", "Anna", "Cili", "Dóri", "Zita", "Gina", "Fanni", "Béla"]);
 });

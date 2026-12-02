@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../auth/plugin.js";
 import { canAccessGyulekezet, canEditGyulekezet } from "../auth/scope.js";
-import { ajandekAllapotValtozas, dayString, gyerekSor, localDay, szuroGyerekek, type AjandekAllapot, type GyerekForras } from "./gifts.js";
+import { ajandekAllapotValtozas, dayString, gyerekSor, haztartasSorrend, localDay, szuroGyerekek, type AjandekAllapot, type GyerekForras } from "./gifts.js";
 
 /**
  * ADOMÁNYOK ÉS AJÁNDÉKOK - gyerekeknek szóló ajándékok kijelölése.
@@ -164,7 +164,7 @@ export async function giftsRoutes(app: FastifyInstance) {
       { maxEletkor: q.maxEletkor, konfirmaltIs: q.konfirmaltIs === "true" }
     );
 
-    return { ev, datum: dayString(new Date(Date.UTC(datum.getFullYear(), datum.getMonth(), datum.getDate()))), gyerekek: sorok };
+    return { ev, datum: dayString(new Date(Date.UTC(datum.getFullYear(), datum.getMonth(), datum.getDate()))), gyerekek: [...sorok].sort(haztartasSorrend) };
   });
 
   // Az alkalomra kijelölt összes gyerek (a szűrőtől függetlenül) - a nyomtatáshoz / áttekintéshez.
@@ -177,7 +177,7 @@ export async function giftsRoutes(app: FastifyInstance) {
     const datum = new Date(o.datum.getUTCFullYear(), o.datum.getUTCMonth(), o.datum.getUTCDate());
     const sorok = rec
       .map((r) => gyerekSor(r.person as GyerekForras, o.datum.getUTCFullYear(), datum, true, allapot(r)))
-      .sort((a, b) => a.nev.localeCompare(b.nev, "hu"));
+      .sort(haztartasSorrend);
     return { occasion: { id: o.id, nev: o.nev, datum: dayString(o.datum), onresz: Number(o.onresz), ...osszesito(rec) }, gyerekek: sorok };
   });
 

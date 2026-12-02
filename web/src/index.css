@@ -926,6 +926,8 @@ a.row:active,
 /* Ajándékok: a színes szekciókon belüli sorok és az alkalom összesítője */
 .ajandek-sor { padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid color-mix(in srgb, var(--sz) 50%, transparent); background: rgba(5, 10, 28, 0.55); }
 .ajandek-sor a { color: #fff; }
+.ajandek-cim { margin: 12px 0 6px; font-size: var(--font-size-sm); font-weight: 700; letter-spacing: .04em; color: #e3ebff; opacity: .85; }
+.ajandek-csoport:first-of-type .ajandek-cim { margin-top: 0; }
 .ajandek-reszlet { color: #c9d6f5; font-size: var(--font-size-sm); }
 .ajandek-osszesito { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 10px 14px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--sz) 30%, rgba(5, 10, 28, 0.6)); color: #fff; }
 .ajandek-osszesito b { font-size: 1.1em; }

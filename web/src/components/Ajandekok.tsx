@@ -31,6 +31,8 @@ interface Gyerek {
   konfirmalt: boolean;
   konfirmaciosDatum: string | null;
   cim: string;
+  utca: string;
+  hazszam: string;
   kap: boolean;
   igenyelt: boolean;
   fizetett: boolean;
@@ -51,11 +53,22 @@ interface GyulekezetFejlec extends GyulekezetCimAdatok {
   egyhazmegye?: { nev: string; nevRo?: string | null } | null;
 }
 
+/** Háztartás szerinti sorrend: utca ABC, házszám számként, azonos háztartás egymás mellett (név szerint), cím nélküliek a végén. Ugyanaz, mint a szerveren. */
+function haztartasSorrend(a: Gyerek, b: Gyerek): number {
+  if (!a.utca !== !b.utca) return a.utca ? -1 : 1;
+  const u = a.utca.localeCompare(b.utca, "hu");
+  if (u !== 0) return u;
+  const x = parseInt(a.hazszam, 10);
+  const y = parseInt(b.hazszam, 10);
+  if (!Number.isNaN(x) && !Number.isNaN(y) && x !== y) return x - y;
+  return a.hazszam.localeCompare(b.hazszam, "hu", { numeric: true }) || a.nev.localeCompare(b.nev, "hu");
+}
+
 const lej = (n: number) => `${Math.round(n * 100) / 100} lej`;
 
 /** A kijelölt gyerekek nyomtatható listája: igénylés, befizetett összeg, cím szerint rendezve, kézi "Átadva" rovattal. */
 function nyomtat(alkalom: Alkalom & { onresz: number }, gyerekek: Gyerek[], gyulekezet: GyulekezetFejlec | null, logoUrl: string | null) {
-  const rendezett = [...gyerekek].sort((a, b) => a.cim.localeCompare(b.cim, "hu", { numeric: true }) || a.nev.localeCompare(b.nev, "hu"));
+  const rendezett = [...gyerekek].sort(haztartasSorrend);
   const igenyelt = gyerekek.filter((g) => g.igenyelt).length;
   const fizetett = gyerekek.filter((g) => g.fizetett);
   const befolyt = fizetett.reduce((sum, g) => sum + (g.fizetettOsszeg ?? 0), 0);
@@ -486,8 +499,10 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
 
           {sorok && sorok.length === 0 && <p style={{ color: "#e3ebff", margin: 0 }}>Még nincs gyerek a listán. A „+ Hozzáadás” gombbal vehet fel valakit.</p>}
 
-          {sorok?.map((g) => (
-            <div key={g.id} className="ajandek-sor">
+          {sorok?.map((g, i) => (
+            <div key={g.id} className="ajandek-csoport">
+              {(i === 0 || sorok[i - 1].cim !== g.cim) && <div className="ajandek-cim">{g.cim || "Cím nélkül"}</div>}
+            <div className="ajandek-sor">
               <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ minWidth: 0 }}>
                   <Link to={`/szemelyek/${g.id}`} state={{ vissza }} style={{ fontWeight: 700 }}>
@@ -495,8 +510,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
                   </Link>
                   <div className="ajandek-reszlet">
                     {g.kor !== null ? `${g.kor} éves` : ""}
-                    {g.cim ? ` · ${g.cim}` : ""}
-                    {g.konfirmalt ? " · konfirmált" : ""}
+                    {g.konfirmalt ? `${g.kor !== null ? " · " : ""}konfirmált` : ""}
                   </div>
                 </div>
                 {szerkeszthet && (
@@ -506,6 +520,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
                 )}
               </div>
               <AjandekMezok g={g} szerkeszthet={szerkeszthet} onPatch={(b) => void allapotMentes(g.id, b)} />
+            </div>
             </div>
           ))}
         </SzerkesztoSzekcio>
