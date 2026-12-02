@@ -46,6 +46,7 @@ model Gyulekezet {
   movingRequestsTo  MovingRequest[] @relation("MovingRequestTargetGyulekezet")
   movingRequestsFrom MovingRequest[] @relation("MovingRequestSourceGyulekezet")
   teendoTeljesitesek TeendoTeljesites[]
+  giftOccasions     GiftOccasion[]
 
   // publikus profil
   publicSlug        String?  @unique
@@ -285,6 +286,7 @@ model Person {
   householdMemberships HouseholdMember[]
   duesPayments  DuesPayment[]
   donations     Donation[]
+  giftRecipients GiftRecipient[]
   positions     Position[]
   burial        Burial?
   gravePurchases GravePurchase[]
@@ -450,6 +452,31 @@ model Donation {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   deletedAt    DateTime?
+}
+
+// Ajándékozási alkalom (pl. "Karácsony 2026", "Gyermeknap") - ehhez jelöljük meg, melyik gyerek kap ajándékot.
+model GiftOccasion {
+  id           String          @id @default(cuid())
+  gyulekezet   Gyulekezet      @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  nev          String
+  datum        DateTime
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  recipients   GiftRecipient[]
+}
+
+// Az alkalomra ajándékot kapó gyerek (a jelölés törlése = a sor törlése; a változás az audit naplóban megmarad).
+model GiftRecipient {
+  id           String       @id @default(cuid())
+  occasion     GiftOccasion @relation(fields: [occasionId], references: [id], onDelete: Cascade)
+  occasionId   String
+  person       Person       @relation(fields: [personId], references: [id], onDelete: Cascade)
+  personId     String
+  gyulekezetId String
+  createdAt    DateTime     @default(now())
+
+  @@unique([occasionId, personId])
 }
 
 // ---------- Tisztségek ----------

@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { prisma } from "../lib/prisma.js";
 import { getAccessibleGyulekezetIds, isStatsOnly } from "../auth/scope.js";
 import { requireAuth } from "../auth/plugin.js";
-import { ageOn, ageOnJan1 } from "../lib/age.js";
+import { ageOn, ageAtPrevYearEnd } from "../lib/age.js";
 
 const KOR_SAVOK = [
   { label: "0–14 év", min: 0, max: 14 },
@@ -13,7 +13,7 @@ const KOR_SAVOK = [
 ];
 
 /**
- * Az élő (nem elhunyt, nem kiköltözött, nem törölt) tagok statisztikája: nemek, kor szerinti sávok (az év január 1-jei életkor -
+ * Az élő (nem elhunyt, nem kiköltözött, nem törölt) tagok statisztikája: nemek, kor szerinti sávok (az előző év december 31-i életkor -
  * ugyanaz a kor és ugyanaz az adatforrás, amiből az egyházfenntartói díj és a befizetések is számolódnak), konfirmáló korúak
  * (12-14 év, mai életkor), 18 év alattiak és a születési dátum nélküliek.
  */
@@ -32,7 +32,7 @@ async function eloTagokStatisztika(gyulekezetIds: string[] | undefined, currentY
       ismeretlenKor++;
       continue;
     }
-    const evKor = ageOnJan1(t.szuletesiDatum, currentYear);
+    const evKor = ageAtPrevYearEnd(t.szuletesiDatum, currentYear);
     const maKor = ageOn(t.szuletesiDatum, ma);
     if (maKor >= 12 && maKor <= 14) konfirmaloKoruak++;
     if (maKor < 18) fiatalkoruak++;
@@ -91,7 +91,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const { ferfiak, nok, ismeretlenKor, konfirmaloKoruak, fiatalkoruak } = kor;
     const osszlétszám = ferfiak + nok; // élő tagok (elhunytak és kiköltözöttek nélkül)
 
-    // Kor szerinti megoszlás (élő tagok) - az áttekintő kördiagramjához. Az adott év január 1-jei életkora szerint
+    // Kor szerinti megoszlás (élő tagok) - az áttekintő kördiagramjához. Az előző év december 31-i életkora szerint
     // számol, a díjszabással (kedvezményes/mentes sávok) azonos módon, így a "70+" sáv pontosan a 70 éves
     // kori kedvezmény alá eső tagokat jelenti. A "nincs születési dátum" külön sor, hogy a sávok összege
     // mindig kiadja az összlétszámot.

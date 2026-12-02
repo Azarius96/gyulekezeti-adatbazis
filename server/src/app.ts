@@ -29,6 +29,7 @@ import { lelekszamRoutes } from "./modules/lelekszam.routes.js";
 import { auditRoutes } from "./modules/audit.routes.js";
 import { trashRoutes } from "./modules/trash.routes.js";
 import { movingRoutes } from "./modules/moving.routes.js";
+import { giftsRoutes } from "./modules/gifts.routes.js";
 import { publicRoutes } from "./modules/public.routes.js";
 import { withRequestContext } from "./lib/requestContext.js";
 
@@ -96,6 +97,7 @@ export async function buildApp() {
   await app.register(trashRoutes);
   await app.register(movingRoutes);
   await app.register(tovabbkepzesRoutes);
+  await app.register(giftsRoutes);
   await app.register(publicRoutes);
 
   app.get("/api/health", async () => ({ ok: true }));

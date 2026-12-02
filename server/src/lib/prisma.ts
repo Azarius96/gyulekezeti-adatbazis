@@ -48,6 +48,8 @@ const AUDITED_MODELS = new Set([
   "ChurchDuesConfig",
   "DuesPayment",
   "Donation",
+  "GiftOccasion",
+  "GiftRecipient",
   "Position",
   "Cemetery",
   "Parcella",
@@ -114,6 +116,8 @@ export async function resolveGyulekezetId(model: string, row: Record<string, unk
     case "TeendoTeljesites":
     case "Event":
     case "UserRole":
+    case "GiftOccasion":
+    case "GiftRecipient":
       return (row.gyulekezetId as string | null) ?? null;
     case "MovingRequest":
       return (row.forrasGyulekezetId as string | null) ?? (row.celGyulekezetId as string | null) ?? null;

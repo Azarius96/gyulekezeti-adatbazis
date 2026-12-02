@@ -9,7 +9,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "seed": "tsx prisma/seed.ts",
-    "test": "DATABASE_URL=postgresql://x:x@localhost:5432/x tsx --test src/lib/age.test.ts src/modules/duesCalc.test.ts"
+    "test": "DATABASE_URL=postgresql://x:x@localhost:5432/x tsx --test src/lib/age.test.ts src/modules/duesCalc.test.ts src/modules/gifts.test.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.2",

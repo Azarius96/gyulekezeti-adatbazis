@@ -1,5 +1,5 @@
 import { prisma } from "../lib/prisma.js";
-import { ageOnJan1 } from "../lib/age.js";
+import { ageAtPrevYearEnd } from "../lib/age.js";
 
 /**
  * EGYHÁZFENNTARTÓI JÁRULÉK - ÉVENKÉNTI SZÁMÍTÁS
@@ -20,9 +20,9 @@ import { ageOnJan1 } from "../lib/age.js";
  *    becsüljük meg egy másik év díjszabásából, és nem tekintjük automatikusan mentesnek
  *    vagy fizetendőnek sem. A `DuesResult.ismertDijszabas` mező jelzi ezt kifelé.
  *
- * 3. A KOR MINDEN ÉVRE (a múltbeli, a folyó és a jövőbeli évekre is, az akkor érvényes díjszabással) AZ ADOTT ÉV JANUÁR 1-JÉN SZÁMÍT: a kedvezmény (vagy mentesség) csak attól az évtől jár, amelynek január 1-jén a
- *    személy már betöltötte a kedvezményes kort. Aki az év közben tölti be, arra az évre még
- *    nem kedvezményezett - a következő január 1-jétől az. Így a "ma látott" díj mindig
+ * 3. A KOR MINDEN ÉVRE (a múltbeli, a folyó és a jövőbeli évekre is, az akkor érvényes díjszabással) AZ ADOTT ÉVET MEGELŐZŐ ÉV DECEMBER 31-ÉN SZÁMÍT: a kedvezmény (vagy mentesség) csak attól az évtől jár, amelyet megelőző
+ *    december 31-ig a személy már betöltötte a kedvezményes kort. Aki az évben (akár január 1-jén) tölti be, arra az évre még
+ *    nem kedvezményezett - a következő évtől az. Így a "ma látott" díj mindig
  *    megegyezik azzal, amit egy később lezajló elszámolás adna.
  *
  * 4. ÁTFEDŐ KORSÁVOK ESETÉN A KEDVEZŐBB (ALACSONYABB ÖSSZEGŰ) SÁV ÉRVÉNYES.
@@ -120,10 +120,10 @@ export function resolveDuesForAge(age: number, bands: DuesBand[]): DuesResult {
   };
 }
 
-/** Egy személy díja egy adott évre, a személy azévi január 1-jei életkora alapján: aki január 1-jén még nem töltötte be a kedvezményes kort (pl. a 70-et), az a teljes díjat fizeti. Minden évre ugyanígy, a jövőbeli évekre is. */
+/** Egy személy díja egy adott évre, a személy előző év december 31-i életkora alapján: aki az előző év végéig még nem töltötte be a kedvezményes kort (pl. a 70-et), az a teljes díjat fizeti. Minden évre ugyanígy, a jövőbeli évekre is. */
 export function resolveDuesForYear(szuletesiDatum: Date | null, year: number, bands: DuesBand[]): DuesResult {
   if (!szuletesiDatum) return UNKNOWN_DUES;
-  return resolveDuesForAge(ageOnJan1(szuletesiDatum, year), bands);
+  return resolveDuesForAge(ageAtPrevYearEnd(szuletesiDatum, year), bands);
 }
 
 /**
@@ -154,7 +154,7 @@ export function resolveDuesForYearOrEstimate(
 // ---------- Díj-besorolás és statisztika (EGYETLEN közös forrás) ----------
 
 export interface DijBesorolas {
-  /** Életkor az adott év január 1-jén (null, ha nincs születési dátum). */
+  /** Életkor az adott évet megelőző év december 31-én (null, ha nincs születési dátum). */
   kor: number | null;
   dues: DuesResult;
   becsult: boolean;
@@ -166,7 +166,7 @@ export interface DijBesorolas {
  */
 export function szemelyDijBesorolas(szuletesiDatum: Date | null, ev: number, bands: DuesBand[]): DijBesorolas {
   const { dues, becsult } = resolveDuesForYearOrEstimate(szuletesiDatum, ev, bands);
-  return { kor: szuletesiDatum ? ageOnJan1(szuletesiDatum, ev) : null, dues, becsult };
+  return { kor: szuletesiDatum ? ageAtPrevYearEnd(szuletesiDatum, ev) : null, dues, becsult };
 }
 
 export interface DijStatisztika {

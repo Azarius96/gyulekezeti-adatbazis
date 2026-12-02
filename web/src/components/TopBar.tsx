@@ -160,7 +160,7 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
     }
     const handle = setTimeout(() => {
       api
-        .get<PersonResult[]>(`/api/persons?q=${encodeURIComponent(query)}${selectedGyulekezetId ? `&gyulekezetId=${selectedGyulekezetId}` : ""}`)
+        .get<PersonResult[]>(`/api/persons?q=${encodeURIComponent(query)}&elhunyt=false${selectedGyulekezetId ? `&gyulekezetId=${selectedGyulekezetId}` : ""}`)
         .then((rows) => setResults(rows.slice(0, 8)))
         .catch(() => setResults([]));
     }, 250);
@@ -331,7 +331,6 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
                     <span>
                       {szemelyNev(p)}
                       {p.szuletesiDatum && <span style={{ color: "var(--color-text-muted)", fontWeight: 400 }}> · {calcAge(p.szuletesiDatum)} év</span>}
-                      {p.elhunyt && <span style={{ color: "var(--color-text-muted)" }}> (elhunyt)</span>}
                     </span>
                     {p.cim && (
                       <span

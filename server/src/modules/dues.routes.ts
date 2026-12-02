@@ -72,7 +72,7 @@ interface Debtor {
  * hozzá rögzített befizetés, a sztenderd díj alapján akkor is bekerül, csak "becsült" jelzéssel
  * (ld. `resolveDuesForYearOrEstimate` a duesCalc.ts-ben).
  */
-async function computeDebtors(gyulekezetWhere: Record<string, unknown>, evTol: number, evIg: number, personId?: string): Promise<Debtor[]> {
+export async function computeDebtors(gyulekezetWhere: Record<string, unknown>, evTol: number, evIg: number, personId?: string): Promise<Debtor[]> {
   const persons = await prisma.person.findMany({
     where: { gyulekezet: gyulekezetWhere, elhunyt: false, ...(personId ? { id: personId } : {}) },
     select: {

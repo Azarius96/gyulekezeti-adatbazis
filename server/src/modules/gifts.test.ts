@@ -1,0 +1,49 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { gyerekSor, localDay, szuroGyerekek, type GyerekForras } from "./gifts.js";
+
+const szem = (id: string, szul: string | null, konf?: string): GyerekForras => ({
+  id, vezeteknev: id, leanykoriNev: null, keresztnev: "X", nem: null,
+  szuletesiDatum: szul ? new Date(`${szul}T00:00:00.000Z`) : null,
+  confirmation: konf ? { datuma: new Date(`${konf}T00:00:00.000Z`) } : null,
+  householdMemberships: [],
+});
+const nap = localDay("2026-12-24");
+const sor = (p: GyerekForras) => gyerekSor(p, 2026, nap, false);
+const ids = (r: { id: string }[]) => r.map((x) => x.id).sort().join(",");
+
+test("a 15 évnél fiatalabb, nem konfirmált gyerekek (alapszűrő) - a kor az előző év dec. 31-én számít", () => {
+  const rows = [
+    szem("a", "2012-12-25"), // 2025. dec. 31-én 13
+    szem("b", "2011-01-01"), // 2025. dec. 31-én 14 (a 15. szülinap épp 2026. jan. 1.) -> benne van
+    szem("c", "2010-12-31"), // 2025. dec. 31-én 15 -> nem
+    szem("d", "2012-05-05", "2026-05-17"), // 13, konfirmált
+    szem("e", null), // nincs dátum -> nem
+    szem("f", "2020-01-01"), // 5
+  ].map(sor);
+  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 15, nemKonfirmalt: true, konfirmalt: false })), "a,b,f");
+});
+
+test("a kor sosem az alkalom napjához igazodik: ugyanaz az év ugyanazt adja az alkalom napjától függetlenül", () => {
+  const p = szem("a", "2011-06-01");
+  assert.equal(gyerekSor(p, 2026, localDay("2026-01-02"), false).kor, 14);
+  assert.equal(gyerekSor(p, 2026, localDay("2026-12-24"), false).kor, 14);
+  assert.equal(gyerekSor(p, 2027, localDay("2026-12-24"), false).kor, 15);
+});
+
+test("a konfirmáltság a megadott naptól számít (jövőbeli konfirmáció még nem)", () => {
+  const rows = [szem("a", "2012-01-01", "2027-05-16"), szem("b", "2012-01-01", "2026-12-24"), szem("c", "2012-01-01", "2026-12-25")].map(sor);
+  assert.deepEqual(rows.map((r) => r.konfirmalt), [false, true, false]);
+});
+
+test("konfirmáltsági pipák: csak igen / mindkettő / egyik sem", () => {
+  const rows = [szem("a", "2012-01-01"), szem("b", "2012-01-01", "2026-05-17")].map(sor);
+  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 15, nemKonfirmalt: false, konfirmalt: true })), "b");
+  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 15, nemKonfirmalt: true, konfirmalt: true })), "a,b");
+  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 15, nemKonfirmalt: false, konfirmalt: false })), "a,b");
+});
+
+test("a korhatár állítható", () => {
+  const rows = [szem("a", "2012-01-01"), szem("b", "2018-01-01")].map(sor);
+  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 10, nemKonfirmalt: false, konfirmalt: false })), "b");
+});

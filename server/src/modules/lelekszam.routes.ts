@@ -20,15 +20,16 @@ function ures(): NemBontas {
 /**
  * "Pontban vett" lélekszám egy adott dátumra (jellemzően egy év dec. 31-e) - mivel a rendszer nem
  * tárol történeti pillanatfelvételeket, ez a JELENLEGI állományból becsül visszamenőleg: mindenki
- * beleszámít, aki ma is a gyülekezet tagja, ÉS akkor még nem hunyt el (vagy elhalálozási dátuma
- * ismeretlen). Aki azóta került a gyülekezetbe vagy időközben véglegesen törölve lett, azt nem
+ * beleszámít, aki ma is él és a gyülekezet tagja, VAGY ismert elhalálozási dátuma későbbi, mint a vizsgált
+ * dátum. Az elhunyt, de dátum nélkül rögzített személyt NEM számoljuk bele (így a mai állapotra
+ * pontosan az áttekintő "élő tagok" számát kapjuk). Aki azóta került a gyülekezetbe vagy időközben véglegesen törölve lett, azt nem
  * tudjuk visszamenőleg figyelembe venni - ezért ez becslés, nem pontos történeti adat.
  */
 async function lelekszamPontban(gyulekezetId: string, datum: Date): Promise<NemBontas> {
   const persons = await prisma.person.findMany({
     where: {
       gyulekezetId,
-      OR: [{ elhunyt: false }, { elhunytDatuma: null }, { elhunytDatuma: { gt: datum } }],
+      OR: [{ elhunyt: false }, { elhunytDatuma: { gt: datum } }],
     },
     select: { nem: true },
   });

@@ -8,6 +8,7 @@ import { canEditGyulekezet } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { tartozasPdf } from "../lib/tartozasPdf";
 import { age as eletkor } from "../lib/age";
+import { Ajandekok } from "../components/Ajandekok";
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -31,7 +32,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "osszesito", label: "Összesítő" },
   { id: "tartozasok", label: "Tartozások" },
   { id: "befizetesek", label: "Befizetések" },
-  { id: "adomanyok", label: "Adományok" },
+  { id: "adomanyok", label: "Adományok és ajándékok" },
 ];
 
 interface OsszesitoData {
@@ -137,7 +138,41 @@ export function Penzugyek() {
       {tab === "osszesito" && <Osszesito gyulekezetId={gyulekezetId} showGyulekezetNev={gyulekezetek.length > 1} />}
       {tab === "tartozasok" && <Tartozasok gyulekezetId={gyulekezetId} showGyulekezetNev={gyulekezetek.length > 1} />}
       {tab === "befizetesek" && <Ledger gyulekezetId={gyulekezetId} kind="dues" />}
-      {tab === "adomanyok" && <Ledger gyulekezetId={gyulekezetId} kind="donation" />}
+      {tab === "adomanyok" && (
+        <AdomanyokEsAjandekok
+          gyulekezetId={gyulekezetId || gyulekezetek[0]?.id || ""}
+          nezet={params.get("nezet") === "ajandek" ? "ajandek" : "adomany"}
+          setNezet={(n) => setParams(n === "ajandek" ? { ful: "adomanyok", nezet: "ajandek" } : { ful: "adomanyok" }, { replace: true })}
+          adomanyGyulekezetId={gyulekezetId}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Az "Adományok és ajándékok" fül két nézete: a befolyt pénzadományok és a gyerekeknek szánt ajándékok kijelölése. */
+function AdomanyokEsAjandekok({
+  gyulekezetId,
+  adomanyGyulekezetId,
+  nezet,
+  setNezet,
+}: {
+  gyulekezetId: string;
+  adomanyGyulekezetId: string;
+  nezet: "adomany" | "ajandek";
+  setNezet: (n: "adomany" | "ajandek") => void;
+}) {
+  return (
+    <div className="stack">
+      <div className="row">
+        <button className={nezet === "adomany" ? "btn" : "btn btn-secondary"} onClick={() => setNezet("adomany")}>
+          Adományok
+        </button>
+        <button className={nezet === "ajandek" ? "btn" : "btn btn-secondary"} onClick={() => setNezet("ajandek")}>
+          Ajándékok gyerekeknek
+        </button>
+      </div>
+      {nezet === "adomany" ? <Ledger gyulekezetId={adomanyGyulekezetId} kind="donation" /> : <Ajandekok gyulekezetId={gyulekezetId} />}
     </div>
   );
 }

@@ -7,12 +7,12 @@ export function ageOn(birth: Date, ref: Date): number {
 }
 
 /**
- * A személy életkora az adott év január 1-jén: az egyházfenntartói díj és a díjszabás szerinti statisztikák ezt használják
- * (egyetlen közös szabály). A születési dátum UTC-éjfélként tárolt naptári nap, ezért a számítás nem függ a szerver időzónájától.
+ * A személy életkora az ADOTT ÉVET MEGELŐZŐ ÉV DECEMBER 31-ÉN - az egyházfenntartói díj, a kedvezmények és a díjszabás szerinti
+ * statisztikák, valamint az ajándék-szűrő ezt használják (egyetlen közös, mérvadó szabály; sosem egy konkrét esemény napjához igazodik).
+ * Aki az év első napján (január 1.) tölti be a kort, az az évben még nem számít betöltöttnek. A születési dátum
+ * UTC-éjfélként tárolt naptári nap, ezért a számítás nem függ a szerver időzónájától.
  */
-export function ageOnJan1(birth: Date, year: number): number {
-  const evSzul = birth.getUTCFullYear();
-  // január 1-jén született: már betöltötte az évet; egy későbbi napon született: még nem
-  const mulva = birth.getUTCMonth() > 0 || birth.getUTCDate() > 1 ? 1 : 0;
-  return year - evSzul - mulva;
+export function ageAtPrevYearEnd(birth: Date, year: number): number {
+  // a korábbi év végéig mindenki betöltötte a (tavalyi év - születési év) évet, a születés napjától függetlenül
+  return year - 1 - birth.getUTCFullYear();
 }
