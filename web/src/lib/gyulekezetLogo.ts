@@ -12,21 +12,32 @@ function kepBetolt(file: File): Promise<HTMLImageElement> {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("A kép nem olvasható (PNG, JPEG vagy WebP legyen)")); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("A kép nem olvasható (PNG, JPEG, WebP vagy SVG legyen)")); };
     img.src = url;
   });
 }
 
-/** Átméretezi a képet (max. LOGO_MAX_PX, fehér háttéren), WebP-be (ha a böngésző tudja, különben JPEG-be) tömöríti. */
+/** SVG-nél a rajzolás nagyobb felbontású (vektoros forrás), de a tárolt eredmény ettől még raszterkép. */
+const SVG_MAX_PX = 384;
+
+/**
+ * Átméretezi a képet (max. LOGO_MAX_PX, fehér háttéren), WebP-be (ha a böngésző tudja, különben JPEG-be) tömöríti.
+ * Az SVG a böngészőben kép-ként (nem dokumentumként) töltődik be, ahol nem futhat script és nem töltődik külső erőforrás, majd
+ * raszterképpé alakul: a szerverre és az adatbázisba soha nem kerül SVG-kód, így nincs mit "kihasználni".
+ */
 export async function logoFeldolgoz(file: File): Promise<string> {
-  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error("Csak PNG, JPEG vagy WebP kép tölthető fel");
-  if (file.size > 15 * 1024 * 1024) throw new Error("A kép túl nagy (legfeljebb 15 MB)");
+  const svg = file.type === "image/svg+xml";
+  if (!svg && !/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error("Csak PNG, JPEG, WebP vagy SVG kép tölthető fel");
+  if (file.size > (svg ? 2 : 15) * 1024 * 1024) throw new Error(`A kép túl nagy (legfeljebb ${svg ? 2 : 15} MB)`);
   const img = await kepBetolt(file);
+  // Méret nélküli SVG-nél (csak viewBox) a böngésző 0-t adhat vissza.
+  const szeles = img.naturalWidth || 512;
+  const magas = img.naturalHeight || 512;
   let adat = "";
-  for (const max of [LOGO_MAX_PX, 192, 128]) {
-    const arany = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.max(1, Math.round(img.naturalWidth * arany));
-    const h = Math.max(1, Math.round(img.naturalHeight * arany));
+  for (const max of [svg ? SVG_MAX_PX : LOGO_MAX_PX, 256, 192, 128]) {
+    const arany = svg ? max / Math.max(szeles, magas) : Math.min(1, max / Math.max(szeles, magas));
+    const w = Math.max(1, Math.round(szeles * arany));
+    const h = Math.max(1, Math.round(magas * arany));
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;

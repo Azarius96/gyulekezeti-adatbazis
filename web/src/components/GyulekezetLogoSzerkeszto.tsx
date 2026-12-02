@@ -62,12 +62,12 @@ export function GyulekezetLogoSzerkeszto({ gyulekezetId }: { gyulekezetId: strin
             )}
           </div>
           <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-            {logo.url ? "Feltöltött logó" : "Nincs logó feltöltve"} · PNG, JPEG vagy WebP; automatikusan legfeljebb {LOGO_MAX_PX}×{LOGO_MAX_PX} px-re méretezi
+            {logo.url ? "Feltöltött logó" : "Nincs logó feltöltve"} · PNG, JPEG, WebP vagy SVG (az SVG-t képpé alakítjuk); automatikusan legfeljebb {LOGO_MAX_PX} px-re méretezi (SVG: 384 px-re)
             {meret !== null ? ` (most ~${meret} KB)` : " (általában 10–50 KB)"}.
           </span>
           {hiba && <span style={{ color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>{hiba}</span>}
         </div>
-        <input ref={bemenet} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => e.target.files?.[0] && feltolt(e.target.files[0])} />
+        <input ref={bemenet} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={(e) => e.target.files?.[0] && feltolt(e.target.files[0])} />
       </div>
     </div>
   );
