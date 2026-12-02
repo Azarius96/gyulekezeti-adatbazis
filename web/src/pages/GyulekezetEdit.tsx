@@ -20,6 +20,7 @@ interface GyulekezetData {
   codFiscal: string | null;
   postaiCim: string | null;
   megyeKod?: string | null;
+  vegyesNevekbol?: boolean;
   egyhazmegyeId: string;
   _count: { persons: number; households: number };
 }

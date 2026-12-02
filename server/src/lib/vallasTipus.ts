@@ -1,6 +1,6 @@
 /**
  * Egyező / vegyes vallású család besorolása. Sorrend: (1) a lelkész kézi megadása; (2) rögzített vallások / más vallású házastárs;
- * (3) román hangzású nevek a családban (a nevek zöme magyar, de van román hangzású tag - tipikusan vegyes házasság); (4) egyező.
+ * (3) csak ha a gyülekezetnél be van kapcsolva: román hangzású nevek a családban (a nevek zöme magyar, de van román hangzású tag - tipikusan vegyes házasság); (4) egyező.
  * A névszabály csak javaslat-erejű következtetés: a háztartásnál bármikor felülírható (kézi érték), és a besorolás oka látható.
  */
 
@@ -53,7 +53,7 @@ export function vallasKulcs(v: string): string {
   return k.startsWith("ref") ? "reformatus" : k;
 }
 
-export function csaladVallasBesorolas(manual: string | null | undefined, tagok: CsaladTag[]): VallasBesorolas {
+export function csaladVallasBesorolas(manual: string | null | undefined, tagok: CsaladTag[], opciok: { nevekbol?: boolean } = {}): VallasBesorolas {
   if (manual === "EGYEZO" || manual === "VEGYES") {
     return { tipus: manual, forras: "KEZI", indok: `Kézzel megadva: ${manual === "VEGYES" ? "vegyes" : "egyező"} vallású`, nevJelzok: [] };
   }
@@ -69,7 +69,8 @@ export function csaladVallasBesorolas(manual: string | null | undefined, tagok: 
   if (masVallasuHazastars || vallasok.size > 1) {
     return { tipus: "VEGYES", forras: "VALLAS", indok: masVallasuHazastars ? "A házastárs más vallású" : "A tagok vallása különböző", nevJelzok: [] };
   }
-  const jelek = tagok.filter(romanHangzasuNev);
+  // A névszabály gyülekezetenként kapcsolható (ahol a román hangzású nevek megbízhatóan vegyes házasságot jeleznek).
+  const jelek = opciok.nevekbol ? tagok.filter(romanHangzasuNev) : [];
   if (jelek.length > 0 && jelek.length < tagok.length) {
     const nevek = jelek.map((t) => `${t.vezeteknev} ${t.keresztnev}`.trim());
     return { tipus: "VEGYES", forras: "NEV", indok: `Román hangzású név a családban: ${nevek.join(", ")}`, nevJelzok: nevek };

@@ -21,16 +21,16 @@ test("különböző rögzített vallás, vagy más vallású házastárs: vegyes
 });
 
 test("román hangzású név a magyar nevek között: vegyes (névből), az indokkal és a jelzett nevekkel", () => {
-  const b = csaladVallasBesorolas(null, [tag("Nagy", "Tibor"), tag("Nagy", "Ioana"), tag("Nagy", "Róbert")]);
+  const b = csaladVallasBesorolas(null, [tag("Nagy", "Tibor"), tag("Nagy", "Ioana"), tag("Nagy", "Róbert")], { nevekbol: true });
   assert.deepEqual([b.tipus, b.forras], ["VEGYES", "NEV"]);
   assert.deepEqual(b.nevJelzok, ["Nagy Ioana"]);
   assert.match(b.indok, /Ioana/);
 });
 
 test("román családnév vagy leánykori név is jelzés; csupa román nevű család nem lesz automatikusan vegyes", () => {
-  assert.equal(csaladVallasBesorolas(null, [tag("Szabó", "Ilona", null, { leanykoriNev: "Mureșan" }), tag("Szabó", "János")]).tipus, "VEGYES");
-  assert.equal(csaladVallasBesorolas(null, [tag("Mureșan", "Julianna"), tag("Mureșan", "Maria")]).tipus, "EGYEZO");
-  assert.equal(csaladVallasBesorolas(null, [tag("Szabó", "János"), tag("Szabó", "Mihály"), tag("Szabó", "Krisztina")]).tipus, "EGYEZO");
+  assert.equal(csaladVallasBesorolas(null, [tag("Szabó", "Ilona", null, { leanykoriNev: "Mureșan" }), tag("Szabó", "János")], { nevekbol: true }).tipus, "VEGYES");
+  assert.equal(csaladVallasBesorolas(null, [tag("Mureșan", "Julianna"), tag("Mureșan", "Maria")], { nevekbol: true }).tipus, "EGYEZO");
+  assert.equal(csaladVallasBesorolas(null, [tag("Szabó", "János"), tag("Szabó", "Mihály"), tag("Szabó", "Krisztina")], { nevekbol: true }).tipus, "EGYEZO");
 });
 
 test("a kézi érték mindent felülír, mindkét irányban", () => {
@@ -43,4 +43,13 @@ test("ékezetek és kisbetű nem számítanak a névfelismerésnél", () => {
   assert.equal(romanHangzasuNev({ vezeteknev: "Kovács", keresztnev: "MARINELA" }), true);
   assert.equal(romanHangzasuNev({ vezeteknev: "Ábrudán", keresztnev: "Hajnal" }), true);
   assert.equal(romanHangzasuNev({ vezeteknev: "Kovács", keresztnev: "Mihály" }), false);
+});
+
+test("a névszabály csak a gyülekezetnél bekapcsolva érvényes; kikapcsolva a román hangzású név nem számít", () => {
+  const csalad = [tag("Nagy", "Tibor"), tag("Nagy", "Ioana"), tag("Nagy", "Róbert")];
+  assert.equal(csaladVallasBesorolas(null, csalad).tipus, "EGYEZO");
+  assert.equal(csaladVallasBesorolas(null, csalad, { nevekbol: false }).forras, "ALAP");
+  assert.equal(csaladVallasBesorolas(null, csalad, { nevekbol: true }).forras, "NEV");
+  // a rögzített vallás a névszabálytól függetlenül mindig számít
+  assert.equal(csaladVallasBesorolas(null, [tag("A", "B", "református"), tag("A", "C", "ortodox")]).forras, "VALLAS");
 });

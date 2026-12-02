@@ -11,9 +11,11 @@ export interface AlapadatErtekek {
   postaiCim: string;
   megyeKod: string;
   codFiscal: string;
+  /** A vegyes vallású családok a román hangzású nevekből is következtethetők-e (gyülekezetenként kapcsolható). */
+  vegyesNevekbol: boolean;
 }
 
-export const URES_ALAPADAT: AlapadatErtekek = { nev: "", nevRo: "", telepulesHu: "", telepulesRo: "", cimHu: "", cimRo: "", postaiCim: "", megyeKod: "", codFiscal: "" };
+export const URES_ALAPADAT: AlapadatErtekek = { nev: "", nevRo: "", telepulesHu: "", telepulesRo: "", cimHu: "", cimRo: "", postaiCim: "", megyeKod: "", codFiscal: "", vegyesNevekbol: false };
 
 interface GyulekezetAdatok {
   nev: string;
@@ -25,6 +27,7 @@ interface GyulekezetAdatok {
   postaiCim?: string | null;
   megyeKod?: string | null;
   codFiscal?: string | null;
+  vegyesNevekbol?: boolean;
 }
 
 export function alapadatBetoltes(g: GyulekezetAdatok): AlapadatErtekek {
@@ -38,6 +41,7 @@ export function alapadatBetoltes(g: GyulekezetAdatok): AlapadatErtekek {
     postaiCim: g.postaiCim ?? "",
     megyeKod: g.megyeKod ?? "",
     codFiscal: g.codFiscal ?? "",
+    vegyesNevekbol: g.vegyesNevekbol ?? false,
   };
 }
 
@@ -54,6 +58,7 @@ export function alapadatKuldes(a: AlapadatErtekek) {
     postaiCim: v(a.postaiCim),
     megyeKod: v(a.megyeKod),
     codFiscal: v(a.codFiscal),
+    vegyesNevekbol: a.vegyesNevekbol,
   };
 }
 
@@ -116,6 +121,15 @@ export function AlapadatMezok({ ertek, onChange }: { ertek: AlapadatErtekek; onC
           <input value={ertek.codFiscal} onChange={set("codFiscal")} placeholder="pl. 10341226" />
         </div>
       </div>
+      <label className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+        <input type="checkbox" checked={ertek.vegyesNevekbol} onChange={(e) => onChange({ ...ertek, vegyesNevekbol: e.target.checked })} style={{ marginTop: 4 }} />
+        <span>
+          Vegyes vallású családok következtetése román hangzású nevekből
+          <span style={{ display: "block", color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+            Ahol nincs rögzítve a vallás, a család vegyesnek számít, ha a magyar nevek mellett román hangzású név is szerepel. A családnál kézzel bármikor felülírható.
+          </span>
+        </span>
+      </label>
     </div>
   );
 }

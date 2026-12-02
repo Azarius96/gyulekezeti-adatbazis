@@ -71,6 +71,8 @@ model Gyulekezet {
   postaiCim String?
   // A megye rövidítése (pl. AB = Fehér megye / jud. Alba); a magyar és román nevet a kliens táblázata adja.
   megyeKod  String?
+  // Ha igaz, a vegyes vallású családok a román hangzású nevekből is következtethetők (csak ott kapcsoljuk be, ahol a nevek ezt megbízhatóan jelzik).
+  vegyesNevekbol Boolean @default(false)
 
   createdAt DateTime @default(now())
   deletedAt DateTime?

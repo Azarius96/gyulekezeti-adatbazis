@@ -86,7 +86,8 @@ export async function householdRoutes(app: FastifyInstance) {
     }
 
     const bandsByYear = await loadDuesBandsByYear(household.gyulekezetId);
-    const vallasBesorolas = csaladVallasBesorolas(household.vallasTipusManualis, household.members.map((m) => m.person));
+    const nevekbol = (await prisma.gyulekezet.findUnique({ where: { id: household.gyulekezetId }, select: { vegyesNevekbol: true } }))?.vegyesNevekbol ?? false;
+    const vallasBesorolas = csaladVallasBesorolas(household.vallasTipusManualis, household.members.map((m) => m.person), { nevekbol });
 
     // Rokoni kapcsolatok tagonként: a gyereknek a szülei, a szülőnek a gyerekei ÉS a saját szülei is
     const tagIds = household.members.map((m) => m.personId);
@@ -216,9 +217,10 @@ export async function householdRoutes(app: FastifyInstance) {
       return cached;
     }
 
+    const nevekboliGyulekezetek = new Set((await prisma.gyulekezet.findMany({ where: { vegyesNevekbol: true }, select: { id: true } })).map((g) => g.id));
     const result = [];
     for (const h of households) {
-      const vallasBesorolas = csaladVallasBesorolas(h.vallasTipusManualis, h.members.map((m) => m.person));
+      const vallasBesorolas = csaladVallasBesorolas(h.vallasTipusManualis, h.members.map((m) => m.person), { nevekbol: nevekboliGyulekezetek.has(h.gyulekezetId) });
       const bandsByYear = await getDuesBands(h.gyulekezetId);
       const matching = matchingMembersByHousehold.get(h.id);
       const membersToShow = matching && matching.length > 0 ? matching : h.members;

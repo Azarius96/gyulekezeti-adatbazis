@@ -200,6 +200,7 @@ async function computeLelekszamAdatok(gyulekezetId: string, ev: number) {
     if (telepules && szekhely && telepules !== szekhely) masTelepulesenElo++;
   }
 
+  const nevekbol = (await prisma.gyulekezet.findUnique({ where: { id: gyulekezetId }, select: { vegyesNevekbol: true } }))?.vegyesNevekbol ?? false;
   let csaladokEgyezoVallasu = 0;
   let csaladokVegyesVallasu = 0;
   let csaladokVegyesNevbol = 0; // ebből csak a román hangzású nevek alapján következtetett
@@ -207,7 +208,7 @@ async function computeLelekszamAdatok(gyulekezetId: string, ev: number) {
   let csaladokOzvegy = 0;
   let csaladokEgyedulallo = 0;
   for (const h of households) {
-    const besorolas = csaladVallasBesorolas(h.vallasTipusManualis, h.members.map((m) => m.person));
+    const besorolas = csaladVallasBesorolas(h.vallasTipusManualis, h.members.map((m) => m.person), { nevekbol });
     if (besorolas.tipus === "EGYEZO") csaladokEgyezoVallasu++;
     else {
       csaladokVegyesVallasu++;

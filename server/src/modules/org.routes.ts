@@ -71,6 +71,7 @@ export async function orgRoutes(app: FastifyInstance) {
       codFiscal: z.string().optional().nullable(),
       postaiCim: z.string().optional().nullable(),
       megyeKod: z.string().regex(/^[A-Z]{1,2}$/).optional().nullable(),
+      vegyesNevekbol: z.boolean().optional(),
       egyhazmegyeId: z.string().optional().nullable(),
     });
     const parsed = schema.safeParse(req.body);
@@ -98,6 +99,7 @@ export async function orgRoutes(app: FastifyInstance) {
         codFiscal: parsed.data.codFiscal?.trim() || null,
         postaiCim: parsed.data.postaiCim?.trim() || null,
         megyeKod: parsed.data.megyeKod || null,
+        vegyesNevekbol: parsed.data.vegyesNevekbol ?? false,
         egyhazmegyeId,
       },
     });
@@ -163,6 +165,7 @@ export async function orgRoutes(app: FastifyInstance) {
       cimRo: z.string().optional().nullable(),
       postaiCim: z.string().optional().nullable(),
       megyeKod: z.string().regex(/^[A-Z]{1,2}$/).optional().nullable(),
+      vegyesNevekbol: z.boolean().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
