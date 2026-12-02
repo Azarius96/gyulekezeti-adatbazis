@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { canEditGyulekezet } from "../lib/types";
+import { szemelyNev } from "../lib/nev";
 
 interface Osszesito {
   kijelolt: number;
@@ -123,10 +124,19 @@ function AjandekMezok({ g, szerkeszthet, onPatch }: { g: Gyerek; szerkeszthet: b
   );
 }
 
+interface Talalat {
+  id: string;
+  vezeteknev: string;
+  keresztnev: string;
+  leanykoriNev?: string | null;
+  szuletesiDatum?: string | null;
+  cim?: string | null;
+}
+
 /**
- * Ajándékok: egy alkalomhoz (pl. Karácsony 2026) megjelöljük, melyik gyerek kap ajándékot, és gyerekenként nyilvántartjuk, hogy
- * igényelte-e és fizetett-e (az összeg alapértelmezetten az alkalom önrésze). A szűrő alapértelmezése a 15 évnél fiatalabb, még nem
- * konfirmált gyerekek; a korhatár állítható, a konfirmáltak is megjeleníthetők.
+ * Ajándékok: egy alkalomhoz (pl. Karácsony 2026) tartozó gyerekek listája, amelyben gyerekenként nyilvántartjuk, hogy igényelte-e
+ * és fizetett-e (az összeg alapértelmezetten az alkalom önrésze). A lista alapból szerkeszthető és nyomtatható; a "Hozzáadás"
+ * szűrő szerint (alapból 15 évnél fiatalabb, még nem konfirmált gyerekek) vagy névkereséssel vesz fel valakit, a "Törlés" levesz.
  */
 export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   const { user } = useAuth();
@@ -138,16 +148,17 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   const [alkalomId, setAlkalomId] = useState("");
   const [urlap, setUrlap] = useState<null | { id: string | null; nev: string; datum: string; onresz: string }>(null);
   const [hiba, setHiba] = useState<string | null>(null);
+  const [sorok, setSorok] = useState<Gyerek[] | null>(null);
 
-  // szűrő
+  // Hozzáadás
+  const [hozzaad, setHozzaad] = useState(false);
   // A kor mindig az "év" előtti év december 31-én számít (sosem az alkalom napjához igazodik); alapértelmezés: az alkalom éve.
   const [ev, setEv] = useState(String(new Date().getFullYear()));
   const [maxEletkor, setMaxEletkor] = useState("15");
   const [konf, setKonf] = useState(false);
-  const [nezet, setNezet] = useState<"szuro" | "kijeloltek">("szuro");
-  const [gyerekek, setGyerekek] = useState<Gyerek[] | null>(null);
-  const [kijeloltek, setKijeloltek] = useState<Gyerek[] | null>(null);
-  const [betolt, setBetolt] = useState(false);
+  const [jeloltek, setJeloltek] = useState<Gyerek[] | null>(null);
+  const [kereses, setKereses] = useState("");
+  const [talalatok, setTalalatok] = useState<Talalat[]>([]);
 
   const alkalom = alkalmak?.find((a) => a.id === alkalomId) ?? null;
 
@@ -169,68 +180,76 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   );
   useEffect(() => alkalmakBetoltese(), [alkalmakBetoltese]);
 
-  // Alkalom váltáskor a mérvadó év az alkalom éve lesz.
+  // Alkalom váltáskor a mérvadó év az alkalom éve lesz, a lista és a hozzáadás-panel újratöltődik.
   useEffect(() => {
     if (alkalom) setEv(alkalom.datum.slice(0, 4));
+    setHozzaad(false);
+    setKereses("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alkalomId]);
 
-  const szuroLekeres = useMemo(() => {
-    const p = new URLSearchParams({ gyulekezetId, ev, datum: alkalom?.datum ?? ma(), maxEletkor: maxEletkor || "15", konfirmaltIs: String(konf) });
-    if (alkalomId) p.set("occasionId", alkalomId);
-    return p.toString();
-  }, [gyulekezetId, ev, alkalom?.datum, maxEletkor, konf, alkalomId]);
-
-  useEffect(() => {
-    if (!gyulekezetId || !alkalomId || !/^\d{4}$/.test(ev)) return;
-    setBetolt(true);
-    const h = setTimeout(() => {
-      api
-        .get<{ gyerekek: Gyerek[] }>(`/api/gift-children?${szuroLekeres}`)
-        .then((r) => {
-          setGyerekek(r.gyerekek);
-          setHiba(null);
-        })
-        .catch(() => setHiba("Nem sikerült betölteni a gyerekeket"))
-        .finally(() => setBetolt(false));
-    }, 200);
-    return () => clearTimeout(h);
-  }, [szuroLekeres, gyulekezetId, alkalomId, ev]);
-
-  const kijeloltBetoltese = useCallback(() => {
-    if (!alkalomId) return;
+  const sorokBetoltese = useCallback(() => {
+    if (!alkalomId) return setSorok(null);
     api
       .get<{ gyerekek: Gyerek[] }>(`/api/gift-occasions/${alkalomId}/recipients`)
-      .then((r) => setKijeloltek(r.gyerekek))
-      .catch(() => setHiba("Nem sikerült betölteni a kijelölteket"));
+      .then((r) => setSorok(r.gyerekek))
+      .catch(() => setHiba("Nem sikerült betölteni a listát"));
   }, [alkalomId]);
+  useEffect(sorokBetoltese, [sorokBetoltese]);
+
+  // Hozzáadás-panel: a szűrőnek megfelelő, még nem hozzáadott gyerekek.
   useEffect(() => {
-    if (nezet === "kijeloltek") kijeloltBetoltese();
-  }, [nezet, kijeloltBetoltese, alkalom?.kijelolt]);
+    if (!hozzaad || !gyulekezetId || !alkalom || !/^\d{4}$/.test(ev)) return;
+    const p = new URLSearchParams({ gyulekezetId, ev, datum: alkalom.datum, maxEletkor: maxEletkor || "15", konfirmaltIs: String(konf), occasionId: alkalom.id });
+    const h = setTimeout(() => {
+      api
+        .get<{ gyerekek: Gyerek[] }>(`/api/gift-children?${p.toString()}`)
+        .then((r) => setJeloltek(r.gyerekek.filter((g) => !g.kap)))
+        .catch(() => setHiba("Nem sikerült betölteni a gyerekeket"));
+    }, 200);
+    return () => clearTimeout(h);
+  }, [hozzaad, gyulekezetId, alkalom?.id, alkalom?.datum, alkalom?.kijelolt, ev, maxEletkor, konf]);
+
+  // Névkeresés: bárki hozzáadható (nem csak a szűrőnek megfelelők).
+  useEffect(() => {
+    if (!hozzaad || !kereses.trim()) return setTalalatok([]);
+    const h = setTimeout(() => {
+      api
+        .get<Talalat[]>(`/api/persons?q=${encodeURIComponent(kereses)}&elhunyt=false&gyulekezetId=${gyulekezetId}`)
+        .then((rows) => setTalalatok(rows.slice(0, 8)))
+        .catch(() => setTalalatok([]));
+    }, 250);
+    return () => clearTimeout(h);
+  }, [kereses, hozzaad, gyulekezetId]);
+
+  const bennevan = new Set((sorok ?? []).map((g) => g.id));
+
+  function osszesitoFrissit(r: Osszesito) {
+    setAlkalmak((cur) => cur?.map((a) => (a.id === alkalomId ? { ...a, ...r } : a)) ?? cur);
+  }
 
   async function kijeloles(ids: string[], kap: boolean) {
     if (!alkalomId || ids.length === 0) return;
-    const set = new Set(ids);
-    const regi = gyerekek;
-    setGyerekek((cur) => cur?.map((g) => (set.has(g.id) ? { ...g, kap } : g)) ?? cur);
     try {
       const r = await api.put<Osszesito>(`/api/gift-occasions/${alkalomId}/recipients`, { personIds: ids, kap });
-      setAlkalmak((cur) => cur?.map((a) => (a.id === alkalomId ? { ...a, ...r } : a)) ?? cur);
-      if (!kap) setGyerekek((cur) => cur?.map((g) => (set.has(g.id) ? { ...g, igenyelt: false, fizetett: false, fizetettOsszeg: null } : g)) ?? cur);
+      osszesitoFrissit(r);
+      sorokBetoltese();
       setHiba(null);
     } catch {
-      setGyerekek(regi);
-      setHiba("A jelölés mentése nem sikerült");
+      setHiba(kap ? "A hozzáadás nem sikerült" : "A törlés nem sikerült");
     }
+  }
+
+  function torles(g: Gyerek) {
+    if (!window.confirm(`Biztosan törli a listáról: ${g.nev}?`)) return;
+    void kijeloles([g.id], false);
   }
 
   async function allapotMentes(personId: string, body: { igenyelt?: boolean; fizetett?: boolean; fizetettOsszeg?: number | null }) {
     try {
       const r = await api.patch<{ allapot: { igenyelt: boolean; fizetett: boolean; fizetettOsszeg: number | null }; osszesito: Osszesito }>(`/api/gift-occasions/${alkalomId}/recipients/${personId}`, body);
-      const uj = r.allapot;
-      setGyerekek((cur) => cur?.map((g) => (g.id === personId ? { ...g, ...uj } : g)) ?? cur);
-      setKijeloltek((cur) => cur?.map((g) => (g.id === personId ? { ...g, ...uj } : g)) ?? cur);
-      setAlkalmak((cur) => cur?.map((a) => (a.id === alkalomId ? { ...a, ...r.osszesito } : a)) ?? cur);
+      setSorok((cur) => cur?.map((g) => (g.id === personId ? { ...g, ...r.allapot } : g)) ?? cur);
+      osszesitoFrissit(r.osszesito);
       setHiba(null);
     } catch {
       setHiba("A mentés nem sikerült");
@@ -256,11 +275,10 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
 
   async function alkalomTorles() {
     if (!alkalom) return;
-    if (!window.confirm(`Biztosan törli a(z) „${alkalom.nev}” alkalmat és a ${alkalom.kijelolt} kijelölést?`)) return;
+    if (!window.confirm(`Biztosan törli a(z) „${alkalom.nev}” alkalmat és a ${alkalom.kijelolt} gyereket a listáról?`)) return;
     try {
       await api.delete(`/api/gift-occasions/${alkalom.id}`);
-      setGyerekek(null);
-      setKijeloltek(null);
+      setSorok(null);
       alkalmakBetoltese("");
     } catch {
       setHiba("A törlés nem sikerült");
@@ -268,10 +286,6 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   }
 
   if (!gyulekezetId) return <p style={{ color: "var(--color-text-muted)" }}>Válasszon gyülekezetet.</p>;
-
-  const lista = nezet === "szuro" ? gyerekek : kijeloltek;
-  const latszoKijeloletlen = (gyerekek ?? []).filter((g) => !g.kap).map((g) => g.id);
-  const latszoKijelolt = (gyerekek ?? []).filter((g) => g.kap).map((g) => g.id);
 
   return (
     <div className="stack">
@@ -301,13 +315,13 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
                   <div className="field">
                     <label style={{ visibility: "hidden" }}>_</label>
                     <button className="btn btn-secondary" onClick={() => setUrlap({ id: alkalom.id, nev: alkalom.nev, datum: alkalom.datum, onresz: String(alkalom.onresz) })}>
-                      Átnevezés / dátum
+                      Szerkesztés
                     </button>
                   </div>
                   <div className="field">
                     <label style={{ visibility: "hidden" }}>_</label>
                     <button className="btn btn-secondary" onClick={alkalomTorles}>
-                      Törlés
+                      Alkalom törlése
                     </button>
                   </div>
                 </>
@@ -347,120 +361,126 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
       </div>
 
       {alkalmak && alkalmak.length === 0 && !urlap && (
-        <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
-          Hozzon létre egy alkalmat (pl. „Karácsony 2026”), és jelölje meg, melyik gyerek kap ajándékot.
-        </p>
+        <p style={{ color: "var(--color-text-muted)", margin: 0 }}>Hozzon létre egy alkalmat (pl. „Karácsony 2026”), majd adja hozzá a gyerekeket.</p>
       )}
 
       {alkalom && (
         <>
-          <div className="card stack">
-            <strong>Szűrő</strong>
-            <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
-              <div className="field" style={{ width: 150 }}>
-                <label>Mérvadó év</label>
-                <input type="number" min={1900} max={3000} value={ev} onChange={(e) => setEv(e.target.value)} />
-              </div>
-              <div className="field" style={{ width: 150 }}>
-                <label>Életkor: kevesebb mint (év)</label>
-                <input type="number" min={1} max={120} value={maxEletkor} onChange={(e) => setMaxEletkor(e.target.value)} />
-              </div>
-              <label className="row" style={{ gap: 8, alignItems: "center", paddingBottom: 10 }}>
-                <input type="checkbox" checked={konf} onChange={(e) => setKonf(e.target.checked)} />
-                Konfirmáltak is
-              </label>
-            </div>
-            <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-              Alapbeállítás: 15 évnél fiatalabb, még nem konfirmált gyerekek. Az életkor mindig a mérvadó évet megelőző év december 31-én számít ({Number(ev) - 1}. 12. 31.),
-              nem az alkalom napján - ugyanígy, mint az egyházfenntartói kedvezményeknél. A konfirmáltság az alkalom napján ({huDatum(alkalom.datum)}) érvényes állapot; alapból csak a még nem konfirmáltak jelennek meg,
-              a „Konfirmáltak is” pipával a konfirmáltak is. A születési dátum nélküli személyek nem jelennek meg.
-            </span>
-          </div>
-
           <p style={{ margin: 0, fontWeight: 600 }}>
-            Önrész: {alkalom.onresz} lej · kijelölt: {alkalom.kijelolt} · igényelt: {alkalom.igenyelt} · fizetett: {alkalom.fizetett} · befolyt: {alkalom.befolyt} lej
+            Önrész: {alkalom.onresz} lej · gyerek: {alkalom.kijelolt} · igényelt: {alkalom.igenyelt} · fizetett: {alkalom.fizetett} · befolyt: {alkalom.befolyt} lej
           </p>
 
-          <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-            <div className="row">
-              <button className={nezet === "szuro" ? "btn" : "btn btn-secondary"} onClick={() => setNezet("szuro")}>
-                Szűrő szerint{gyerekek ? ` (${gyerekek.length})` : ""}
+          <div className="row" style={{ flexWrap: "wrap" }}>
+            {szerkeszthet && (
+              <button className={hozzaad ? "btn" : "btn btn-secondary"} onClick={() => setHozzaad((v) => !v)}>
+                {hozzaad ? "Hozzáadás bezárása" : "+ Hozzáadás"}
               </button>
-              <button className={nezet === "kijeloltek" ? "btn" : "btn btn-secondary"} onClick={() => setNezet("kijeloltek")}>
-                Kijelöltek ({alkalom.kijelolt})
-              </button>
-            </div>
-            <div className="row">
-              {szerkeszthet && nezet === "szuro" && (
-                <>
-                  <button className="btn btn-secondary" disabled={latszoKijeloletlen.length === 0} onClick={() => kijeloles(latszoKijeloletlen, true)}>
-                    Mindenki kijelölése ({latszoKijeloletlen.length})
-                  </button>
-                  <button className="btn btn-secondary" disabled={latszoKijelolt.length === 0} onClick={() => kijeloles(latszoKijelolt, false)}>
-                    Kijelölések törlése
-                  </button>
-                </>
-              )}
-              <button
-                className="btn btn-secondary"
-                disabled={alkalom.kijelolt === 0}
-                onClick={async () => {
-                  try {
-                    const r = await api.get<{ occasion: Alkalom; gyerekek: Gyerek[] }>(`/api/gift-occasions/${alkalom.id}/recipients`);
-                    nyomtat(r.occasion, r.gyerekek);
-                  } catch {
-                    setHiba("A nyomtatási lista betöltése nem sikerült");
-                  }
-                }}
-              >
-                Kijelöltek nyomtatása
-              </button>
-            </div>
+            )}
+            <button
+              className="btn btn-secondary"
+              disabled={!sorok || sorok.length === 0}
+              onClick={() => sorok && nyomtat(alkalom, sorok)}
+            >
+              Nyomtatás
+            </button>
           </div>
 
-          {hiba && <p style={{ color: "var(--color-danger)", margin: 0 }}>{hiba}</p>}
-          {nezet === "szuro" && betolt && !gyerekek && <p>Betöltés...</p>}
+          {hozzaad && szerkeszthet && (
+            <div className="card stack">
+              <strong>Hozzáadás</strong>
+              <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
+                <div className="field" style={{ width: 150 }}>
+                  <label>Mérvadó év</label>
+                  <input type="number" min={1900} max={3000} value={ev} onChange={(e) => setEv(e.target.value)} />
+                </div>
+                <div className="field" style={{ width: 150 }}>
+                  <label>Életkor: kevesebb mint (év)</label>
+                  <input type="number" min={1} max={120} value={maxEletkor} onChange={(e) => setMaxEletkor(e.target.value)} />
+                </div>
+                <label className="row" style={{ gap: 8, alignItems: "center", paddingBottom: 10 }}>
+                  <input type="checkbox" checked={konf} onChange={(e) => setKonf(e.target.checked)} />
+                  Konfirmáltak is
+                </label>
+                <div className="field">
+                  <label style={{ visibility: "hidden" }}>_</label>
+                  <button className="btn" disabled={!jeloltek || jeloltek.length === 0} onClick={() => jeloltek && void kijeloles(jeloltek.map((g) => g.id), true)}>
+                    Mind hozzáadása ({jeloltek?.length ?? 0})
+                  </button>
+                </div>
+              </div>
+              <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+                Alapból a 15 évnél fiatalabb, még nem konfirmált gyerekek jelennek meg. Az életkor mindig a mérvadó évet megelőző év december 31-én számít ({Number(ev) - 1}. 12. 31.),
+                nem az alkalom napján; a konfirmáltság az alkalom napján ({huDatum(alkalom.datum)}) érvényes állapot. A születési dátum nélküli személyek itt nem jelennek meg.
+              </span>
 
-          {lista && lista.length === 0 && (
-            <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
-              {nezet === "szuro" ? "A szűrőnek egyetlen gyerek sem felel meg." : "Még senki sincs kijelölve erre az alkalomra."}
-            </p>
-          )}
-
-          {lista?.map((g) => (
-            <div key={g.id} className="card row" style={{ alignItems: "flex-start", gap: 14 }}>
-              <input
-                type="checkbox"
-                aria-label="Kap ajándékot"
-                style={{ width: 22, height: 22, flexShrink: 0, marginTop: 2 }}
-                checked={g.kap}
-                disabled={!szerkeszthet}
-                onChange={(e) => {
-                  const kap = e.target.checked;
-                  if (nezet === "kijeloltek") {
-                    setKijeloltek((cur) => cur?.filter((x) => x.id !== g.id) ?? cur);
-                    setGyerekek((cur) => cur?.map((x) => (x.id === g.id ? { ...x, kap } : x)) ?? cur);
-                  }
-                  void kijeloles([g.id], kap);
-                }}
-              />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+              {jeloltek && jeloltek.length === 0 && <p style={{ color: "var(--color-text-muted)", margin: 0 }}>A szűrőnek megfelelő gyerek már mind a listán van.</p>}
+              {jeloltek?.map((g) => (
+                <div key={g.id} className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                   <div style={{ minWidth: 0 }}>
-                    <Link to={`/szemelyek/${g.id}`} state={{ vissza }} style={{ fontWeight: 700 }}>
-                      {g.nev}
-                    </Link>
+                    <strong>{g.nev}</strong>
                     <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
                       {g.kor !== null ? `${g.kor} éves` : ""}
                       {g.cim ? ` · ${g.cim}` : ""}
+                      {g.konfirmalt ? " · konfirmált" : ""}
                     </div>
                   </div>
-                  <span style={{ fontSize: "var(--font-size-sm)", fontWeight: 600, color: g.konfirmalt ? "var(--color-primary)" : "var(--color-text-muted)", whiteSpace: "nowrap" }}>
-                    {g.konfirmalt ? `Konfirmált${g.konfirmaciosDatum ? ` (${new Date(g.konfirmaciosDatum).getFullYear()})` : ""}` : "Nem konfirmált"}
-                  </span>
+                  <button className="btn btn-secondary" onClick={() => void kijeloles([g.id], true)}>
+                    Hozzáadás
+                  </button>
                 </div>
-                {g.kap && <AjandekMezok g={g} szerkeszthet={szerkeszthet} onPatch={(b) => void allapotMentes(g.id, b)} />}
+              ))}
+
+              <div className="field" style={{ marginTop: 8 }}>
+                <label>Bárki hozzáadása névvel</label>
+                <input value={kereses} placeholder="Kezdje el beírni a nevet…" onChange={(e) => setKereses(e.target.value)} />
               </div>
+              {talalatok.map((t) => (
+                <div key={t.id} className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <strong>{szemelyNev(t)}</strong>
+                    <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+                      {t.szuletesiDatum ? t.szuletesiDatum.slice(0, 4) : "nincs szül. dátum"}
+                      {t.cim ? ` · ${t.cim}` : ""}
+                    </div>
+                  </div>
+                  {bennevan.has(t.id) ? (
+                    <span style={{ color: "var(--color-text-muted)" }}>már a listán van</span>
+                  ) : (
+                    <button className="btn btn-secondary" onClick={() => void kijeloles([t.id], true)}>
+                      Hozzáadás
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {hiba && <p style={{ color: "var(--color-danger)", margin: 0 }}>{hiba}</p>}
+
+          {sorok && sorok.length === 0 && (
+            <p style={{ color: "var(--color-text-muted)", margin: 0 }}>Még nincs gyerek a listán. A „+ Hozzáadás” gombbal vehet fel valakit.</p>
+          )}
+
+          {sorok?.map((g) => (
+            <div key={g.id} className="card" style={{ minWidth: 0 }}>
+              <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                <div style={{ minWidth: 0 }}>
+                  <Link to={`/szemelyek/${g.id}`} state={{ vissza }} style={{ fontWeight: 700 }}>
+                    {g.nev}
+                  </Link>
+                  <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+                    {g.kor !== null ? `${g.kor} éves` : ""}
+                    {g.cim ? ` · ${g.cim}` : ""}
+                    {g.konfirmalt ? " · konfirmált" : ""}
+                  </div>
+                </div>
+                {szerkeszthet && (
+                  <button className="btn btn-secondary" onClick={() => torles(g)}>
+                    Törlés
+                  </button>
+                )}
+              </div>
+              <AjandekMezok g={g} szerkeszthet={szerkeszthet} onPatch={(b) => void allapotMentes(g.id, b)} />
             </div>
           ))}
         </>
