@@ -13,9 +13,9 @@ import {
   IconMapPin,
   IconOrgChart,
   IconHome,
-  IconWallet,
+  IconGift,
+  IconClock,
   IconChevronRight,
-  IconBook,
 } from "../components/icons";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
@@ -110,6 +110,8 @@ interface QuickAction {
   label: string;
   to: string;
   icon: ComponentType<SVGProps<SVGSVGElement>>;
+  /** Ha meg van adva, a gomb nem új oldalra visz, hanem az áttekintő ilyen azonosítójú részéhez görget. */
+  horgony?: string;
   // Ha igaz, csak adminnak/esperesnek/püspöknek jelenik meg - ugyanaz a szabály, mint a bal
   // oldali navigációban (a lelkész számára a szervezeti felépítés nem releváns). Az ilyen elemek
   // mindig a lista végére kerülnek, hogy a mindenki számára elérhető műveletek elöl legyenek.
@@ -117,10 +119,10 @@ interface QuickAction {
 }
 
 const quickActions: QuickAction[] = [
+  { label: "Adományok és ajándékok", to: "/penzugyek?ful=adomanyok&nezet=ajandek", icon: IconGift },
   { label: "Háztartások kezelése", to: "/haztartasok", icon: IconHome },
-  { label: "Pénzügyek áttekintése", to: "/penzugyek", icon: IconWallet },
+  { label: "Naptár", to: "#naptar", icon: IconClock, horgony: "naptar" },
   { label: "Temető kezelése", to: "/temeto", icon: IconCross },
-  { label: "Anyakönyvek", to: "/anyakonyvek", icon: IconBook },
   { label: "Szervezeti felépítés", to: "/szervezet", icon: IconOrgChart, restricted: true },
 ];
 
@@ -173,6 +175,11 @@ export function Dashboard() {
               <Link
                 key={a.to}
                 to={a.to}
+                onClick={(e) => {
+                  if (!a.horgony) return;
+                  e.preventDefault();
+                  document.getElementById(a.horgony)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
                 className="row"
                 style={{
                   justifyContent: "space-between",
@@ -309,7 +316,7 @@ export function Dashboard() {
           </div>
         )}
         {!statsOnly && (
-          <div style={{ flex: "1 1 320px" }}>
+          <div id="naptar" style={{ flex: "1 1 320px", scrollMarginTop: 80 }}>
             <EventsBoard gyulekezetId={gyulekezetId} />
           </div>
         )}

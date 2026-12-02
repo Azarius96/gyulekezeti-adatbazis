@@ -308,7 +308,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
             <>
               <div className="field">
                 <label style={{ visibility: "hidden" }}>_</label>
-                <button className="btn" onClick={() => setUrlap({ id: null, nev: "", datum: ma(), onresz: "" })}>
+                <button className="btn btn-sm" onClick={() => setUrlap({ id: null, nev: "", datum: ma(), onresz: "" })}>
                   + Új alkalom
                 </button>
               </div>
@@ -316,13 +316,13 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
                 <>
                   <div className="field">
                     <label style={{ visibility: "hidden" }}>_</label>
-                    <button className="btn btn-secondary" onClick={() => setUrlap({ id: alkalom.id, nev: alkalom.nev, datum: alkalom.datum, onresz: String(alkalom.onresz) })}>
+                    <button className="btn btn-secondary btn-sm" onClick={() => setUrlap({ id: alkalom.id, nev: alkalom.nev, datum: alkalom.datum, onresz: String(alkalom.onresz) })}>
                       Szerkesztés
                     </button>
                   </div>
                   <div className="field">
                     <label style={{ visibility: "hidden" }}>_</label>
-                    <button className="btn btn-secondary" onClick={alkalomTorles}>
+                    <button className="btn btn-secondary btn-sm" onClick={alkalomTorles}>
                       Alkalom törlése
                     </button>
                   </div>
@@ -350,13 +350,13 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
               </div>
               <div className="field">
                 <label style={{ visibility: "hidden" }}>_</label>
-                <button className="btn" onClick={urlapMentes} disabled={!urlap.nev.trim() || urlap.onresz.trim() === "" || Number.isNaN(Number(urlap.onresz.replace(",", ".")))}>
+                <button className="btn btn-sm" onClick={urlapMentes} disabled={!urlap.nev.trim() || urlap.onresz.trim() === "" || Number.isNaN(Number(urlap.onresz.replace(",", ".")))}>
                   Mentés
                 </button>
               </div>
               <div className="field">
                 <label style={{ visibility: "hidden" }}>_</label>
-                <button className="btn btn-secondary" onClick={() => setUrlap(null)}>
+                <button className="btn btn-secondary btn-sm" onClick={() => setUrlap(null)}>
                   Mégse
                 </button>
               </div>
@@ -396,7 +396,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
             </label>
             <div className="field">
               <label style={{ visibility: "hidden" }}>_</label>
-              <button className="btn" disabled={!jeloltek || jeloltek.length === 0} onClick={() => jeloltek && void kijeloles(jeloltek.map((g) => g.id), true)}>
+              <button className="btn btn-sm" disabled={!jeloltek || jeloltek.length === 0} onClick={() => jeloltek && void kijeloles(jeloltek.map((g) => g.id), true)}>
                 Mind hozzáadása ({jeloltek?.length ?? 0})
               </button>
             </div>
@@ -418,7 +418,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
                   {g.konfirmalt ? " · konfirmált" : ""}
                 </div>
               </div>
-              <button className="btn btn-secondary" onClick={() => void kijeloles([g.id], true)}>
+              <button className="btn btn-secondary btn-sm" onClick={() => void kijeloles([g.id], true)}>
                 Hozzáadás
               </button>
             </div>
@@ -440,7 +440,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
               {bennevan.has(t.id) ? (
                 <span className="ajandek-reszlet">már a listán van</span>
               ) : (
-                <button className="btn btn-secondary" onClick={() => void kijeloles([t.id], true)}>
+                <button className="btn btn-secondary btn-sm" onClick={() => void kijeloles([t.id], true)}>
                   Hozzáadás
                 </button>
               )}
@@ -453,12 +453,12 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
         <SzerkesztoSzekcio cim={`Gyerekek az alkalmon (${sorok?.length ?? alkalom.kijelolt})`} leiras="Igénylés és befizetés gyerekenként" szin="narancs" ikon={IconUsers}>
           <div className="row" style={{ flexWrap: "wrap" }}>
             {szerkeszthet && (
-              <button className={hozzaad ? "btn" : "btn btn-secondary"} onClick={() => setHozzaad((v) => !v)}>
+              <button className={hozzaad ? "btn btn-sm" : "btn btn-secondary btn-sm"} onClick={() => setHozzaad((v) => !v)}>
                 {hozzaad ? "Hozzáadás bezárása" : "+ Hozzáadás"}
               </button>
             )}
-            <button className="btn btn-secondary" disabled={!sorok || sorok.length === 0} onClick={() => sorok && nyomtat(alkalom, sorok)}>
-              Nyomtatás
+            <button className="btn btn-sm ajandek-nyomtat" disabled={!sorok || sorok.length === 0} onClick={() => sorok && nyomtat(alkalom, sorok)}>
+              🖨 Nyomtatás
             </button>
           </div>
 
@@ -480,7 +480,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
                   </div>
                 </div>
                 {szerkeszthet && (
-                  <button className="btn btn-secondary" onClick={() => torles(g)}>
+                  <button className="btn btn-secondary btn-sm" onClick={() => torles(g)}>
                     Törlés
                   </button>
                 )}
