@@ -26,7 +26,13 @@ export interface GyerekForras {
  * Egy gyerek sora. A KOR mindig az `ev`-et megelőző év december 31-én számít (ugyanaz a szabály, mint az egyházfenntartói
  * kedvezményeknél, sosem az alkalom napjához igazodik); a konfirmáltság állapota a `datum` napján értendő.
  */
-export function gyerekSor(p: GyerekForras, ev: number, datum: Date, kap: boolean) {
+export interface AjandekAllapot {
+  igenyelt: boolean;
+  fizetett: boolean;
+  fizetettOsszeg: number | null;
+}
+
+export function gyerekSor(p: GyerekForras, ev: number, datum: Date, kap: boolean, allapot?: AjandekAllapot) {
   const a = p.householdMemberships[0]?.household.address;
   // konfirmált az adott napon: a konfirmáció dátuma legkésőbb a megadott nap
   const konfirmalt = !!p.confirmation && dayString(p.confirmation.datuma) <= dayString(new Date(Date.UTC(datum.getFullYear(), datum.getMonth(), datum.getDate())));
@@ -40,20 +46,47 @@ export function gyerekSor(p: GyerekForras, ev: number, datum: Date, kap: boolean
     konfirmaciosDatum: p.confirmation?.datuma ?? null,
     cim: a ? `${a.utca} ${a.hazszam}` : "",
     kap,
+    igenyelt: allapot?.igenyelt ?? false,
+    fizetett: allapot?.fizetett ?? false,
+    fizetettOsszeg: allapot?.fizetettOsszeg ?? null,
   };
 }
 
 export type GyerekSor = ReturnType<typeof gyerekSor>;
 
 /**
- * A szűrő: a `ref` napon `maxEletkor` évnél fiatalabb személyek. A konfirmáltság csak akkor szűr, ha pontosan az egyik
- * pipa be van jelölve (csakNem = "nem konfirmált", csakIgen = "konfirmált"); mindkettő vagy egyik sem -> nincs szűrés.
+ * A szűrő: az `ev`-et megelőző december 31-én `maxEletkor` évnél fiatalabb személyek. Alapból csak a még nem konfirmáltak;
+ * `konfirmaltIs`: a már konfirmáltak is szerepelnek.
  */
-export function szuroGyerekek(rows: GyerekSor[], opts: { maxEletkor: number; nemKonfirmalt: boolean; konfirmalt: boolean }): GyerekSor[] {
-  const csakNem = opts.nemKonfirmalt && !opts.konfirmalt;
-  const csakIgen = opts.konfirmalt && !opts.nemKonfirmalt;
+export function szuroGyerekek(rows: GyerekSor[], opts: { maxEletkor: number; konfirmaltIs: boolean }): GyerekSor[] {
   return rows
     .filter((g) => g.kor !== null && g.kor >= 0 && g.kor < opts.maxEletkor)
-    .filter((g) => (csakNem ? !g.konfirmalt : csakIgen ? g.konfirmalt : true))
+    .filter((g) => opts.konfirmaltIs || !g.konfirmalt)
     .sort((a, b) => a.nev.localeCompare(b.nev, "hu"));
+}
+
+/**
+ * Egy gyerek ajándék-állapotának módosítása. Szabályok: aki fizetett, az igényelt is; az igénylés visszavonása a fizetést is törli;
+ * a fizetés bejelölésekor az összeg alapértelmezetten az alkalom önrésze (módosítható); pozitív összeg megadása fizetettnek számít.
+ */
+export function ajandekAllapotValtozas(
+  regi: AjandekAllapot,
+  valtozas: { igenyelt?: boolean; fizetett?: boolean; fizetettOsszeg?: number | null },
+  onresz: number
+): AjandekAllapot {
+  let { igenyelt, fizetett, fizetettOsszeg } = regi;
+  if (valtozas.igenyelt !== undefined) igenyelt = valtozas.igenyelt;
+  if (valtozas.fizetett !== undefined) fizetett = valtozas.fizetett;
+  if (valtozas.fizetettOsszeg !== undefined) {
+    fizetettOsszeg = valtozas.fizetettOsszeg;
+    if (fizetettOsszeg !== null && fizetettOsszeg > 0 && valtozas.fizetett === undefined) fizetett = true;
+  }
+  if (valtozas.igenyelt === false && valtozas.fizetett !== true) fizetett = false;
+  if (fizetett) {
+    igenyelt = true;
+    if (fizetettOsszeg === null) fizetettOsszeg = onresz;
+  } else {
+    fizetettOsszeg = null;
+  }
+  return { igenyelt, fizetett, fizetettOsszeg };
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { gyerekSor, localDay, szuroGyerekek, type GyerekForras } from "./gifts.js";
+import { ajandekAllapotValtozas, gyerekSor, localDay, szuroGyerekek, type GyerekForras } from "./gifts.js";
 
 const szem = (id: string, szul: string | null, konf?: string): GyerekForras => ({
   id, vezeteknev: id, leanykoriNev: null, keresztnev: "X", nem: null,
@@ -21,7 +21,7 @@ test("a 15 évnél fiatalabb, nem konfirmált gyerekek (alapszűrő) - a kor az 
     szem("e", null), // nincs dátum -> nem
     szem("f", "2020-01-01"), // 5
   ].map(sor);
-  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 15, nemKonfirmalt: true, konfirmalt: false })), "a,b,f");
+  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 15, konfirmaltIs: false })), "a,b,f");
 });
 
 test("a kor sosem az alkalom napjához igazodik: ugyanaz az év ugyanazt adja az alkalom napjától függetlenül", () => {
@@ -36,14 +36,35 @@ test("a konfirmáltság a megadott naptól számít (jövőbeli konfirmáció m�
   assert.deepEqual(rows.map((r) => r.konfirmalt), [false, true, false]);
 });
 
-test("konfirmáltsági pipák: csak igen / mindkettő / egyik sem", () => {
+test("a konfirmáltak csak a \"konfirmáltak is\" pipával jelennek meg", () => {
   const rows = [szem("a", "2012-01-01"), szem("b", "2012-01-01", "2026-05-17")].map(sor);
-  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 15, nemKonfirmalt: false, konfirmalt: true })), "b");
-  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 15, nemKonfirmalt: true, konfirmalt: true })), "a,b");
-  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 15, nemKonfirmalt: false, konfirmalt: false })), "a,b");
+  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 15, konfirmaltIs: false })), "a");
+  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 15, konfirmaltIs: true })), "a,b");
 });
 
 test("a korhatár állítható", () => {
   const rows = [szem("a", "2012-01-01"), szem("b", "2018-01-01")].map(sor);
-  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 10, nemKonfirmalt: false, konfirmalt: false })), "b");
+  assert.equal(ids(szuroGyerekek(rows, { maxEletkor: 10, konfirmaltIs: false })), "b");
+});
+
+const U = { igenyelt: false, fizetett: false, fizetettOsszeg: null };
+test("fizetés bejelölése: igényelt is lesz, az összeg az önrész (módosítható)", () => {
+  const a = ajandekAllapotValtozas(U, { fizetett: true }, 50);
+  assert.deepEqual(a, { igenyelt: true, fizetett: true, fizetettOsszeg: 50 });
+  assert.deepEqual(ajandekAllapotValtozas(a, { fizetettOsszeg: 30 }, 50), { igenyelt: true, fizetett: true, fizetettOsszeg: 30 });
+});
+
+test("csak igényelt: fizetés nélkül is bejelölhető", () => {
+  assert.deepEqual(ajandekAllapotValtozas(U, { igenyelt: true }, 50), { igenyelt: true, fizetett: false, fizetettOsszeg: null });
+});
+
+test("a fizetés visszavonása törli az összeget, de az igénylés marad; az igénylés visszavonása a fizetést is törli", () => {
+  const f = { igenyelt: true, fizetett: true, fizetettOsszeg: 50 };
+  assert.deepEqual(ajandekAllapotValtozas(f, { fizetett: false }, 50), { igenyelt: true, fizetett: false, fizetettOsszeg: null });
+  assert.deepEqual(ajandekAllapotValtozas(f, { igenyelt: false }, 50), { igenyelt: false, fizetett: false, fizetettOsszeg: null });
+});
+
+test("pozitív összeg beírása fizetettnek számít (és igényeltnek is); 0 nem", () => {
+  assert.deepEqual(ajandekAllapotValtozas(U, { fizetettOsszeg: 20 }, 50), { igenyelt: true, fizetett: true, fizetettOsszeg: 20 });
+  assert.deepEqual(ajandekAllapotValtozas(U, { fizetettOsszeg: 0 }, 50), { igenyelt: false, fizetett: false, fizetettOsszeg: null });
 });

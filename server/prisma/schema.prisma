@@ -461,6 +461,8 @@ model GiftOccasion {
   gyulekezetId String
   nev          String
   datum        DateTime
+  // Az alkalom önrésze (lej / gyerek): a "fizetett" jelölésnél ez a javasolt befizetett összeg (gyerekenként módosítható).
+  onresz       Decimal         @default(0)
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
   recipients   GiftRecipient[]
@@ -474,6 +476,10 @@ model GiftRecipient {
   person       Person       @relation(fields: [personId], references: [id], onDelete: Cascade)
   personId     String
   gyulekezetId String
+  // Igényelte-e az ajándékot; aki fizetett, az értelemszerűen igényelte is, de igényelt lehet fizetés nélkül is.
+  igenyelt       Boolean  @default(false)
+  fizetett       Boolean  @default(false)
+  fizetettOsszeg Decimal?
   createdAt    DateTime     @default(now())
 
   @@unique([occasionId, personId])
