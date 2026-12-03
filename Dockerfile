@@ -31,9 +31,6 @@ COPY web web
 
 RUN npm run --workspace=server prisma:generate
 RUN npm run --workspace=server build
-# A Coolify a SOURCE_COMMIT-ot build-argumentumként adja; a frontend az oldalsáv alján halványan mutatja a verziót.
-ARG SOURCE_COMMIT=""
-ENV SOURCE_COMMIT=$SOURCE_COMMIT
 RUN npm run --workspace=web build
 
 ENV NODE_ENV=production

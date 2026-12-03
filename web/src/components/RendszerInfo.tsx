@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 
-/** Apró, halvány sor az oldalsáv alján: a futó verzió (dátum + commit) és az üzemeltető neve. */
+/** Apró, halvány sor az oldalsáv alján: az üzemeltető (rendszergazda) neve. Ha nincs ilyen, semmi nem jelenik meg. */
 export function RendszerInfo() {
   const [uzemelteto, setUzemelteto] = useState<string | null>(null);
   useEffect(() => {
@@ -11,11 +11,9 @@ export function RendszerInfo() {
       .catch(() => {});
   }, []);
 
-  const verzio = `v${__BUILD_VERZIO__}${__BUILD_COMMIT__ ? ` · ${__BUILD_COMMIT__}` : ""}`;
-  const frissitve = new Date(__BUILD_IDO__).toLocaleString("hu-HU", { dateStyle: "medium", timeStyle: "short" });
+  if (!uzemelteto) return null;
   return (
     <div
-      title={`Verzió: ${verzio}\nFrissítve: ${frissitve}${uzemelteto ? `\nÜzemeltető: ${uzemelteto}` : ""}`}
       style={{
         marginTop: 6,
         padding: "0 12px",
@@ -28,8 +26,7 @@ export function RendszerInfo() {
         whiteSpace: "nowrap",
       }}
     >
-      {verzio}
-      {uzemelteto ? ` · ${uzemelteto}` : ""}
+      {uzemelteto}
     </div>
   );
 }
