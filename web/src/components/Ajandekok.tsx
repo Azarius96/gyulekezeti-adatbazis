@@ -44,6 +44,8 @@ const ma = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const ekezetnelkuli = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Egy háztartás azonosítója a listán: a cím (a cím nélkülieket külön kezeljük). */
+const csaladKulcs = (g: Gyerek) => g.cim || g.id;
 const huDatum = (iso: string) => new Date(iso).toLocaleDateString("hu-HU");
 
 const HTML_ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
@@ -234,6 +236,9 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   const [urlap, setUrlap] = useState<null | { id: string | null; nev: string; datum: string; onresz: string }>(null);
   const [hiba, setHiba] = useState<string | null>(null);
   const [sorok, setSorok] = useState<Gyerek[] | null>(null);
+  // Azok a háztartások (cím szerint), ahol a lista betöltésekor már volt igénylés vagy befizetés: a képernyőn a lista alján állnak.
+  // A sorrend betöltéskor számolódik, így szerkesztés közben a sor nem ugrál el; a nyomtatás mindig a teljes, címszerinti sorrendet használja.
+  const [keszCimek, setKeszCimek] = useState<Set<string>>(new Set());
   const [fejlec, setFejlec] = useState<GyulekezetFejlec | null>(null);
   const logo = useGyulekezetLogo(gyulekezetId);
 
@@ -292,7 +297,10 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
     if (!alkalomId) return setSorok(null);
     api
       .get<{ gyerekek: Gyerek[] }>(`/api/gift-occasions/${alkalomId}/recipients`)
-      .then((r) => setSorok(r.gyerekek))
+      .then((r) => {
+        setSorok(r.gyerekek);
+        setKeszCimek(new Set(r.gyerekek.filter((g) => g.igenyelt || g.fizetett).map(csaladKulcs)));
+      })
       .catch(() => setHiba("Nem sikerült betölteni a listát"));
   }, [alkalomId]);
   useEffect(sorokBetoltese, [sorokBetoltese]);
@@ -336,7 +344,9 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
 
   const bennevan = new Set((sorok ?? []).map((g) => g.id));
   const keresSzavak = ekezetnelkuli(listaKereses).split(/\s+/).filter(Boolean);
-  const lathatoSorok = sorok && keresSzavak.length ? sorok.filter((g) => keresSzavak.every((w) => ekezetnelkuli(`${g.nev} ${g.cim}`).includes(w))) : sorok;
+  const szurtSorok = sorok && keresSzavak.length ? sorok.filter((g) => keresSzavak.every((w) => ekezetnelkuli(`${g.nev} ${g.cim}`).includes(w))) : sorok;
+  // A már igényelt / fizetett háztartások a végére kerülnek (a sorrend egyébként marad: utca ABC, házszám).
+  const lathatoSorok = szurtSorok ? [...szurtSorok].sort((a, b) => Number(keszCimek.has(csaladKulcs(a))) - Number(keszCimek.has(csaladKulcs(b)))) : szurtSorok;
   const felajanlott = listaKereses.trim().length >= 2 ? listaTalalatok.filter((t) => !bennevan.has(t.id)).slice(0, 6) : [];
 
   function osszesitoFrissit(r: Osszesito) {
@@ -598,30 +608,13 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
               {lathatoSorok.length > 0 ? `${lathatoSorok.length} találat a listán` : "Nincs ilyen gyerek a listán."}
             </span>
           )}
-          {listaKereses.trim().length >= 2 && szerkeszthet && felajanlott.length > 0 && (
-            <div className="stack" style={{ gap: 6 }}>
-              <h3 className="szekcio-alcim">Nincs a listán, hozzáadja?</h3>
-              {felajanlott.map((t) => (
-                <div key={t.id} className="ajandek-sor row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <strong>{szemelyNev(t)}</strong>
-                    <div className="ajandek-reszlet">
-                      {t.szuletesiDatum ? `${Number(ev) - 1 - Number(t.szuletesiDatum.slice(0, 4))} éves` : "nincs szül. dátum"}
-                      {t.cim ? ` · ${t.cim}` : ""}
-                    </div>
-                  </div>
-                  <button className="btn btn-sm" onClick={() => void kijeloles([t.id], true)}>
-                    Hozzáadom a listához
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
           {sorok && sorok.length === 0 && <p style={{ color: "#e3ebff", margin: 0 }}>Még nincs gyerek a listán. A „+ Hozzáadás” gombbal vehet fel valakit.</p>}
 
           {lathatoSorok?.map((g, i) => (
             <div key={g.id} className="ajandek-csoport">
+              {i > 0 && keszCimek.has(csaladKulcs(g)) && !keszCimek.has(csaladKulcs(lathatoSorok[i - 1])) && (
+                <h3 className="szekcio-alcim">Már igényelt vagy fizetett háztartások</h3>
+              )}
               {(i === 0 || lathatoSorok[i - 1].cim !== g.cim) && <div className="ajandek-cim">{g.cim || "Cím nélkül"}</div>}
             <div className="ajandek-sor">
               <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
@@ -644,6 +637,25 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
             </div>
             </div>
           ))}
+          {listaKereses.trim().length >= 2 && szerkeszthet && felajanlott.length > 0 && (
+            <div className="stack" style={{ gap: 6 }}>
+              <h3 className="szekcio-alcim">Nincs a listán, hozzáadja?</h3>
+              {felajanlott.map((t) => (
+                <div key={t.id} className="ajandek-sor row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <strong>{szemelyNev(t)}</strong>
+                    <div className="ajandek-reszlet">
+                      {t.szuletesiDatum ? `${Number(ev) - 1 - Number(t.szuletesiDatum.slice(0, 4))} éves` : "nincs szül. dátum"}
+                      {t.cim ? ` · ${t.cim}` : ""}
+                    </div>
+                  </div>
+                  <button className="btn btn-sm" onClick={() => void kijeloles([t.id], true)}>
+                    Hozzáadom a listához
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </SzerkesztoSzekcio>
       )}
     </div>
