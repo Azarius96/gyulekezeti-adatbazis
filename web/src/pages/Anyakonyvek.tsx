@@ -33,8 +33,8 @@ interface PersonRef {
 
 /** Egy adott anyakönyvi lista (keresztelés/konfirmáció/házasság/temetés) betöltése évenként,
  * gyülekezet-szűréssel - a négy fül azonos adatlekérési mintáját fogja össze egy helyen. */
-function useYearlyRegister<T>(endpoint: string, gyulekezetId: string) {
-  const [ev, setEv] = useState(String(CURRENT_YEAR));
+function useYearlyRegister<T>(endpoint: string, gyulekezetId: string, kezdoEv?: string) {
+  const [ev, setEv] = useState(kezdoEv ?? String(CURRENT_YEAR));
   const [items, setItems] = useState<T[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +52,10 @@ function useYearlyRegister<T>(endpoint: string, gyulekezetId: string) {
       .finally(() => setLoading(false));
   }
 
-  useEffect(load, [gyulekezetId]);
+  // Az évszám módosítására (négyjegyű évnél) automatikusan újratölt, a Frissítés gomb is megmarad
+  useEffect(() => {
+    if (/^\d{4}$/.test(ev)) load();
+  }, [gyulekezetId, ev]);
 
   return { ev, setEv, items, loading, error, load };
 }
@@ -167,6 +170,12 @@ export function Anyakonyvek() {
   const ful = searchParams.get("ful");
   const [tab, setTab] = useState<Tab>(TABS.some((t) => t.id === ful) ? (ful as Tab) : "osszesito");
   const showGyulekezetNev = gyulekezetek.length > 1;
+  // Az Összesítőből egy kártyára kattintva az adott anyakönyv fülére lépünk, ugyanarra az évre
+  const [kezdoEv, setKezdoEv] = useState<string | undefined>(searchParams.get("ev") ?? undefined);
+  const megnyit = (t: Tab, ev: string) => {
+    setKezdoEv(ev);
+    setTab(t);
+  };
 
   return (
     <div className="stack">
@@ -177,17 +186,17 @@ export function Anyakonyvek() {
 
       <div className="row" style={{ borderBottom: "1px solid var(--color-border)", paddingBottom: 4 }}>
         {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? "btn" : "btn btn-secondary"} onClick={() => setTab(t.id)}>
+          <button key={t.id} className={tab === t.id ? "btn" : "btn btn-secondary"} onClick={() => { setKezdoEv(undefined); setTab(t.id); }}>
             {t.label}
           </button>
         ))}
       </div>
 
-      {tab === "osszesito" && <Osszesito gyulekezetId={gyulekezetId} />}
-      {tab === "keresztelesek" && <Keresztelesek gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} />}
-      {tab === "konfirmaciok" && <Konfirmaciok gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} />}
-      {tab === "hazassagok" && <Hazassagok gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} />}
-      {tab === "temetesek" && <Temetesek gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} />}
+      {tab === "osszesito" && <Osszesito gyulekezetId={gyulekezetId} onMegnyit={megnyit} />}
+      {tab === "keresztelesek" && <Keresztelesek gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} kezdoEv={kezdoEv} />}
+      {tab === "konfirmaciok" && <Konfirmaciok gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} kezdoEv={kezdoEv} />}
+      {tab === "hazassagok" && <Hazassagok gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} kezdoEv={kezdoEv} />}
+      {tab === "temetesek" && <Temetesek gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} kezdoEv={kezdoEv} />}
       {tab === "koltozesek" && <Koltozesek gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} />}
     </div>
   );
@@ -200,7 +209,7 @@ interface OsszesitoData {
   temetesek: number;
 }
 
-function Osszesito({ gyulekezetId }: { gyulekezetId: string }) {
+function Osszesito({ gyulekezetId, onMegnyit }: { gyulekezetId: string; onMegnyit: (t: Tab, ev: string) => void }) {
   const [ev, setEv] = useState(String(CURRENT_YEAR));
   const [data, setData] = useState<OsszesitoData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -236,18 +245,25 @@ function Osszesito({ gyulekezetId }: { gyulekezetId: string }) {
       {data && (
         <div className="card-grid">
           {[
-            { label: "Keresztelés", value: data.keresztelesek, icon: IconDroplet, tone: "teal" },
-            { label: "Konfirmáció", value: data.konfirmaciok, icon: IconBook, tone: "orange" },
-            { label: "Házasságkötés", value: data.hazassagok, icon: IconRings, tone: "pink" },
-            { label: "Temetés", value: data.temetesek, icon: IconCross, tone: "graphite" },
+            { label: "Keresztelés", value: data.keresztelesek, icon: IconDroplet, tone: "teal", tab: "keresztelesek" as Tab },
+            { label: "Konfirmáció", value: data.konfirmaciok, icon: IconBook, tone: "orange", tab: "konfirmaciok" as Tab },
+            { label: "Házasságkötés", value: data.hazassagok, icon: IconRings, tone: "pink", tab: "hazassagok" as Tab },
+            { label: "Temetés", value: data.temetesek, icon: IconCross, tone: "graphite", tab: "temetesek" as Tab },
           ].map((s) => (
-            <div key={s.label} className="card stack" style={{ alignItems: "center", textAlign: "center" }}>
+            <button
+              key={s.label}
+              type="button"
+              className="card stack"
+              style={{ alignItems: "center", textAlign: "center", cursor: "pointer", font: "inherit", color: "inherit" }}
+              title={`${s.label} anyakönyv megnyitása (${ev})`}
+              onClick={() => onMegnyit(s.tab, ev)}
+            >
               <div className={`icon-tile icon-tile--${s.tone}`}>
                 <s.icon style={{ width: 22, height: 22 }} />
               </div>
               <div style={{ fontFamily: "var(--font-display)", fontSize: "var(--font-size-xl)", fontWeight: 800 }}>{s.value}</div>
               <div style={{ color: "var(--color-text-muted)" }}>{s.label}</div>
-            </div>
+            </button>
           ))}
         </div>
       )}
@@ -264,8 +280,8 @@ interface KeresztelesData {
   person: PersonRef;
 }
 
-function Keresztelesek({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string; showGyulekezetNev: boolean }) {
-  const { ev, setEv, items, loading, error, load } = useYearlyRegister<KeresztelesData>("/api/anyakonyv/keresztelesek", gyulekezetId);
+function Keresztelesek({ gyulekezetId, showGyulekezetNev, kezdoEv }: { gyulekezetId: string; showGyulekezetNev: boolean; kezdoEv?: string }) {
+  const { ev, setEv, items, loading, error, load } = useYearlyRegister<KeresztelesData>("/api/anyakonyv/keresztelesek", gyulekezetId, kezdoEv);
 
   return (
     <div className="card stack">
@@ -298,8 +314,8 @@ interface KonfirmaciaData {
   person: PersonRef;
 }
 
-function Konfirmaciok({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string; showGyulekezetNev: boolean }) {
-  const { ev, setEv, items, loading, error, load } = useYearlyRegister<KonfirmaciaData>("/api/anyakonyv/konfirmaciok", gyulekezetId);
+function Konfirmaciok({ gyulekezetId, showGyulekezetNev, kezdoEv }: { gyulekezetId: string; showGyulekezetNev: boolean; kezdoEv?: string }) {
+  const { ev, setEv, items, loading, error, load } = useYearlyRegister<KonfirmaciaData>("/api/anyakonyv/konfirmaciok", gyulekezetId, kezdoEv);
 
   return (
     <div className="card stack">
@@ -336,8 +352,8 @@ interface HazassagData {
   spouseB: PersonRef | null;
 }
 
-function Hazassagok({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string; showGyulekezetNev: boolean }) {
-  const { ev, setEv, items, loading, error, load } = useYearlyRegister<HazassagData>("/api/anyakonyv/hazassagok", gyulekezetId);
+function Hazassagok({ gyulekezetId, showGyulekezetNev, kezdoEv }: { gyulekezetId: string; showGyulekezetNev: boolean; kezdoEv?: string }) {
+  const { ev, setEv, items, loading, error, load } = useYearlyRegister<HazassagData>("/api/anyakonyv/hazassagok", gyulekezetId, kezdoEv);
 
   return (
     <div className="card stack">
@@ -533,8 +549,8 @@ interface TemetesData {
   cemetery?: { nev: string } | null;
 }
 
-function Temetesek({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string; showGyulekezetNev: boolean }) {
-  const { ev, setEv, items, loading, error, load } = useYearlyRegister<TemetesData>("/api/anyakonyv/temetesek", gyulekezetId);
+function Temetesek({ gyulekezetId, showGyulekezetNev, kezdoEv }: { gyulekezetId: string; showGyulekezetNev: boolean; kezdoEv?: string }) {
+  const { ev, setEv, items, loading, error, load } = useYearlyRegister<TemetesData>("/api/anyakonyv/temetesek", gyulekezetId, kezdoEv);
 
   return (
     <div className="card stack">
