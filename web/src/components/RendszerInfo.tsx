@@ -1,32 +1,29 @@
-import { useEffect, useState } from "react";
-import { api } from "../lib/api";
-
-/** Apró, halvány sor az oldalsáv alján: az üzemeltető (rendszergazda) neve. Ha nincs ilyen, semmi nem jelenik meg. */
+/** Apró, halvány sor az oldalsáv alján: verziószám, a legutóbbi frissítés időpontja, a készítő és a frissítés éve. */
 export function RendszerInfo() {
-  const [uzemelteto, setUzemelteto] = useState<string | null>(null);
-  useEffect(() => {
-    api
-      .get<{ uzemelteto: string | null }>("/api/rendszer-info")
-      .then((r) => setUzemelteto(r.uzemelteto))
-      .catch(() => {});
-  }, []);
-
-  if (!uzemelteto) return null;
+  const ido = new Date(__BUILD_IDO__);
+  const idoSzoveg = ido.toLocaleString("hu-HU", {
+    timeZone: "Europe/Budapest",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const ev = ido.toLocaleString("hu-HU", { timeZone: "Europe/Budapest", year: "numeric" }).replace(/\D/g, "");
   return (
     <div
+      title={`Verzió ${__BUILD_VERZIO__} · utolsó frissítés: ${idoSzoveg} · Készítette: Szabó László (${ev})`}
       style={{
         marginTop: 6,
         padding: "0 12px",
         fontSize: 11,
-        lineHeight: 1.3,
+        lineHeight: 1.4,
         color: "var(--color-text-muted)",
         opacity: 0.55,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
       }}
     >
-      {uzemelteto}
+      <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>v{__BUILD_VERZIO__} · frissítve {idoSzoveg}</div>
+      <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Szabó László · {ev}</div>
     </div>
   );
 }
