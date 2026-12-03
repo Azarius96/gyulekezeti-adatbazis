@@ -31,6 +31,7 @@ import { trashRoutes } from "./modules/trash.routes.js";
 import { movingRoutes } from "./modules/moving.routes.js";
 import { giftsRoutes } from "./modules/gifts.routes.js";
 import { publicRoutes } from "./modules/public.routes.js";
+import { rendszerRoutes } from "./modules/rendszer.routes.js";
 import { withRequestContext } from "./lib/requestContext.js";
 
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS ?? "http://localhost:5173").split(",");
@@ -98,6 +99,7 @@ export async function buildApp() {
   await app.register(movingRoutes);
   await app.register(tovabbkepzesRoutes);
   await app.register(giftsRoutes);
+  await app.register(rendszerRoutes);
   await app.register(publicRoutes);
 
   app.get("/api/health", async () => ({ ok: true }));

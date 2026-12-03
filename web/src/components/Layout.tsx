@@ -6,6 +6,7 @@ import { PageLoader } from "./Loading";
 import { isAdmin, isStatsOnly, isLelkesz, canManageTovabbkepzes, ownGyulekezetIds } from "../lib/types";
 import { TopBar } from "./TopBar";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { RendszerInfo } from "./RendszerInfo";
 import { GyulekezetSelect } from "./GyulekezetSelect";
 import { useGyulekezetContext } from "../context/GyulekezetContext";
 import {
@@ -219,6 +220,7 @@ export function Layout() {
             </div>
             <IconChevronDown style={{ width: 16, height: 16, color: "var(--color-text-muted)", flexShrink: 0 }} />
           </button>
+          <RendszerInfo />
         </div>
       </nav>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
