@@ -186,7 +186,7 @@ function AjandekMezok({ g, szerkeszthet, onPatch }: { g: Gyerek; szerkeszthet: b
                 onChange={(e) => valtozas(e.target.value)}
                 onBlur={() => void ment()}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                  if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); }
                   if (e.key === "Escape") { if (ido.current) clearTimeout(ido.current); setOsszeg(eredeti); setJelzes(""); setSzerk(false); }
                 }}
               />

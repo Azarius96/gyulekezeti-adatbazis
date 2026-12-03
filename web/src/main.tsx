@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import './index.css'
 import App from './App.tsx'
+import { telepitsGlobalisBevitel } from './lib/globalInput'
+
+telepitsGlobalisBevitel()
 
 // Ha egy oldal kódcsomagja deploy után már nem létezik a szerveren (a böngésző a régi verziót tartotta meg - jellemzően
 // iPaden), egyszer automatikusan újratöltjük az oldalt, hogy a friss verzió töltődjön be.
