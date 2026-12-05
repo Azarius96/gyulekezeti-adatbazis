@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#4fa8ff"/>
+      <stop offset="1" stop-color="#0a5fd6"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <g transform="translate(0 14)">
+    <!-- kereszt -->
+    <rect x="242" y="52" width="28" height="78" rx="6" fill="#fff"/>
+    <rect x="218" y="74" width="76" height="26" rx="6" fill="#fff"/>
+    <!-- torony sisak -->
+    <polygon points="256,128 202,222 310,222" fill="#fff"/>
+    <!-- torony -->
+    <rect x="212" y="222" width="88" height="80" fill="#fff"/>
+    <!-- hajó -->
+    <path d="M104 302h304v124a14 14 0 0 1-14 14H118a14 14 0 0 1-14-14z" fill="#fff"/>
+    <!-- ajtó -->
+    <path d="M222 440V366a34 34 0 0 1 68 0v74z" fill="#0a5fd6"/>
+    <!-- ablakok -->
+    <path d="M140 400v-46a20 20 0 0 1 40 0v46z" fill="#ffb340"/>
+    <path d="M332 400v-46a20 20 0 0 1 40 0v46z" fill="#ffb340"/>
+    <path d="M240 282v-30a16 16 0 0 1 32 0v30z" fill="#ffb340"/>
+  </g>
+</svg>
