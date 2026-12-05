@@ -26,11 +26,13 @@ COPY server/package.json server/package.json
 COPY web/package.json web/package.json
 RUN npm ci
 
+# A szerver és a web külön rétegben épül: ha csak a frontend változik, a szerver
+# generálása és buildje a Docker gyorsítótárból jön, és csak a webbuild fut újra.
 COPY server server
-COPY web web
-
 RUN npm run --workspace=server prisma:generate
 RUN npm run --workspace=server build
+
+COPY web web
 RUN npm run --workspace=web build
 
 ENV NODE_ENV=production

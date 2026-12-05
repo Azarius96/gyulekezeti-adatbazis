@@ -1,5 +1,5 @@
 import { Suspense, useState, useRef } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { PaymentSessionWidget } from "./PaymentSessionWidget";
 import { PageLoader } from "./Loading";
@@ -10,7 +10,6 @@ import { RendszerInfo } from "./RendszerInfo";
 import { GyulekezetSelect } from "./GyulekezetSelect";
 import { useGyulekezetContext } from "../context/GyulekezetContext";
 import {
-  IconDashboard,
   IconHome,
   IconWallet,
   IconCross,
@@ -28,7 +27,6 @@ import {
 } from "./icons";
 
 const navItems = [
-  { to: "/", label: "Áttekintés", end: true, icon: IconDashboard, tone: "blue" },
   { to: "/haztartasok", label: "Háztartások", icon: IconHome, tone: "orange" },
   { to: "/penzugyek", label: "Pénzügyek", icon: IconWallet, tone: "green" },
   { to: "/temeto", label: "Temető", icon: IconCross, tone: "graphite" },
@@ -73,7 +71,7 @@ export function Layout() {
   const admin = isAdmin(user);
   const statsOnly = isStatsOnly(user);
   const items = statsOnly
-    ? [navItems[0], gyulekezetekNavItem, lelekszamNavItem] // püspök: csak statisztikai oldalak
+    ? [gyulekezetekNavItem, lelekszamNavItem] // püspök: csak statisztikai oldalak
     : [
         ...navItems,
         ...(admin || isEsperesOrPuspok ? [szervezetNavItem] : []),
@@ -125,7 +123,13 @@ export function Layout() {
           zIndex: 40,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 12px 22px" }}>
+        {/* Az oldalsáv fejléce egyben a főoldal (Áttekintés) linkje. */}
+        <Link
+          to="/"
+          title="Főoldal"
+          onClick={() => setMobileNavOpen(false)}
+          style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 12px 22px", textDecoration: "none", color: "inherit" }}
+        >
           <div className="icon-tile icon-tile--blue" style={{ width: 38, height: 38, borderRadius: 11 }}>
             <IconChurch style={{ width: 20, height: 20 }} />
           </div>
@@ -143,7 +147,7 @@ export function Layout() {
             <br />
             adatbázis
           </div>
-        </div>
+        </Link>
 
         {gyulekezetek.length > 1 && (
           <div style={{ padding: "0 8px 12px" }}>
