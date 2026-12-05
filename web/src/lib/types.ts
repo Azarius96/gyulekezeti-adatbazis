@@ -126,10 +126,14 @@ export interface DuesResult {
   korsav: { korhatarTol: number; korhatarIg: number } | null;
 }
 
-/** Mentesség = zöld, kedvezmény = sárga, egyébként nincs kiemelés. */
+/** A kedvezményes díjat fizetők színe (indigó-lila): elkülönül a részben fizetettek narancsától és a mentesek zöldjétől. */
+export const KEDVEZMENY_FG = "#b4a8ff";
+export const KEDVEZMENY_BG = "rgba(125, 122, 255, 0.2)";
+
+/** Mentesség = zöld, kedvezmény = indigó, egyébként nincs kiemelés. */
 export function duesColor(d: DuesResult): { bg: string; fg: string } | null {
   if (d.mentes) return { bg: "rgba(52, 199, 89, 0.16)", fg: "#3dd873" };
-  if (d.kedvezmenyes) return { bg: "rgba(255, 159, 10, 0.16)", fg: "#ffb340" };
+  if (d.kedvezmenyes) return { bg: KEDVEZMENY_BG, fg: KEDVEZMENY_FG };
   return null;
 }
 

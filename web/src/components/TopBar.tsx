@@ -282,25 +282,8 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
             }}
             onFocus={() => setSearchOpen(true)}
             placeholder="Keresés személyre, háztartásra..."
-            style={{ width: "100%", paddingLeft: 44, paddingRight: 60 }}
+            style={{ width: "100%", paddingLeft: 44 }}
           />
-          <span
-            style={{
-              position: "absolute",
-              right: 10,
-              top: "50%",
-              transform: "translateY(-50%)",
-              fontSize: 13,
-              color: "var(--color-text-muted)",
-              background: "var(--color-surface-alt)",
-              border: "1px solid var(--color-border)",
-              borderRadius: 6,
-              padding: "2px 6px",
-              pointerEvents: "none",
-            }}
-          >
-            ⌘K
-          </span>
         </div>
         {searchOpen && query.trim() && (
           <div className="menu-panel" style={{ top: "calc(100% + 6px)", left: 0, right: 0 }}>

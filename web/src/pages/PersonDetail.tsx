@@ -8,7 +8,7 @@ import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
 import { MezoLista, AnyakonyviReszletek, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, ertekekBol, torzsBol } from "../components/AnyakonyviMezok";
 import { useCsaladSzerkeszto } from "../components/CsaladSzerkeszto";
 import { SzerepKerdes, type SzerepKerdesAdat, type HaztartasiSzerep } from "../components/SzerepKerdes";
-import { memberHighlight, canEditGyulekezet, tartozasSzoveg, burialHelye, type FamilyPersonRef, type PersonDetail as PersonDetailType } from "../lib/types";
+import { memberHighlight, KEDVEZMENY_FG, canEditGyulekezet, tartozasSzoveg, burialHelye, type FamilyPersonRef, type PersonDetail as PersonDetailType } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { IconTrash, IconCross, IconMapPin, IconUsers, IconHeart, IconBook, IconWallet } from "../components/icons";
 import { DateInput } from "../components/DateInput";
@@ -1858,7 +1858,7 @@ export function PersonDetail() {
               ) : person.egyhazfenntarto.mentes ? (
                 <strong>Mentesség ({person.egyhazfenntarto.korsav.korhatarTol}–{person.egyhazfenntarto.korsav.korhatarIg} év)</strong>
               ) : (
-                <strong>
+                <strong style={person.egyhazfenntarto.kedvezmenyes ? { color: KEDVEZMENY_FG } : undefined}>
                   {person.egyhazfenntarto.kedvezmenyes ? "Kedvezményes " : ""}Idei esedékes összeg:{" "}
                   {person.egyhazfenntarto.esedekesOsszeg} lej ({person.egyhazfenntarto.korsav.korhatarTol}–
                   {person.egyhazfenntarto.korsav.korhatarIg} év sáv)

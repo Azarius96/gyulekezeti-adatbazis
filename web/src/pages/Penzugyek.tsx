@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
 import { IconWallet, IconGift, IconUsers, IconClock } from "../components/icons";
-import { canEditGyulekezet } from "../lib/types";
+import { canEditGyulekezet, KEDVEZMENY_FG } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { tartozasPdf } from "../lib/tartozasPdf";
 import { age as eletkor } from "../lib/age";
@@ -215,7 +215,7 @@ function KategoriaLista({ kategoria, ev, gyulekezetId }: { kategoria: "mentes" |
             {eletkor(p.szuletesiDatum) !== null && <span> ({eletkor(p.szuletesiDatum)} év)</span>}
             {p.cim && <span style={{ color: "var(--color-text-muted)" }}> — {p.cim}</span>}
           </span>
-          {kategoria === "kedvezmenyes" && <span style={{ color: "var(--color-text-muted)", whiteSpace: "nowrap" }}>{p.esedekesOsszeg} lej/év</span>}
+          {kategoria === "kedvezmenyes" && <span style={{ color: KEDVEZMENY_FG, fontWeight: 600, whiteSpace: "nowrap" }}>{p.esedekesOsszeg} lej/év</span>}
         </div>
       ))}
     </div>

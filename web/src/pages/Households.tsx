@@ -8,7 +8,7 @@ import { useReloadOnPayment } from "../context/PaymentSessionContext";
 import { IconDownload } from "../components/icons";
 import { DateInput } from "../components/DateInput";
 import { PageLoader } from "../components/Loading";
-import { memberHighlight, reszfizetesSzoveg, CSALADI_ALLAPOT_NEVEK, type CsaladiAllapot, ownGyulekezetIds, canEditGyulekezet, tartozasSzoveg, type TartozasEv, type DuesResult, type Gyulekezet } from "../lib/types";
+import { memberHighlight, KEDVEZMENY_FG, reszfizetesSzoveg, CSALADI_ALLAPOT_NEVEK, type CsaladiAllapot, ownGyulekezetIds, canEditGyulekezet, tartozasSzoveg, type TartozasEv, type DuesResult, type Gyulekezet } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { age as calcAge } from "../lib/age";
 import { VallasTipusGomb } from "../components/CsaladVallas";
@@ -84,7 +84,7 @@ function DuesBadge({ dues, becsult }: { dues: DuesResult; becsult?: boolean }) {
   }
   if (dues.kedvezmenyes) {
     return (
-      <span style={{ color: "#ffb340", fontWeight: 600, fontSize: "var(--font-size-sm)" }}>
+      <span style={{ color: KEDVEZMENY_FG, fontWeight: 600, fontSize: "var(--font-size-sm)" }}>
         {" "}
         · kedvezményes: {dues.esedekesOsszeg} lej/év
       </span>
