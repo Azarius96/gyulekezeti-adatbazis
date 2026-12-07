@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { paymentDaysLeft, isStatsOnly } from "../lib/types";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
 import { IconSearch, IconBell, IconLogout, IconHeart, IconMenu } from "./icons";
+import { TeendoKovetkezo } from "./TeendoKovetkezo";
 import { szemelyNev } from "../lib/nev";
 
 const SUPPORT_URL = "https://revolut.me/laszlo37zx";
@@ -36,6 +37,8 @@ interface TeendoStatus {
   reszletes: string;
   hataridoDatum: string | null;
   allapot: "lejart" | "hamarosan" | "folyamatos" | "tavoli" | "teljesitve";
+  kovetkezo: { cim: string; datum: string } | null;
+  elozoNincsTeljesitve: number | null;
   link?: string;
 }
 
@@ -70,7 +73,7 @@ interface IncomingMoving {
 }
 
 const teendoAllapotLabel: Record<TeendoStatus["allapot"], string> = {
-  lejart: "lejárt",
+  lejart: "nincs teljesítve",
   hamarosan: "hamarosan esedékes",
   folyamatos: "folyamatos",
   tavoli: "",
@@ -620,10 +623,10 @@ function TeendoRow({
   const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  async function markDone() {
+  async function markDone(ev?: number) {
     setSaving(true);
     try {
-      await api.post(`/api/teendok/${teendo.id}/teljesit`, { gyulekezetId });
+      await api.post(`/api/teendok/${teendo.id}/teljesit`, { gyulekezetId, ev });
       onDone();
     } finally {
       setSaving(false);
@@ -655,16 +658,18 @@ function TeendoRow({
           <div style={{ color: "var(--color-text-muted)", fontSize: 13 }}>
             {teendo.hataridoDatum ? `Határidő: ${formatDate(teendo.hataridoDatum)}` : "Folyamatos kötelezettség"}
           </div>
+          <TeendoKovetkezo teendo={teendo} />
         </span>
         <span
           className="badge-sm"
-          style={
-            teendo.allapot === "lejart"
+          style={{
+            flexShrink: 0,
+            ...(teendo.allapot === "lejart"
               ? { borderColor: "var(--color-danger)", color: "var(--color-danger)" }
-              : { borderColor: "var(--color-accent)", color: "var(--color-accent)" }
-          }
+              : { borderColor: "var(--color-accent)", color: "var(--color-accent)" }),
+          }}
         >
-          {teendoAllapotLabel[teendo.allapot]}
+          {teendoAllapotLabel[teendo.allapot] || "következő"}
         </span>
       </button>
       {expanded && (
@@ -677,9 +682,14 @@ function TeendoRow({
                 Ugrás az elvégzéshez
               </button>
             )}
-            <button className="btn btn-secondary btn-sm" disabled={saving} onClick={markDone}>
+            <button className="btn btn-secondary btn-sm" disabled={saving} onClick={() => markDone()}>
               {saving ? "Mentés..." : "Megjelölöm teljesítettként"}
             </button>
+            {teendo.elozoNincsTeljesitve && (
+              <button className="btn btn-secondary btn-sm" disabled={saving} onClick={() => markDone(teendo.elozoNincsTeljesitve!)}>
+                A {teendo.elozoNincsTeljesitve}. évit jelölöm teljesítettnek
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -56,7 +56,8 @@ export async function teendokRoutes(app: FastifyInstance) {
 
   app.post("/api/teendok/:teendoId/teljesit", async (req, reply) => {
     const { teendoId } = req.params as { teendoId: string };
-    const schema = z.object({ gyulekezetId: z.string() });
+    // az `ev` az előző évi, elmaradt teendő utólagos bejelöléséhez
+    const schema = z.object({ gyulekezetId: z.string(), ev: z.number().int().optional() });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
 
@@ -64,7 +65,9 @@ export async function teendokRoutes(app: FastifyInstance) {
       return reply.code(403).send({ error: "Nincs jogosultság" });
     }
 
-    const ev = new Date().getFullYear();
+    const idei = new Date().getFullYear();
+    const ev = parsed.data.ev ?? idei;
+    if (ev !== idei && ev !== idei - 1) return reply.code(400).send({ error: "Hibás év" });
     await prisma.teendoTeljesites.upsert({
       where: { gyulekezetId_teendoId_ev: { gyulekezetId: parsed.data.gyulekezetId, teendoId, ev } },
       create: { gyulekezetId: parsed.data.gyulekezetId, teendoId, ev },

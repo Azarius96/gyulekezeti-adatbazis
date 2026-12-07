@@ -1,5 +1,11 @@
 import { prisma } from "../lib/prisma.js";
 
+export interface TeendoLepes {
+  cim: string;
+  honap: number;
+  nap: number;
+}
+
 /**
  * TÖRVÉNYBEN ELŐÍRT ÉVES TEENDŐK
  * ================================
@@ -22,6 +28,8 @@ export interface TeendoDefinition {
   hatarido: { honap: number; nap: number } | null;
   /** Ennyi nappal a határidő előtt kezdjük "hamarosan esedékes"-ként mutatni. */
   leadNapok: number;
+  /** A teendő egymást követő lépései a határidejükkel (időrendben) - lejárat után ebből látszik, mi következik. */
+  lepesek?: TeendoLepes[];
   link?: string;
 }
 
@@ -45,6 +53,14 @@ export const TEENDO_KATALOGUS: TeendoDefinition[] = [
     ].join("\n\n"),
     hatarido: { honap: 5, nap: 15 },
     leadNapok: 45,
+    lepesek: [
+      { cim: "Választói névjegyzék összeállítása", honap: 5, nap: 15 },
+      { cim: "A névjegyzék közszemléjének vége (fellebbezési határidő)", honap: 5, nap: 23 },
+      { cim: "A fellebbezések elbírálása a presbitériumban", honap: 6, nap: 3 },
+      { cim: "A névjegyzék felterjesztése az esperesi hivatalhoz", honap: 6, nap: 5 },
+      { cim: "Fellebbezési határidő az espereshez", honap: 6, nap: 20 },
+      { cim: "Esperesi jóváhagyás és hitelesítés", honap: 6, nap: 30 },
+    ],
     link: "/valasztoi-nevjegyzek",
   },
   {
@@ -83,6 +99,10 @@ export interface TeendoStatus extends TeendoDefinition {
   hataridoDatum: string | null;
   allapot: "lejart" | "hamarosan" | "folyamatos" | "tavoli" | "teljesitve";
   teljesitveDatuma: string | null;
+  /** Lejárt teendőnél a soron következő lépés (ha az idei sor véget ért, a jövő évi első). */
+  kovetkezo: { cim: string; datum: string } | null;
+  /** Az az előző év, amelynek a határidős teendője nem lett teljesítve (egyébként null). */
+  elozoNincsTeljesitve: number | null;
 }
 
 /** "ÉÉÉÉ-HH-NN" formátumú dátum a naptári év/hónap/nap alapján - szándékosan nem
@@ -92,13 +112,25 @@ function ymd(year: number, month1based: number, day: number): string {
   return `${year}-${String(month1based).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-export async function getTeendoStatusok(gyulekezetId: string): Promise<TeendoStatus[]> {
-  const year = new Date().getFullYear();
-  const completions = await prisma.teendoTeljesites.findMany({ where: { gyulekezetId, ev: year } });
-  const now = new Date();
+/** A határidő napja még időben van: csak a következő naptól számít lejártnak. */
+const hataridoVege = (ev: number, honap: number, nap: number) => new Date(ev, honap - 1, nap, 23, 59, 59);
 
-  return TEENDO_KATALOGUS.map((t) => {
-    const completion = completions.find((c) => c.teendoId === t.id);
+export function kovetkezoLepes(t: TeendoDefinition, most: Date): { cim: string; datum: string } | null {
+  if (!t.hatarido) return null;
+  const lepesek = t.lepesek ?? [{ cim: t.cim, ...t.hatarido }];
+  const ev = most.getFullYear();
+  const idei = lepesek.find((l) => hataridoVege(ev, l.honap, l.nap) >= most);
+  const lepes = idei ?? lepesek[0];
+  return { cim: lepes.cim, datum: ymd(idei ? ev : ev + 1, lepes.honap, lepes.nap) };
+}
+
+export function teendoStatusz(
+  t: TeendoDefinition,
+  completions: { teendoId: string; ev: number; teljesitve: Date }[],
+  now: Date
+): TeendoStatus {
+    const year = now.getFullYear();
+    const completion = completions.find((c) => c.teendoId === t.id && c.ev === year);
     let allapot: TeendoStatus["allapot"];
     let hataridoDatum: string | null = null;
 
@@ -108,7 +140,7 @@ export async function getTeendoStatusok(gyulekezetId: string): Promise<TeendoSta
         hataridoDatum = ymd(year, t.hatarido.honap, t.hatarido.nap);
       }
     } else if (t.hatarido) {
-      const deadline = new Date(year, t.hatarido.honap - 1, t.hatarido.nap);
+      const deadline = hataridoVege(year, t.hatarido.honap, t.hatarido.nap);
       hataridoDatum = ymd(year, t.hatarido.honap, t.hatarido.nap);
       const daysLeft = (deadline.getTime() - now.getTime()) / (24 * 60 * 60 * 1000);
       if (daysLeft < 0) allapot = "lejart";
@@ -118,12 +150,36 @@ export async function getTeendoStatusok(gyulekezetId: string): Promise<TeendoSta
       allapot = "folyamatos";
     }
 
-    return { ...t, ev: year, hataridoDatum, allapot, teljesitveDatuma: completion ? completion.teljesitve.toISOString() : null };
+    // Az előző évi elmulasztott határidős teendőt az új évben is jelezzük, amíg az idei határidő le nem jár
+    const elozoElmaradt =
+      !!t.hatarido && allapot !== "lejart" && allapot !== "teljesitve" && !completions.some((c) => c.teendoId === t.id && c.ev === year - 1);
+
+    return {
+      ...t,
+      ev: year,
+      hataridoDatum,
+      allapot,
+      teljesitveDatuma: completion ? completion.teljesitve.toISOString() : null,
+      kovetkezo: allapot === "lejart" ? kovetkezoLepes(t, now) : null,
+      elozoNincsTeljesitve: elozoElmaradt ? year - 1 : null,
+    };
+}
+
+/** A nyilvántartás 2026-ban indult: korábbi évet nem kérünk számon. */
+const ELSO_EV = 2026;
+
+export async function getTeendoStatusok(gyulekezetId: string): Promise<TeendoStatus[]> {
+  const now = new Date();
+  const year = now.getFullYear();
+  const completions = await prisma.teendoTeljesites.findMany({ where: { gyulekezetId, ev: { in: [year - 1, year] } } });
+  return TEENDO_KATALOGUS.map((t) => {
+    const statusz = teendoStatusz(t, completions, now);
+    return year - 1 < ELSO_EV ? { ...statusz, elozoNincsTeljesitve: null } : statusz;
   });
 }
 
 /** A harang alatt megjelenő, ténylegesen sürgető teendők - lejárt vagy hamarosan esedékes,
  * és még nincs teljesítve. A folyamatos/távoli teendők csak a teljes listán jelennek meg. */
 export function filterUrgent(statusok: TeendoStatus[]): TeendoStatus[] {
-  return statusok.filter((s) => s.allapot === "lejart" || s.allapot === "hamarosan");
+  return statusok.filter((s) => s.allapot === "lejart" || s.allapot === "hamarosan" || s.elozoNincsTeljesitve !== null);
 }

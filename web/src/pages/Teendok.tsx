@@ -5,6 +5,7 @@ import { useSelectedGyulekezet } from "../context/GyulekezetContext";
 import { canEditGyulekezet } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { IconHistory, IconChevronDown, IconChevronRight } from "../components/icons";
+import { TeendoKovetkezo } from "../components/TeendoKovetkezo";
 
 type Allapot = "lejart" | "hamarosan" | "folyamatos" | "tavoli" | "teljesitve";
 
@@ -17,6 +18,8 @@ interface TeendoStatus {
   hataridoDatum: string | null;
   allapot: Allapot;
   teljesitveDatuma: string | null;
+  kovetkezo: { cim: string; datum: string } | null;
+  elozoNincsTeljesitve: number | null;
   link?: string;
 }
 
@@ -27,7 +30,7 @@ interface TeendoGyulekezetGroup {
 }
 
 const allapotLabel: Record<Allapot, string> = {
-  lejart: "lejárt",
+  lejart: "lejárt · nincs teljesítve",
   hamarosan: "hamarosan esedékes",
   folyamatos: "folyamatos kötelezettség",
   tavoli: "idén még ráér",
@@ -154,6 +157,7 @@ function TeendoCard({
           <span style={{ flex: 1 }}>
             <strong>{teendo.cim}</strong>
             <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{teendo.rovidLeiras}</div>
+            <TeendoKovetkezo teendo={teendo} />
           </span>
           {expanded ? <IconChevronDown style={{ width: 18, height: 18, flexShrink: 0 }} /> : <IconChevronRight style={{ width: 18, height: 18, flexShrink: 0 }} />}
         </button>
