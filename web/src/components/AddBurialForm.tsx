@@ -19,7 +19,9 @@ export interface BurialData {
   id: string;
   datuma: string | null;
   halottiAnyakonyviSzam: string | null;
-  person: PersonRef;
+  jegyzet?: string | null;
+  /** A születési és halálozási év, ha ismert (a /api/temeto válaszában). */
+  person: PersonRef & { szulEv?: number | null; halEv?: number | null };
 }
 
 export interface PurchaseData {

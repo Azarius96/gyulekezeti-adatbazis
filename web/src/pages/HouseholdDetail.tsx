@@ -10,6 +10,8 @@ import { useAuth } from "../context/AuthContext";
 import { CsaladVallasValaszto } from "../components/CsaladVallas";
 import { SzerepRokonok, type RokonRef } from "../components/Rokonok";
 import { szemelyNev, szuletesiSorrend } from "../lib/nev";
+import { useGyulekezetek } from "../components/GyulekezetSelect";
+import { lakcimSzoveg } from "../lib/gyulekezetCim";
 
 interface HouseholdMemberView {
   id: string;
@@ -128,6 +130,7 @@ function CsaladiAllapotEditor({ personId, allapot, onChanged }: { personId: stri
 }
 
 export function HouseholdDetail() {
+  const gyulekezetek = useGyulekezetek();
   const { user } = useAuth();
   const { id } = useParams<{ id: string }>();
   const [household, setHousehold] = useState<HouseholdView | null>(null);
@@ -167,12 +170,13 @@ export function HouseholdDetail() {
   if (!household) return <PageLoader />;
 
   const canEdit = canEditGyulekezet(user, household.gyulekezetId);
+  const cimSzoveg = lakcimSzoveg(household.address, gyulekezetek.find((g) => g.id === household.gyulekezetId));
 
   return (
     <div className="stack">
       <Link to="/haztartasok">&larr; Vissza a háztartásokhoz</Link>
       <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>
-        {household.nev ?? `${household.address.telepules}, ${household.address.utca} ${household.address.hazszam}`}
+        {household.nev ?? cimSzoveg}
       </h1>
       <CsaladVallasValaszto
         householdId={household.id}
@@ -184,8 +188,7 @@ export function HouseholdDetail() {
       />
       {household.nev && (
         <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
-          {household.address.telepules}, {household.address.utca} {household.address.hazszam}
-          {household.address.emeletAjto ? `, ${household.address.emeletAjto}` : ""}
+          {cimSzoveg}
         </p>
       )}
 

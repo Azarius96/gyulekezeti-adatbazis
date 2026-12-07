@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
+import { lakcimSzoveg } from "../lib/gyulekezetCim";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
 import { QuickPay } from "../components/QuickPay";
 import { useReloadOnPayment } from "../context/PaymentSessionContext";
@@ -107,11 +108,11 @@ const HTML_ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;
 const esc = (v: string) => v.replace(/[&<>"]/g, (c) => HTML_ESC[c]);
 
 /** A szűrt háztartások nyomtatható (PDF-be menthető) kimutatása: háztartásonként csoportosítva név, cím, születési dátum, életkor. */
-function korosztalyPdf(households: HouseholdView[], cim: string, gyulekezetNev: string) {
+function korosztalyPdf(households: HouseholdView[], cim: string, gyulekezetNev: string, cimSzoveg: (h: HouseholdView) => string) {
   const fmt = (iso: string | null) => (iso ? iso.slice(0, 10).replace(/-/g, ". ") + "." : "—");
   const sorok = households
     .map((h) => {
-      const addr = `${h.address.iranyitoszam ? h.address.iranyitoszam + " " : ""}${h.address.telepules}, ${h.address.utca} ${h.address.hazszam}${h.address.emeletAjto ? `, ${h.address.emeletAjto}` : ""}`;
+      const addr = cimSzoveg(h);
       const tagok = szuletesiSorrend(h.tagok, (t) => t.szuletesiDatum, (t) => szemelyNev(t))
         .map((t) => {
           const kor = calcAge(t.szuletesiDatum);
@@ -156,6 +157,7 @@ export function Households() {
   // BETOLTES_IDOKORLAT_MS alatt nem érkezett válasz.
   const [betolt, setBetolt] = useState(true);
   const gyulekezetek = useGyulekezetek();
+  const haztartasCime = (h: HouseholdView) => lakcimSzoveg(h.address, gyulekezetek.find((g) => g.id === h.gyulekezetId));
   // Csak azok a gyülekezetek, amelyekhez a felhasználónak ténylegesen szerkesztési joga van
   // (nem csak esperesként/püspökként látja) - új személy létrehozásakor csak ezek választhatók.
   const editableGyulekezetek = gyulekezetek.filter((g) => canEditGyulekezet(user, g.id));
@@ -460,7 +462,8 @@ export function Households() {
                 korosztalyPdf(
                   lathatoHaztartasok,
                   `${korTol !== "" ? korTol : "0"}–${korIg !== "" ? korIg : "…"} éves tagok`,
-                  gyulekezetek.find((g) => g.id === gyulekezetId)?.nev ?? ""
+                  gyulekezetek.find((g) => g.id === gyulekezetId)?.nev ?? "",
+                  haztartasCime
                 )
               }
             >
@@ -508,7 +511,7 @@ export function Households() {
       {!rangsorMod && (
       <div className="stack">
         {lathatoHaztartasok.map((h) => {
-          const addressText = `${h.address.iranyitoszam ? h.address.iranyitoszam + " " : ""}${h.address.telepules}, ${h.address.utca} ${h.address.hazszam}${h.address.emeletAjto ? `, ${h.address.emeletAjto}` : ""}`;
+          const addressText = haztartasCime(h);
           const canEdit = canEditGyulekezet(user, h.gyulekezetId);
           return (
             <div key={h.id} className="card stack">

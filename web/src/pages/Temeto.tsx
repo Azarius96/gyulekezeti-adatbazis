@@ -1,89 +1,49 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
-import { IconCross, IconMapPin, IconPlus, IconTrash, IconLock, IconLockOpen, IconClock } from "../components/icons";
+import { IconPlus, IconTrash, IconLock, IconLockOpen } from "../components/icons";
 import { canEditGyulekezet } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { DateInput } from "../components/DateInput";
-import {
-  LEJARAT_ELORE_JELZES_HONAP,
-  type PurchaseData,
-  type CemeteryData,
-  type ParcellaData,
-  type SirhelyData,
-} from "../components/AddBurialForm";
+import { type BurialData, type CemeteryData, type ParcellaData, type SirhelyData } from "../components/AddBurialForm";
 import { szemelyNev } from "../lib/nev";
+import {
+  ekezetNelkul,
+  eletevek,
+  parcellaSorrend,
+  sirSorrend,
+  temetoAdatok,
+  type Nyugvo,
+  type Sir,
+} from "../lib/temeto";
 
-interface ExpiringPurchase extends PurchaseData {
-  sirhelyJelzes: string;
-  parcellaJelzes: string;
-  cemeteryNev: string;
-  lejartMar: boolean;
-}
+/** Egyszerre ennyi sort mutatunk egy listában, a többi gombnyomásra jön. */
+const LAPMERET = 100;
 
-/** A már betöltött temető-fából (parcella/sírhely/megváltás) kigyűjti azokat a
- * megváltásokat, amelyek lejárata a közeljövőben esedékes vagy már el is telt -
- * nem igényel külön API-hívást, a /api/temeto válasza már tartalmazza a lejárati adatot. */
-function collectExpiringPurchases(cemeteries: CemeteryData[]): ExpiringPurchase[] {
-  const now = new Date();
-  const horizon = new Date(now);
-  horizon.setMonth(horizon.getMonth() + LEJARAT_ELORE_JELZES_HONAP);
-
-  const result: ExpiringPurchase[] = [];
-  for (const cemetery of cemeteries) {
-    for (const parcella of cemetery.parcellak) {
-      for (const sirhely of parcella.sirhelyek) {
-        for (const purchase of sirhely.purchases) {
-          const lejarat = new Date(purchase.lejarat);
-          if (lejarat <= horizon) {
-            result.push({
-              ...purchase,
-              sirhelyJelzes: sirhely.jelzes,
-              parcellaJelzes: parcella.jelzes,
-              cemeteryNev: cemetery.nev,
-              lejartMar: lejarat < now,
-            });
-          }
-        }
-      }
-    }
-  }
-  return result.sort((a, b) => new Date(a.lejarat).getTime() - new Date(b.lejarat).getTime());
-}
-
-/** Ennyi lejáró megváltás / sírhely felett a lista alapból összecsukva jelenik meg (nagy temetők). */
-const OSSZECSUKAS_HATAR = 20;
-
-const termeszetes = (a: { jelzes: string }, b: { jelzes: string }) => a.jelzes.localeCompare(b.jelzes, "hu", { numeric: true });
-
-const ekezetNelkul = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-
-/** A keresés a sírhely számára, megjegyzésére, az itt nyugvók és a megváltók nevére illeszkedik. */
-function sirhelyEgyezik(s: SirhelyData, szavak: string[]): boolean {
-  const szoveg = ekezetNelkul(
-    [s.jelzes, s.megjegyzes ?? "", ...s.burials.map((b) => szemelyNev(b.person)), ...s.purchases.map((p) => p.megvaltoNeve)].join(" ")
-  );
-  return szavak.every((sz) => szoveg.includes(sz));
-}
+type Nezet = "parcellak" | "nevsor" | "megvaltasok";
+type Beallit = (valtozas: Record<string, string | null>) => void;
 
 export function Temeto() {
   const { user } = useAuth();
   const gyulekezetek = useGyulekezetek();
   const [gyulekezetId] = useSelectedGyulekezet();
+  const [params, setParams] = useSearchParams();
 
-  const [cemeteries, setCemeteries] = useState<CemeteryData[]>([]);
+  const [cemeteries, setCemeteries] = useState<CemeteryData[] | null>(null);
   const [showNewCemetery, setShowNewCemetery] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [mindenLejaro, setMindenLejaro] = useState(false);
 
   function loadCemeteries() {
-    const params = new URLSearchParams();
-    if (gyulekezetId) params.set("gyulekezetId", gyulekezetId);
+    const query = new URLSearchParams();
+    if (gyulekezetId) query.set("gyulekezetId", gyulekezetId);
     api
-      .get<CemeteryData[]>(`/api/temeto?${params.toString()}`)
-      .then(setCemeteries)
+      .get<CemeteryData[]>(`/api/temeto?${query.toString()}`)
+      .then((adat) => {
+        setCemeteries(adat);
+        setError(null);
+      })
       .catch(() => setError("Nem sikerült betölteni a temetőket"));
   }
 
@@ -92,107 +52,128 @@ export function Temeto() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gyulekezetId]);
 
+  // A nézet állapota a címsorban van, így egy adatlapról visszalépve ugyanott folytatható a keresés.
+  const beallit: Beallit = (valtozas) => {
+    setParams(
+      (elozo) => {
+        const uj = new URLSearchParams(elozo);
+        for (const [kulcs, ertek] of Object.entries(valtozas)) {
+          if (ertek) uj.set(kulcs, ertek);
+          else uj.delete(kulcs);
+        }
+        return uj;
+      },
+      { replace: true }
+    );
+  };
+
   const activeGyulekezetId = gyulekezetId || gyulekezetek[0]?.id || "";
-  const expiringPurchases = useMemo(() => collectExpiringPurchases(cemeteries), [cemeteries]);
+  // A legtöbb temetéssel bíró temető áll elöl (ez nyílik meg elsőként)
+  const rendezett = useMemo(
+    () => [...(cemeteries ?? [])].sort((a, b) => temetesSzam(b) - temetesSzam(a) || a.nev.localeCompare(b.nev, "hu")),
+    [cemeteries]
+  );
+  const adatok = useMemo(() => temetoAdatok(rendezett), [rendezett]);
+
+  const kereses = params.get("q") ?? "";
+  const temeto = rendezett.find((c) => c.id === params.get("t")) ?? rendezett[0];
+  const nyitottSir = adatok.sirok.find((s) => s.sirhely.id === params.get("sir"));
+  const nyisd = (sir: Sir) => beallit({ sir: sir.sirhely.id });
 
   return (
     <div className="stack">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-        <div>
+        <div style={{ flex: "1 1 320px" }}>
           <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Temető</h1>
-          <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
-            Temetői parcellák és sírhelyek kezelése. Az elhunytak temetése a személy adatlapján, az "Áthelyezés a
-            temetőbe" gombbal rögzíthető.
+          <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0", fontSize: "var(--font-size-sm)" }}>
+            Temetést az elhunyt adatlapján, az "Áthelyezés a temetőbe" gombbal lehet rögzíteni.
           </p>
         </div>
+        {canEditGyulekezet(user, activeGyulekezetId) && (
+          <button className="btn btn-secondary btn-sm" onClick={() => setShowNewCemetery((v) => !v)}>
+            {showNewCemetery ? "Mégse" : (
+              <>
+                <IconPlus style={{ width: 16, height: 16 }} /> Új temető
+              </>
+            )}
+          </button>
+        )}
       </div>
 
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
 
-      {expiringPurchases.length > 0 && (
-        <div className="card stack">
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-            <div className="row" style={{ alignItems: "center", gap: 14 }}>
-              <div className="icon-tile icon-tile--orange">
-                <IconClock style={{ width: 22, height: 22 }} />
-              </div>
-              <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Lejáró sírhelymegváltások</h2>
-            </div>
-            <span className="badge">{expiringPurchases.length} sírhely</span>
-          </div>
-          <p style={{ color: "var(--color-text-muted)", margin: 0, fontSize: "var(--font-size-sm)" }}>
-            A következő {LEJARAT_ELORE_JELZES_HONAP} hónapban lejáró, illetve már lejárt megváltások - érdemes időben
-            dönteni a megújításról.
-          </p>
-          <div className="stack" style={{ gap: 10 }}>
-            {(mindenLejaro ? expiringPurchases : expiringPurchases.slice(0, OSSZECSUKAS_HATAR)).map((p) => (
-              <div
-                key={p.id}
-                className="row"
-                style={{ justifyContent: "space-between", alignItems: "center", padding: "12px 16px", borderRadius: "var(--radius-sm)", background: "var(--color-surface-alt)" }}
-              >
-                <div>
-                  <strong>
-                    {p.megvaltoPerson ? (
-                      <Link to={`/szemelyek/${p.megvaltoPerson.id}`}>{p.megvaltoNeve}</Link>
-                    ) : (
-                      p.megvaltoNeve
-                    )}
-                  </strong>
-                  <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-                    {p.cemeteryNev}, {p.parcellaJelzes}/{p.sirhelyJelzes} · lejárat: {p.lejarat.slice(0, 10)}
-                  </div>
-                </div>
-                <span
-                  className="badge-sm"
-                  style={p.lejartMar ? { borderColor: "var(--color-danger)", color: "var(--color-danger)" } : { borderColor: "var(--color-accent)", color: "var(--color-accent)" }}
-                >
-                  {p.lejartMar ? "lejárt" : "hamarosan lejár"}
-                </span>
-              </div>
-            ))}
-          </div>
-          {expiringPurchases.length > OSSZECSUKAS_HATAR && (
-            <button className="btn btn-secondary btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => setMindenLejaro((v) => !v)}>
-              {mindenLejaro ? "Kevesebb" : `Mind a ${expiringPurchases.length} megjelenítése`}
-            </button>
-          )}
-        </div>
+      {showNewCemetery && (
+        <NewCemeteryForm
+          gyulekezetId={activeGyulekezetId}
+          onCreated={() => {
+            setShowNewCemetery(false);
+            loadCemeteries();
+          }}
+        />
       )}
 
+      {cemeteries === null && !error && <p style={{ color: "var(--color-text-muted)" }}>Betöltés…</p>}
+      {cemeteries?.length === 0 && <p style={{ color: "var(--color-text-muted)" }}>Még nincs felvéve temető.</p>}
 
-      <div className="stack">
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Temetők</h2>
-          {canEditGyulekezet(user, activeGyulekezetId) && (
-            <button className="btn btn-secondary" onClick={() => setShowNewCemetery((v) => !v)}>
-              {showNewCemetery ? "Mégse" : (
-                <>
-                  <IconPlus style={{ width: 18, height: 18 }} /> Új temető
-                </>
-              )}
-            </button>
-          )}
-        </div>
-
-        {showNewCemetery && (
-          <NewCemeteryForm
-            gyulekezetId={activeGyulekezetId}
-            onCreated={() => {
-              setShowNewCemetery(false);
-              loadCemeteries();
-            }}
+      {temeto && (
+        <>
+          <input
+            type="search"
+            className="temeto-kereso"
+            aria-label="Keresés a temetőben"
+            placeholder="Keresés: név, sírhely (pl. III/45), gondozó…"
+            value={kereses}
+            onChange={(e) => beallit({ q: e.target.value })}
           />
-        )}
 
-        {cemeteries.length === 0 && <p style={{ color: "var(--color-text-muted)" }}>Még nincs felvéve temető.</p>}
+          {kereses.trim() ? (
+            <Talalatok kereses={kereses} sirok={adatok.sirok} nyugvok={adatok.nyugvok} tobbTemeto={rendezett.length > 1} nyisd={nyisd} />
+          ) : (
+            <>
+              {rendezett.length > 1 && (
+                <div className="row" style={{ gap: 8 }}>
+                  {rendezett.map((c) => (
+                    <button
+                      key={c.id}
+                      className={c.id === temeto.id ? "btn btn-sm" : "btn btn-secondary btn-sm"}
+                      onClick={() => beallit({ t: c.id, p: null, betu: null, szuro: null })}
+                    >
+                      {c.nev}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <TemetoNezet
+                key={temeto.id}
+                cemetery={temeto}
+                sirok={adatok.sirok.filter((s) => s.cemetery.id === temeto.id)}
+                nyugvok={adatok.nyugvok.filter((n) => n.cemetery.id === temeto.id)}
+                params={params}
+                beallit={beallit}
+                nyisd={nyisd}
+                onChanged={loadCemeteries}
+                canEdit={canEditGyulekezet(user, temeto.gyulekezetId)}
+              />
+            </>
+          )}
+        </>
+      )}
 
-        {cemeteries.map((c) => (
-          <CemeteryCard key={c.id} cemetery={c} onChanged={loadCemeteries} canEdit={canEditGyulekezet(user, c.gyulekezetId)} />
-        ))}
-      </div>
+      {nyitottSir && (
+        <SirPanel
+          key={nyitottSir.sirhely.id}
+          sir={nyitottSir}
+          onClose={() => beallit({ sir: null })}
+          onChanged={loadCemeteries}
+          canEdit={canEditGyulekezet(user, nyitottSir.cemetery.gyulekezetId)}
+        />
+      )}
     </div>
   );
+}
+
+function temetesSzam(c: CemeteryData): number {
+  return (c.burials?.length ?? 0) + c.parcellak.reduce((s, p) => s + p.sirhelyek.reduce((n, sh) => n + sh.burials.length, 0), 0);
 }
 
 function NewCemeteryForm({ gyulekezetId, onCreated }: { gyulekezetId: string; onCreated: () => void }) {
@@ -263,52 +244,198 @@ function NewCemeteryForm({ gyulekezetId, onCreated }: { gyulekezetId: string; on
   );
 }
 
-function CemeteryCard({ cemetery, onChanged, canEdit }: { cemetery: CemeteryData; onChanged: () => void; canEdit: boolean }) {
-  const [showNewParcella, setShowNewParcella] = useState(false);
-  const [newParcellaJelzes, setNewParcellaJelzes] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [kereses, setKereses] = useState("");
+/** Lista, amely hosszú találatsornál laponként bővül. */
+function Lapozott<T>({ elemek, sor }: { elemek: T[]; sor: (elem: T) => ReactNode }) {
+  const [hany, setHany] = useState(LAPMERET);
+  return (
+    <>
+      {elemek.slice(0, hany).map(sor)}
+      {elemek.length > hany && (
+        <button className="btn btn-secondary btn-sm" style={{ alignSelf: "center", marginTop: 8 }} onClick={() => setHany((h) => h + LAPMERET)}>
+          További sorok ({elemek.length - hany})
+        </button>
+      )}
+    </>
+  );
+}
 
-  const szavak = ekezetNelkul(kereses).split(/\s+/).filter(Boolean);
-  const parcellak = [...cemetery.parcellak]
-    .sort(termeszetes)
-    .map((p) => ({ ...p, sirhelyek: [...p.sirhelyek].sort(termeszetes).filter((s) => szavak.length === 0 || sirhelyEgyezik(s, szavak)) }))
-    .filter((p) => szavak.length === 0 || p.sirhelyek.length > 0);
+function LejaratJelzes({ sir }: { sir: Sir }) {
+  if (!sir.lejarat) return <span className="temeto-halvany">—</span>;
+  const ev = sir.lejarat.slice(0, 4);
+  if (sir.allapot === "lejart") return <span className="badge-sm temeto-lejart">lejárt {ev}</span>;
+  if (sir.allapot === "hamarosan") return <span className="badge-sm temeto-hamarosan">lejár {ev}</span>;
+  return <span className="temeto-halvany">{ev}-ig</span>;
+}
 
-  async function addParcella(e: FormEvent) {
-    e.preventDefault();
-    if (!newParcellaJelzes) return;
-    await api.post("/api/temeto/parcellak", { cemeteryId: cemetery.id, jelzes: newParcellaJelzes });
-    setNewParcellaJelzes("");
-    setShowNewParcella(false);
-    onChanged();
+/** Ki nyugszik a sírban - ha még senki, akkor mit tudunk róla. */
+function SirLakoi({ sir }: { sir: Sir }) {
+  if (sir.sirhely.burials.length > 0) {
+    return (
+      <span className="temeto-nevek">
+        {sir.sirhely.burials.map((b) => (
+          <span key={b.id}>
+            {szemelyNev(b.person)} <span className="temeto-halvany">{eletevek(b.person)}</span>
+          </span>
+        ))}
+      </span>
+    );
   }
+  const tudott = sir.reszek.find((r) => r.kulcs === "Élő egyháztag helye" || r.kulcs === "A névjegyzékben halálozási adat nélkül");
+  return <span className="temeto-halvany">{tudott ? `${tudott.kulcs}: ${tudott.ertek}` : "nincs rögzített temetés"}</span>;
+}
+
+function SirSorok({ sirok, nyisd, tobbTemeto }: { sirok: Sir[]; nyisd: (s: Sir) => void; tobbTemeto?: boolean }) {
+  return (
+    <div className="temeto-lista">
+      <div className="temeto-sor temeto-sor--sir temeto-fejlec">
+        <span>Sírhely</span>
+        <span>Itt nyugszanak</span>
+        <span>Gondozó / megváltó</span>
+        <span>Megváltás</span>
+      </div>
+      <Lapozott
+        elemek={sirok}
+        sor={(s) => (
+          <button key={s.sirhely.id} type="button" className="temeto-sor temeto-sor--sir list-row" onClick={() => nyisd(s)}>
+            <span className="temeto-szam">
+              {s.parcella.jelzes} / {s.sirhely.jelzes}
+              {s.sirhely.lezart && <IconLock style={{ width: 14, height: 14, marginLeft: 6 }} />}
+              {tobbTemeto && <small className="temeto-halvany">{s.cemetery.nev}</small>}
+            </span>
+            <SirLakoi sir={s} />
+            <span className="temeto-halvany">{s.gondozo ?? ""}</span>
+            <span>
+              <LejaratJelzes sir={s} />
+            </span>
+          </button>
+        )}
+      />
+    </div>
+  );
+}
+
+function NevSorok({ nyugvok, nyisd, tobbTemeto }: { nyugvok: Nyugvo[]; nyisd: (s: Sir) => void; tobbTemeto?: boolean }) {
+  return (
+    <div className="temeto-lista">
+      <div className="temeto-sor temeto-sor--nev temeto-fejlec">
+        <span>Név</span>
+        <span>Élt</span>
+        <span>Parcella / sírhely</span>
+      </div>
+      <Lapozott
+        elemek={nyugvok}
+        sor={(n) => {
+          const tartalom = (
+            <>
+              <strong>{n.nev}</strong>
+              <span className="temeto-halvany">{eletevek(n.burial.person)}</span>
+              <span>
+                {n.sir ? `${n.sir.parcella.jelzes} / ${n.sir.sirhely.jelzes}` : <span className="temeto-halvany">parcella nélkül</span>}
+                {tobbTemeto && <small className="temeto-halvany">{n.cemetery.nev}</small>}
+              </span>
+            </>
+          );
+          return n.sir ? (
+            <button key={n.burial.id} type="button" className="temeto-sor temeto-sor--nev list-row" onClick={() => nyisd(n.sir!)}>
+              {tartalom}
+            </button>
+          ) : (
+            <Link key={n.burial.id} to={`/szemelyek/${n.burial.person.id}`} className="temeto-sor temeto-sor--nev list-row">
+              {tartalom}
+            </Link>
+          );
+        }}
+      />
+    </div>
+  );
+}
+
+function Talalatok({
+  kereses,
+  sirok,
+  nyugvok,
+  tobbTemeto,
+  nyisd,
+}: {
+  kereses: string;
+  sirok: Sir[];
+  nyugvok: Nyugvo[];
+  tobbTemeto: boolean;
+  nyisd: (s: Sir) => void;
+}) {
+  const szoveg = ekezetNelkul(kereses).trim();
+  const szavak = szoveg.split(/\s+/).filter(Boolean);
+  // "III/45" alakú keresés: pontosan az adott parcella adott sírhelye
+  const hely = szoveg.match(/^(.+?)\s*\/\s*(.+)$/);
+
+  const nevTalalat = hely ? [] : nyugvok.filter((n) => szavak.every((sz) => n.keresoszoveg.includes(sz)));
+  const nevSirjai = new Set(nevTalalat.map((n) => n.sir?.sirhely.id));
+  const sirTalalat = hely
+    ? sirok.filter((s) => ekezetNelkul(s.parcella.jelzes) === hely[1] && ekezetNelkul(s.sirhely.jelzes) === hely[2])
+    : sirok.filter((s) => !nevSirjai.has(s.sirhely.id) && szavak.every((sz) => s.keresoszoveg.includes(sz)));
+
+  if (nevTalalat.length === 0 && sirTalalat.length === 0) {
+    return <p style={{ color: "var(--color-text-muted)" }}>Nincs találat erre: "{kereses.trim()}".</p>;
+  }
+  return (
+    <div className="stack" key={szoveg}>
+      {nevTalalat.length > 0 && (
+        <div className="card stack">
+          <h2 className="temeto-cim">Itt nyugszik ({nevTalalat.length})</h2>
+          <NevSorok nyugvok={nevTalalat} nyisd={nyisd} tobbTemeto={tobbTemeto} />
+        </div>
+      )}
+      {sirTalalat.length > 0 && (
+        <div className="card stack">
+          <h2 className="temeto-cim">
+            {hely ? "Sírhely" : "Sírhelyek gondozó, megváltó vagy megjegyzés alapján"} ({sirTalalat.length})
+          </h2>
+          <SirSorok sirok={sirTalalat} nyisd={nyisd} tobbTemeto={tobbTemeto} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TemetoNezet({
+  cemetery,
+  sirok,
+  nyugvok,
+  params,
+  beallit,
+  nyisd,
+  onChanged,
+  canEdit,
+}: {
+  cemetery: CemeteryData;
+  sirok: Sir[];
+  nyugvok: Nyugvo[];
+  params: URLSearchParams;
+  beallit: Beallit;
+  nyisd: (s: Sir) => void;
+  onChanged: () => void;
+  canEdit: boolean;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const nezet = (params.get("nezet") as Nezet | null) ?? "parcellak";
+  const lejarok = sirok.filter((s) => s.allapot === "lejart" || s.allapot === "hamarosan").length;
 
   async function removeCemetery() {
     await api.delete(`/api/temeto/cemeteries/${cemetery.id}`);
     onChanged();
   }
 
-  const sirhelyekCount = cemetery.parcellak.reduce((sum, p) => sum + p.sirhelyek.length, 0);
-
   return (
     <div className="card stack">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-        <div className="row" style={{ alignItems: "center", gap: 14 }}>
-          <div className="icon-tile icon-tile--graphite">
-            <IconMapPin style={{ width: 22, height: 22 }} />
-          </div>
-          <div>
-            <strong style={{ fontSize: "var(--font-size-lg)" }}>{cemetery.nev}</strong>
-            <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-              {cemetery.cim && <>{cemetery.cim} · </>}
-              {cemetery.parcellak.length > 0 || (cemetery.burials?.length ?? 0) === 0
-                ? `${cemetery.parcellak.length} parcella, ${sirhelyekCount} sírhely`
-                : `parcellákra nem osztott · ${cemetery.burials!.length} temetés`}
-              {cemetery.telekkonyvSzam && <> · telekkönyv: {cemetery.telekkonyvSzam}</>}
-              {cemetery.helyrajziSzam && <> · helyrajzi szám: {cemetery.helyrajziSzam}</>}
-              {cemetery.teruletNm && <> · {cemetery.teruletNm} m²</>}
-            </div>
+        <div>
+          <strong style={{ fontSize: "var(--font-size-lg)" }}>{cemetery.nev}</strong>
+          <div className="temeto-halvany">
+            {cemetery.cim && <>{cemetery.cim} · </>}
+            {nyugvok.length} elhunyt · {cemetery.parcellak.length} parcella · {sirok.length} sírhely
+            {cemetery.telekkonyvSzam && <> · telekkönyv: {cemetery.telekkonyvSzam}</>}
+            {cemetery.helyrajziSzam && <> · helyrajzi szám: {cemetery.helyrajziSzam}</>}
+            {cemetery.teruletNm && <> · {cemetery.teruletNm} m²</>}
           </div>
         </div>
         {canEdit &&
@@ -329,167 +456,225 @@ function CemeteryCard({ cemetery, onChanged, canEdit }: { cemetery: CemeteryData
           ))}
       </div>
 
-      {(cemetery.burials?.length ?? 0) > 0 && (
-        <div className="stack" style={{ gap: 4 }}>
-          <strong>Parcellába nem sorolt temetések</strong>
-          {cemetery.burials!.map((b) => (
-            <div key={b.id} style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-              <Link to={`/szemelyek/${b.person.id}`}>{szemelyNev(b.person)}</Link> — {b.datuma?.slice(0, 10) ?? "dátum nem ismert"}
-              {b.halottiAnyakonyviSzam && ` · anyakönyvi szám: ${b.halottiAnyakonyviSzam}`}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {sirhelyekCount > OSSZECSUKAS_HATAR && (
-        <div className="field">
-          <label>Keresés a sírhelyek között (név, sírhelyszám, megjegyzés)</label>
-          <input value={kereses} onChange={(e) => setKereses(e.target.value)} placeholder="pl. Kovács János" />
-        </div>
-      )}
-      {szavak.length > 0 && parcellak.length === 0 && <p style={{ color: "var(--color-text-muted)", margin: 0 }}>Nincs találat.</p>}
-
-      <div className="stack" style={{ gap: 10 }}>
-        {parcellak.map((parcella) => (
-          <ParcellaBlock
-            key={parcella.id}
-            parcella={parcella}
-            gyulekezetId={cemetery.gyulekezetId}
-            onChanged={onChanged}
-            canEdit={canEdit}
-            nagyTemeto={sirhelyekCount > OSSZECSUKAS_HATAR}
-            keresesAktiv={szavak.length > 0}
-          />
+      <div className="temeto-fulek" role="tablist">
+        {(
+          [
+            ["parcellak", "Parcellák"],
+            ["nevsor", "Névsor"],
+            ["megvaltasok", `Lejáró megváltások (${lejarok})`],
+          ] as const
+        ).map(([id, cimke]) => (
+          <button key={id} role="tab" aria-selected={nezet === id} className="temeto-ful" onClick={() => beallit({ nezet: id === "parcellak" ? null : id })}>
+            {cimke}
+          </button>
         ))}
       </div>
 
-      {canEdit &&
-        (showNewParcella ? (
-          <form onSubmit={addParcella} className="row" style={{ alignItems: "center" }}>
-            <input
-              required
-              autoFocus
-              value={newParcellaJelzes}
-              onChange={(e) => setNewParcellaJelzes(e.target.value)}
-              placeholder="pl. A sor"
-            />
-            <button className="btn btn-secondary btn-sm" type="submit">
-              Hozzáadás
-            </button>
-            <button className="btn btn-secondary btn-sm" type="button" onClick={() => setShowNewParcella(false)}>
-              Mégse
-            </button>
-          </form>
-        ) : (
-          <button className="btn btn-secondary btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => setShowNewParcella(true)}>
-            <IconPlus style={{ width: 16, height: 16 }} /> Új parcella
-          </button>
-        ))}
+      {nezet === "parcellak" && (
+        <ParcellaNezet cemetery={cemetery} sirok={sirok} nyugvok={nyugvok} params={params} beallit={beallit} nyisd={nyisd} onChanged={onChanged} canEdit={canEdit} />
+      )}
+      {nezet === "nevsor" && <NevsorNezet nyugvok={nyugvok} betu={params.get("betu")} beallit={beallit} nyisd={nyisd} />}
+      {nezet === "megvaltasok" && <MegvaltasNezet sirok={sirok} nyisd={nyisd} />}
     </div>
   );
 }
 
-function ParcellaBlock({
-  parcella,
-  gyulekezetId,
+const SZUROK = [
+  ["mind", "Mind", (_: Sir) => true],
+  ["temetes", "Van temetés", (s: Sir) => s.sirhely.burials.length > 0],
+  ["ures", "Nincs temetés", (s: Sir) => s.sirhely.burials.length === 0],
+  ["lejaro", "Lejárt vagy lejáró", (s: Sir) => s.allapot === "lejart" || s.allapot === "hamarosan"],
+] as const;
+
+function ParcellaNezet({
+  cemetery,
+  sirok,
+  nyugvok,
+  params,
+  beallit,
+  nyisd,
   onChanged,
   canEdit,
-  nagyTemeto,
-  keresesAktiv,
 }: {
-  parcella: ParcellaData;
-  gyulekezetId: string;
+  cemetery: CemeteryData;
+  sirok: Sir[];
+  nyugvok: Nyugvo[];
+  params: URLSearchParams;
+  beallit: Beallit;
+  nyisd: (s: Sir) => void;
   onChanged: () => void;
   canEdit: boolean;
-  nagyTemeto: boolean;
-  keresesAktiv: boolean;
 }) {
-  const [showNewSirhely, setShowNewSirhely] = useState(false);
-  const [kinyitva, setKinyitva] = useState(false);
-  const nyitva = !nagyTemeto || keresesAktiv || kinyitva;
-  const [newSirhelyJelzes, setNewSirhelyJelzes] = useState("");
+  const parcellak = [...cemetery.parcellak].sort(parcellaSorrend);
+  const parcellaNelkul = nyugvok.filter((n) => !n.sir);
+  const nelkulValasztva = parcellaNelkul.length > 0 && (params.get("p") === "nincs" || parcellak.length === 0);
+  const parcella: ParcellaData | undefined = nelkulValasztva ? undefined : parcellak.find((p) => p.id === params.get("p")) ?? parcellak[0];
+  const szuro = SZUROK.find(([id]) => id === params.get("szuro")) ?? SZUROK[0];
+
+  const parcellaSirok = sirok.filter((s) => s.parcella.id === parcella?.id).sort((a, b) => sirSorrend(a.sirhely, b.sirhely));
+
+  const [ujParcella, setUjParcella] = useState<string | null>(null);
+  const [ujSirhely, setUjSirhely] = useState<string | null>(null);
+
+  async function addParcella(e: FormEvent) {
+    e.preventDefault();
+    if (!ujParcella) return;
+    await api.post("/api/temeto/parcellak", { cemeteryId: cemetery.id, jelzes: ujParcella });
+    setUjParcella(null);
+    onChanged();
+  }
 
   async function addSirhely(e: FormEvent) {
     e.preventDefault();
-    if (!newSirhelyJelzes) return;
-    await api.post("/api/temeto/sirhelyek", { parcellaId: parcella.id, jelzes: newSirhelyJelzes });
-    setNewSirhelyJelzes("");
-    setShowNewSirhely(false);
+    if (!ujSirhely || !parcella) return;
+    await api.post("/api/temeto/sirhelyek", { parcellaId: parcella.id, jelzes: ujSirhely });
+    setUjSirhely(null);
     onChanged();
   }
 
   async function removeParcella() {
+    if (!parcella) return;
     await api.delete(`/api/temeto/parcellak/${parcella.id}`);
+    beallit({ p: null });
     onChanged();
   }
 
   return (
-    <div
-      className="stack"
-      style={{
-        gap: 10,
-        padding: "var(--space-2)",
-        borderRadius: "var(--radius-sm)",
-        background: "var(--color-surface-alt)",
-        border: "1px solid var(--color-border)",
-      }}
-    >
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-        <div className="row" style={{ alignItems: "center", gap: 10 }}>
-          <strong>{parcella.jelzes}</strong>
-          <span className="badge-sm">{parcella.sirhelyek.length} sírhely</span>
-          {nagyTemeto && !keresesAktiv && (
-            <button className="btn btn-secondary btn-sm" onClick={() => setKinyitva((v) => !v)}>
-              {kinyitva ? "Bezárás" : "Megnyitás"}
-            </button>
-          )}
-        </div>
-        {canEdit && parcella.sirhelyek.length === 0 && (
-          <button className="btn-icon btn-icon-danger" title="Parcella törlése" onClick={removeParcella}>
-            <IconTrash style={{ width: 16, height: 16 }} />
+    <div className="stack">
+      <div className="temeto-parcellak">
+        {parcellak.map((p) => (
+          <button key={p.id} type="button" className="temeto-parcella" aria-pressed={p.id === parcella?.id} onClick={() => { setUjSirhely(null); beallit({ p: p.id }); }}>
+            <strong>{p.jelzes}</strong>
+            <small>{p.sirhelyek.length} sírhely</small>
+          </button>
+        ))}
+        {parcellaNelkul.length > 0 && (
+          <button type="button" className="temeto-parcella" aria-pressed={nelkulValasztva} onClick={() => beallit({ p: "nincs" })}>
+            <strong>Parcella nélkül</strong>
+            <small>{parcellaNelkul.length} temetés</small>
+          </button>
+        )}
+        {canEdit && ujParcella === null && (
+          <button type="button" className="temeto-parcella temeto-parcella--uj" onClick={() => setUjParcella("")}>
+            <IconPlus style={{ width: 16, height: 16 }} />
+            <small>Új parcella</small>
           </button>
         )}
       </div>
 
-      <div className="stack" style={{ gap: 8 }}>
-        {nyitva && parcella.sirhelyek.map((sirhely) => (
-          <SirhelyRow key={sirhely.id} sirhely={sirhely} gyulekezetId={gyulekezetId} onChanged={onChanged} canEdit={canEdit} />
-        ))}
-      </div>
-
-      {canEdit &&
-        (showNewSirhely ? (
-          <form onSubmit={addSirhely} className="row" style={{ alignItems: "center" }}>
-            <input required autoFocus value={newSirhelyJelzes} onChange={(e) => setNewSirhelyJelzes(e.target.value)} placeholder="pl. 12-es sírhely" />
-            <button className="btn btn-secondary btn-sm" type="submit">
-              Hozzáadás
-            </button>
-            <button className="btn btn-secondary btn-sm" type="button" onClick={() => setShowNewSirhely(false)}>
-              Mégse
-            </button>
-          </form>
-        ) : (
-          <button className="btn btn-secondary btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => setShowNewSirhely(true)}>
-            <IconPlus style={{ width: 16, height: 16 }} /> Új sírhely
+      {ujParcella !== null && (
+        <form onSubmit={addParcella} className="row">
+          <input required autoFocus value={ujParcella} onChange={(e) => setUjParcella(e.target.value)} placeholder="pl. A sor" />
+          <button className="btn btn-secondary btn-sm" type="submit">
+            Hozzáadás
           </button>
-        ))}
+          <button className="btn btn-secondary btn-sm" type="button" onClick={() => setUjParcella(null)}>
+            Mégse
+          </button>
+        </form>
+      )}
+
+      {nelkulValasztva && <NevSorok nyugvok={parcellaNelkul} nyisd={nyisd} />}
+
+      {parcella && (
+        <>
+          <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
+            <div className="row" style={{ gap: 6 }}>
+              {SZUROK.map(([id, cimke, illik]) => (
+                <button key={id} type="button" className="temeto-szuro" aria-pressed={szuro[0] === id} onClick={() => beallit({ szuro: id === "mind" ? null : id })}>
+                  {cimke} ({parcellaSirok.filter(illik).length})
+                </button>
+              ))}
+            </div>
+            {canEdit && (
+              <div className="row" style={{ gap: 8 }}>
+                {ujSirhely === null ? (
+                  <button className="btn btn-secondary btn-sm" onClick={() => setUjSirhely("")}>
+                    <IconPlus style={{ width: 16, height: 16 }} /> Új sírhely
+                  </button>
+                ) : (
+                  <form onSubmit={addSirhely} className="row" style={{ gap: 8 }}>
+                    <input required autoFocus value={ujSirhely} onChange={(e) => setUjSirhely(e.target.value)} placeholder="Sírhely száma" />
+                    <button className="btn btn-secondary btn-sm" type="submit">
+                      Hozzáadás
+                    </button>
+                    <button className="btn btn-secondary btn-sm" type="button" onClick={() => setUjSirhely(null)}>
+                      Mégse
+                    </button>
+                  </form>
+                )}
+                {parcellaSirok.length === 0 && (
+                  <button className="btn-icon btn-icon-danger" title="Parcella törlése" onClick={removeParcella}>
+                    <IconTrash style={{ width: 16, height: 16 }} />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <SirSorok key={`${parcella.id}-${szuro[0]}`} sirok={parcellaSirok.filter(szuro[2])} nyisd={nyisd} />
+        </>
+      )}
+
+      {parcellak.length === 0 && parcellaNelkul.length === 0 && <p className="temeto-halvany">Még nincs parcella és temetés.</p>}
     </div>
   );
 }
 
-function SirhelyRow({
-  sirhely,
-  gyulekezetId,
-  onChanged,
-  canEdit,
-}: {
-  sirhely: SirhelyData;
-  gyulekezetId: string;
-  onChanged: () => void;
-  canEdit: boolean;
-}) {
+function NevsorNezet({ nyugvok, betu, beallit, nyisd }: { nyugvok: Nyugvo[]; betu: string | null; beallit: Beallit; nyisd: (s: Sir) => void }) {
+  const rendezett = [...nyugvok].sort((a, b) => a.nev.localeCompare(b.nev, "hu"));
+  // az ékezetes kezdőbetű az alapbetűhöz tartozik (A és Á együtt)
+  const kezdobetu = (n: Nyugvo) => ekezetNelkul(n.nev.charAt(0)).toLocaleUpperCase("hu");
+  const betuk = [...new Set(rendezett.map(kezdobetu))];
+  const valasztott = betu && betuk.includes(betu) ? betu : betuk[0];
+  if (!valasztott) return <p className="temeto-halvany">Még nincs rögzített temetés.</p>;
+  return (
+    <div className="stack">
+      <div className="row" style={{ gap: 4 }}>
+        {betuk.map((b) => (
+          <button key={b} type="button" className="temeto-szuro temeto-betu" aria-pressed={b === valasztott} onClick={() => beallit({ betu: b })}>
+            {b}
+          </button>
+        ))}
+      </div>
+      <NevSorok key={valasztott} nyugvok={rendezett.filter((n) => kezdobetu(n) === valasztott)} nyisd={nyisd} />
+    </div>
+  );
+}
+
+function MegvaltasNezet({ sirok, nyisd }: { sirok: Sir[]; nyisd: (s: Sir) => void }) {
+  // a hamarosan lejárók időrendben, a már lejártak a legfrissebbel kezdve
+  const hamarosan = sirok.filter((s) => s.allapot === "hamarosan").sort((a, b) => a.lejarat!.localeCompare(b.lejarat!));
+  const lejart = sirok.filter((s) => s.allapot === "lejart").sort((a, b) => b.lejarat!.localeCompare(a.lejarat!));
+  const [melyik, setMelyik] = useState<"hamarosan" | "lejart">(hamarosan.length > 0 ? "hamarosan" : "lejart");
+  const lista = melyik === "hamarosan" ? hamarosan : lejart;
+  return (
+    <div className="stack">
+      <div className="row" style={{ gap: 6 }}>
+        <button type="button" className="temeto-szuro" aria-pressed={melyik === "hamarosan"} onClick={() => setMelyik("hamarosan")}>
+          Egy éven belül lejár ({hamarosan.length})
+        </button>
+        <button type="button" className="temeto-szuro" aria-pressed={melyik === "lejart"} onClick={() => setMelyik("lejart")}>
+          Már lejárt ({lejart.length})
+        </button>
+      </div>
+      {lista.length > 0 ? <SirSorok key={melyik} sirok={lista} nyisd={nyisd} /> : <p className="temeto-halvany">Nincs ilyen megváltás.</p>}
+    </div>
+  );
+}
+
+/** Egy sírhely minden adata és művelete, az oldal fölé csúszó panelen. */
+function SirPanel({ sir, onClose, onChanged, canEdit }: { sir: Sir; onClose: () => void; onChanged: () => void; canEdit: boolean }) {
+  const sirhely: SirhelyData = sir.sirhely;
   const [showPurchaseForm, setShowPurchaseForm] = useState(false);
   const [megjegyzes, setMegjegyzes] = useState<string | null>(null);
+
+  useEffect(() => {
+    const billentyu = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", billentyu);
+    return () => window.removeEventListener("keydown", billentyu);
+  }, [onClose]);
 
   async function mentMegjegyzes(e: FormEvent) {
     e.preventDefault();
@@ -505,92 +690,127 @@ function SirhelyRow({
 
   async function removeSirhely() {
     await api.delete(`/api/temeto/sirhelyek/${sirhely.id}`);
+    onClose();
     onChanged();
   }
 
-  const hasBurial = sirhely.burials.length > 0;
-  const hasPurchase = sirhely.purchases.length > 0;
+  const ures = sirhely.burials.length === 0 && sirhely.purchases.length === 0;
 
   return (
-    <div
-      className="stack"
-      style={{ gap: 8, padding: "10px 14px", borderRadius: "var(--radius-sm)", background: "var(--color-surface)", border: "1px solid var(--color-border)" }}
-    >
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-        <div className="row" style={{ alignItems: "center", gap: 8 }}>
-          <strong>{sirhely.jelzes}</strong>
+    <div className="temeto-hatter" onClick={onClose}>
+      <aside className="temeto-panel stack" role="dialog" aria-modal="true" aria-label="Sírhely adatai" onClick={(e) => e.stopPropagation()}>
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", flexWrap: "nowrap" }}>
+          <div>
+            <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>
+              {sir.parcella.jelzes} / {sirhely.jelzes}
+            </h2>
+            <div className="temeto-halvany">parcella / sírhely · {sir.cemetery.nev}</div>
+          </div>
+          <button className="btn btn-secondary btn-sm" onClick={onClose}>
+            Bezárás
+          </button>
+        </div>
+
+        <div className="row" style={{ gap: 8 }}>
           {sirhely.lezart && (
             <span className="badge-sm">
               <IconLock style={{ width: 13, height: 13 }} /> zárt sírhely
             </span>
           )}
-          {hasBurial && (
-            <span className="badge-sm" style={{ borderColor: "var(--color-primary)", color: "var(--color-primary-dark)" }}>
-              <IconCross style={{ width: 13, height: 13 }} /> foglalt
-            </span>
-          )}
-          {hasPurchase && (
-            <span className="badge-sm" style={{ borderColor: "var(--color-accent)", color: "var(--color-accent)" }}>
-              megváltva
-            </span>
-          )}
+          {sir.lejarat && <LejaratJelzes sir={sir} />}
         </div>
+
+        <section className="stack" style={{ gap: 8 }}>
+          <h3 className="temeto-alcim">Itt nyugszanak ({sirhely.burials.length})</h3>
+          {sirhely.burials.length === 0 && <span className="temeto-halvany">Nincs rögzített temetés.</span>}
+          {sirhely.burials.map((b: BurialData) => (
+            <div key={b.id} className="temeto-doboz">
+              <Link to={`/szemelyek/${b.person.id}`}>
+                <strong>{szemelyNev(b.person)}</strong>
+              </Link>{" "}
+              <span className="temeto-halvany">{eletevek(b.person)}</span>
+              {(b.datuma || b.halottiAnyakonyviSzam) && (
+                <div className="temeto-halvany">
+                  {b.datuma && <>temetés: {b.datuma.slice(0, 10)}</>}
+                  {b.datuma && b.halottiAnyakonyviSzam && " · "}
+                  {b.halottiAnyakonyviSzam && <>anyakönyvi szám: {b.halottiAnyakonyviSzam}</>}
+                </div>
+              )}
+              {b.jegyzet && <div className="temeto-halvany">{b.jegyzet}</div>}
+            </div>
+          ))}
+        </section>
+
+        {sirhely.purchases.length > 0 && (
+          <section className="stack" style={{ gap: 8 }}>
+            <h3 className="temeto-alcim">Megváltás</h3>
+            {sirhely.purchases.map((p) => (
+              <div key={p.id} className="temeto-doboz">
+                {p.megvaltoPerson ? <Link to={`/szemelyek/${p.megvaltoPerson.id}`}>{p.megvaltoNeve}</Link> : <strong>{p.megvaltoNeve}</strong>}
+                <div className="temeto-halvany">
+                  lejárat: {p.lejarat.slice(0, 10)}
+                  {p.datuma && <> · megváltva: {p.datuma.slice(0, 10)}</>}
+                  {p.osszeg !== null && <> · {p.osszeg} lej</>}
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+
+        {(sir.reszek.length > 0 || megjegyzes !== null) && (
+          <section className="stack" style={{ gap: 8 }}>
+            <h3 className="temeto-alcim">Megjegyzés</h3>
+            {megjegyzes === null ? (
+              <dl className="temeto-adatok">
+                {sir.reszek.map((r, i) => (
+                  <div key={i}>
+                    {r.kulcs && <dt>{r.kulcs}</dt>}
+                    <dd>{r.ertek}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <form onSubmit={mentMegjegyzes} className="stack" style={{ gap: 8 }}>
+                <textarea autoFocus rows={5} value={megjegyzes} onChange={(e) => setMegjegyzes(e.target.value)} />
+                <button className="btn btn-sm" type="submit" style={{ alignSelf: "flex-start" }}>
+                  Mentés
+                </button>
+              </form>
+            )}
+          </section>
+        )}
+
         {canEdit && (
-          <div className="row" style={{ alignItems: "center", gap: 8 }}>
+          <div className="row" style={{ gap: 8 }}>
             <button className="btn btn-secondary btn-sm" onClick={() => setMegjegyzes((v) => (v === null ? sirhely.megjegyzes ?? "" : null))}>
-              {megjegyzes === null ? "Megjegyzés" : "Mégse"}
+              {megjegyzes === null ? "Megjegyzés szerkesztése" : "Szerkesztés elvetése"}
             </button>
             <button className="btn btn-secondary btn-sm" onClick={() => setShowPurchaseForm((v) => !v)}>
               {showPurchaseForm ? "Mégse" : "Megváltás rögzítése"}
             </button>
-            <button className="btn-icon" title={sirhely.lezart ? "Feloldás" : "Lezárás"} onClick={toggleLezart}>
-              {sirhely.lezart ? <IconLockOpen style={{ width: 17, height: 17 }} /> : <IconLock style={{ width: 17, height: 17 }} />}
+            <button className="btn btn-secondary btn-sm" onClick={toggleLezart}>
+              {sirhely.lezart ? <IconLockOpen style={{ width: 16, height: 16 }} /> : <IconLock style={{ width: 16, height: 16 }} />}
+              {sirhely.lezart ? "Feloldás" : "Lezárás"}
             </button>
-            {!hasBurial && !hasPurchase && (
-              <button className="btn-icon btn-icon-danger" title="Sírhely törlése" onClick={removeSirhely}>
-                <IconTrash style={{ width: 16, height: 16 }} />
+            {ures && (
+              <button className="btn btn-danger btn-sm" onClick={removeSirhely}>
+                <IconTrash style={{ width: 16, height: 16 }} /> Sírhely törlése
               </button>
             )}
           </div>
         )}
-      </div>
 
-      {megjegyzes === null ? (
-        sirhely.megjegyzes && <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{sirhely.megjegyzes}</div>
-      ) : (
-        <form onSubmit={mentMegjegyzes} className="row" style={{ alignItems: "center" }}>
-          <input autoFocus style={{ flex: 1 }} value={megjegyzes} onChange={(e) => setMegjegyzes(e.target.value)} />
-          <button className="btn btn-secondary btn-sm" type="submit">
-            Mentés
-          </button>
-        </form>
-      )}
-
-      {sirhely.burials.map((b) => (
-        <div key={b.id} style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-          Temetés: <Link to={`/szemelyek/${b.person.id}`}>{szemelyNev(b.person)}</Link> — {b.datuma?.slice(0, 10) ?? "dátum nem ismert"}
-          {b.halottiAnyakonyviSzam && ` · anyakönyvi szám: ${b.halottiAnyakonyviSzam}`}
-        </div>
-      ))}
-      {sirhely.purchases.map((p) => (
-        <div key={p.id} style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-          Megváltás: {p.megvaltoPerson ? (
-            <Link to={`/szemelyek/${p.megvaltoPerson.id}`}>{p.megvaltoNeve}</Link>
-          ) : (
-            p.megvaltoNeve
-          )}{" "}
-          {p.datuma && <> — {p.datuma.slice(0, 10)}</>}
-          {p.osszeg !== null && <>, {p.osszeg} lej</>}, lejárat: {p.lejarat.slice(0, 10)}
-        </div>
-      ))}
-
-      {showPurchaseForm && (
-        <AddGravePurchaseForm
-          sirhelyId={sirhely.id}
-          gyulekezetId={gyulekezetId}
-          onDone={() => { setShowPurchaseForm(false); onChanged(); }}
-        />
-      )}
+        {showPurchaseForm && (
+          <AddGravePurchaseForm
+            sirhelyId={sirhely.id}
+            gyulekezetId={sir.cemetery.gyulekezetId}
+            onDone={() => {
+              setShowPurchaseForm(false);
+              onChanged();
+            }}
+          />
+        )}
+      </aside>
     </div>
   );
 }

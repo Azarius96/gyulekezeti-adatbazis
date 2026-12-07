@@ -51,6 +51,31 @@ const HALOTTI_MEZOK = ["sorszam", "lapszam", "halalOka", "lakhely", "szuloHazast
 const halottiSzovegesSema = szovegesSema(HALOTTI_MEZOK);
 const halottiMezok = (src: Record<string, unknown>) => szovegesMezok(src, HALOTTI_MEZOK);
 
+/** A temető-nézethez: az elhunyt neve és születési/halálozási éve. Az átvett adatoknál gyakran csak az
+ * évszám ismert, az a személy megjegyzésében áll ("Született: 1928", "Elhunyt: 2005"). */
+const TEMETOI_SZEMELY = { id: true, vezeteknev: true, leanykoriNev: true, keresztnev: true, szuletesiDatum: true, elhunytDatuma: true, megjegyzes: true } as const;
+
+function temetesEvekkel<
+  T extends {
+    datuma: Date | null;
+    person: { id: string; vezeteknev: string; leanykoriNev: string | null; keresztnev: string; szuletesiDatum: Date | null; elhunytDatuma: Date | null; megjegyzes: string | null };
+  },
+>(burial: T) {
+  const { szuletesiDatum, elhunytDatuma, megjegyzes, ...person } = burial.person;
+  const evSzoveg = (cimke: string) => {
+    const talalat = megjegyzes?.match(new RegExp(`${cimke}: (\\d{4})`));
+    return talalat ? Number(talalat[1]) : null;
+  };
+  return {
+    ...burial,
+    person: {
+      ...person,
+      szulEv: szuletesiDatum?.getUTCFullYear() ?? evSzoveg("Született"),
+      halEv: (elhunytDatuma ?? burial.datuma)?.getUTCFullYear() ?? evSzoveg("Elhunyt"),
+    },
+  };
+}
+
 export async function cemeteryRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAuth);
 
@@ -83,7 +108,7 @@ export async function cemeteryRoutes(app: FastifyInstance) {
         burials: {
           where: { deletedAt: null, sirhelyId: null },
           orderBy: { datuma: "desc" },
-          include: { person: { select: { id: true, vezeteknev: true, leanykoriNev: true, keresztnev: true } } },
+          include: { person: { select: TEMETOI_SZEMELY } },
         },
         parcellak: {
           where: { deletedAt: null },
@@ -96,7 +121,7 @@ export async function cemeteryRoutes(app: FastifyInstance) {
                 burials: {
                   where: { deletedAt: null },
                   orderBy: { datuma: "desc" },
-                  include: { person: { select: { id: true, vezeteknev: true, leanykoriNev: true, keresztnev: true } } },
+                  include: { person: { select: TEMETOI_SZEMELY } },
                 },
                 purchases: {
                   where: { deletedAt: null },
@@ -109,7 +134,11 @@ export async function cemeteryRoutes(app: FastifyInstance) {
         },
       },
     });
-    return cemeteries;
+    return cemeteries.map((c) => ({
+      ...c,
+      burials: c.burials.map(temetesEvekkel),
+      parcellak: c.parcellak.map((p) => ({ ...p, sirhelyek: p.sirhelyek.map((sh) => ({ ...sh, burials: sh.burials.map(temetesEvekkel) })) })),
+    }));
   });
 
   // Az adott évben érvényes sírhelymegváltási ár - a temetés/megváltás rögzítő

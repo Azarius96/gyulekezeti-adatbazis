@@ -266,6 +266,7 @@ export interface PersonDetail extends PersonListItem {
 export interface Gyulekezet {
   id: string;
   nev: string;
+  telepulesHu?: string | null;
   egyhazmegyeId?: string;
   egyhazmegye?: { id: string; nev: string };
   /** Hátralék-szabály: az elmaradt évek a folyó évi díjjal, legfeljebb ennyi évre. */

@@ -34,3 +34,18 @@ export function cimSorok(g: GyulekezetCimAdatok, nyelv: "hu" | "ro" | "en"): str
 export function cimsor(g: GyulekezetCimAdatok, nyelv: "hu" | "ro" | "en"): string | null {
   return cimSorok(g, nyelv).join(", ") || null;
 }
+
+/** Egy háztartás címe a listákban: a gyülekezet saját települése nem ismétlődik minden sorban, csak az ettől
+ * eltérő (pl. a szórványban élőknél) látszik. A saját település a beállított magyar név, ennek hiányában a
+ * gyülekezet neve. */
+export function lakcimSzoveg(
+  a: { telepules: string; utca: string; hazszam: string; emeletAjto?: string | null; iranyitoszam?: string | null },
+  g: { nev: string; telepulesHu?: string | null } | undefined
+): string {
+  const utca = [`${a.utca} ${a.hazszam}`.trim(), a.emeletAjto].filter(Boolean).join(", ");
+  const sajat = g ? g.telepulesHu?.trim() || g.nev : null;
+  if (utca && a.telepules.trim() === sajat) return utca;
+  // utcanevek nélküli falunál az utca helyén a falu neve áll - nem írjuk ki kétszer
+  if (a.utca.trim() === a.telepules.trim()) return `${a.iranyitoszam ?? ""} ${utca}`.trim();
+  return [`${a.iranyitoszam ?? ""} ${a.telepules}`.trim(), utca].filter(Boolean).join(", ");
+}

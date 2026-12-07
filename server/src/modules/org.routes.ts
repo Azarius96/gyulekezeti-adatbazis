@@ -17,6 +17,7 @@ export async function orgRoutes(app: FastifyInstance) {
       select: {
         id: true,
         nev: true,
+        telepulesHu: true,
         egyhazmegyeId: true,
         egyhazmegye: { select: { id: true, nev: true } },
         hatralekAktualisDijon: true,

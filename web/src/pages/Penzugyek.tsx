@@ -47,7 +47,7 @@ interface OsszesitoData {
   nyitoTartozasOsszeg: number;
   mentesSzemelyek: number;
   kedvezmenyesSzemelyek: number;
-  elmaradasCsoportok: Record<"csakIdei" | "egyEv" | "ketEv" | "tobbEv", { fo: number; osszeg: number }>;
+  elmaradasEvSzerint: Record<"idei" | "tavalyi" | "korabbi" | "osszes", { fo: number; osszeg: number }>;
   elmaradasEvek: number;
 }
 
@@ -313,32 +313,67 @@ function Osszesito({ gyulekezetId }: { gyulekezetId: string; showGyulekezetNev: 
         </div>
       )}
 
-      {data && (
-        <div className="card stack" style={{ gap: 6 }}>
-          <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Elmaradások száma (a mai állapot szerint)</h2>
-          <p style={{ margin: 0, color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-            Hány évre van elmaradása a tagoknak az utolsó {data.elmaradasEvek} évben. A rendszer bevezetése előtti (korábbi) tartozás a "több mint 2 évre" csoportba számít.
-          </p>
-          {(
-            [
-              ["Csak az idei évre elmaradt", data.elmaradasCsoportok.csakIdei],
-              ["1 évre elmaradt (összesen)", data.elmaradasCsoportok.egyEv],
-              ["2 évre elmaradt", data.elmaradasCsoportok.ketEv],
-              ["Több mint 2 évre elmaradt", data.elmaradasCsoportok.tobbEv],
-            ] as const
-          ).map(([label, c]) => (
-            <div key={label} className="row" style={{ justifyContent: "space-between", padding: "8px 0", borderTop: "1px solid var(--color-border)" }}>
-              <span>{label}</span>
-              <strong>
-                {c.fo} fő <span style={{ color: "var(--color-text-muted)", fontWeight: 400 }}>· {Math.round(c.osszeg)} lej</span>
-              </strong>
-            </div>
-          ))}
-        </div>
-      )}
+      {data && <ElmaradasTablazat data={data} />}
     </div>
   );
 }
+
+/** Évszám "-ra/-re" raggal (2026-ra, 2025-re): a kiejtett utolsó tag hangrendje dönti el. */
+function evRa(ev: number): string {
+  const egyes = ev % 10;
+  const tizes = Math.floor(ev / 10) % 10;
+  const mely = egyes ? [3, 6, 8].includes(egyes) : [2, 3, 6, 8].includes(tizes);
+  return `${ev}-${mely ? "ra" : "re"}`;
+}
+
+/** Melyik évre mennyi a tartozás: idei, tavalyi és az ezeknél régebbi évek. */
+function ElmaradasTablazat({ data }: { data: Pick<OsszesitoData, "elmaradasEvSzerint" | "elmaradasEvek" | "nyitoTartozasSzemelyek"> }) {
+  const most = new Date().getFullYear();
+  const { idei, tavalyi, korabbi, osszes } = data.elmaradasEvSzerint;
+  const sorok = [
+    { cimke: `${evRa(most)} tartozik`, ...idei, megjegyzes: null },
+    { cimke: `${evRa(most - 1)} tartozik`, ...tavalyi, megjegyzes: null },
+    {
+      cimke: "Az előző évek tartozásai",
+      ...korabbi,
+      megjegyzes: `${most - data.elmaradasEvek + 1}–${most - 2}${data.nyitoTartozasSzemelyek > 0 ? ", a rendszer bevezetése előtti tartozással együtt" : ""}`,
+    },
+  ];
+  const sorStilus = { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 80px 130px", gap: 12, alignItems: "baseline", padding: "10px 0", borderTop: "1px solid var(--color-border)" } as const;
+  const halvany = { color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" } as const;
+  const jobbra = { textAlign: "right", whiteSpace: "nowrap" } as const;
+
+  return (
+    <div className="card stack" style={{ gap: 0 }}>
+      <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Tartozások évek szerint</h2>
+      <p style={{ ...halvany, margin: "4px 0 12px" }}>
+        Mai állapot, a fent választott évtől függetlenül. Aki több évre is tartozik, több sorban is szerepel.
+      </p>
+      <div style={{ ...sorStilus, ...halvany, borderTop: 0, padding: "0 0 6px" }}>
+        <span />
+        <span style={jobbra}>Hány fő</span>
+        <span style={jobbra}>Tartozás</span>
+      </div>
+      {sorok.map((s) => (
+        <div key={s.cimke} style={sorStilus}>
+          <span>
+            {s.cimke}
+            {s.megjegyzes && <span style={{ ...halvany, display: "block" }}>{s.megjegyzes}</span>}
+          </span>
+          <strong style={jobbra}>{s.fo}</strong>
+          <strong style={jobbra}>{penz(s.osszeg)}</strong>
+        </div>
+      ))}
+      <div style={{ ...sorStilus, borderTop: "2px solid var(--color-border-strong)", fontWeight: 800 }}>
+        <span>Összesen</span>
+        <span style={jobbra}>{osszes.fo}</span>
+        <span style={jobbra}>{penz(osszes.osszeg)}</span>
+      </div>
+    </div>
+  );
+}
+
+const penz = (osszeg: number) => `${Math.round(osszeg).toLocaleString("hu-HU")} lej`;
 
 interface DebtorYear {
   ev: number;

@@ -296,9 +296,9 @@ export async function duesRoutes(app: FastifyInstance) {
     const osszesTartozas = debtors.reduce((sum, d) => sum + d.evek.reduce((s, e) => s + e.hianyzo, 0), 0);
     const nyitoTartozasSzemelyek = debtors.filter((d) => d.korabbiTartozas > 0).length;
 
-    // Elmaradás-csoportok a MAI állapot szerint (nem a kiválasztott évtől függően): hány évre van elmaradása valakinek
-    // az utolsó 5 évben (folyó évi díjas hátralék-szabálynál a szabály teljes időszakában).
-    // A rendszer bevezetése előtti (nyitó) tartozás a "több mint 2 év" csoportba számít.
+    // Tartozás évek szerint a MAI állapot szerint (nem a kiválasztott évtől függően): idei, tavalyi és a régebbi
+    // évek az utolsó 5 évből (folyó évi díjas hátralék-szabálynál a szabály teljes időszakából). A régebbiek közé
+    // számít a rendszer bevezetése előtti (nyitó) tartozás is.
     const szabalyosak = await prisma.gyulekezet.findMany({
       where: { ...scope.gyulekezetWhere, hatralekAktualisDijon: true },
       select: { id: true, hatralekMaxEv: true },
@@ -314,18 +314,24 @@ export async function duesRoutes(app: FastifyInstance) {
       return { ...d, evek, osszesTartozas: evek.reduce((s, e) => s + e.hianyzo, 0) + d.korabbiTartozas };
     });
     const csoport = () => ({ fo: 0, osszeg: 0 });
-    const elmaradasCsoportok = { csakIdei: csoport(), egyEv: csoport(), ketEv: csoport(), tobbEv: csoport() };
+    // Egy személy több csoportban is szerepelhet; az összegek viszont nem fednek át, és kiadják az összesent.
+    const elmaradasEvSzerint = { idei: csoport(), tavalyi: csoport(), korabbi: csoport(), osszes: csoport() };
     for (const d of elmaradasok) {
-      const hianyzoEvek = d.evek.length;
-      const nyito = d.korabbiTartozas > 0.01;
-      const cel = nyito || hianyzoEvek > 2 ? elmaradasCsoportok.tobbEv : hianyzoEvek === 2 ? elmaradasCsoportok.ketEv : hianyzoEvek === 1 ? elmaradasCsoportok.egyEv : null;
-      if (!cel) continue;
-      cel.fo++;
-      cel.osszeg += d.osszesTartozas;
-      if (!nyito && hianyzoEvek === 1 && d.evek[0].ev === currentYear) {
-        elmaradasCsoportok.csakIdei.fo++;
-        elmaradasCsoportok.csakIdei.osszeg += d.osszesTartozas;
+      const hianyzik = (illik: (e: number) => boolean) => d.evek.filter((e) => illik(e.ev)).reduce((s, e) => s + e.hianyzo, 0);
+      const reszek = {
+        idei: hianyzik((e) => e === currentYear),
+        tavalyi: hianyzik((e) => e === currentYear - 1),
+        korabbi: hianyzik((e) => e < currentYear - 1) + d.korabbiTartozas,
+      };
+      for (const kulcs of ["idei", "tavalyi", "korabbi"] as const) {
+        if (reszek[kulcs] <= 0.01) continue;
+        elmaradasEvSzerint[kulcs].fo++;
+        elmaradasEvSzerint[kulcs].osszeg += reszek[kulcs];
       }
+      const egyutt = reszek.idei + reszek.tavalyi + reszek.korabbi;
+      if (egyutt <= 0.01) continue;
+      elmaradasEvSzerint.osszes.fo++;
+      elmaradasEvSzerint.osszes.osszeg += egyutt;
     }
     const nyitoTartozasOsszeg = debtors.reduce((sum, d) => sum + d.korabbiTartozas, 0);
 
@@ -345,7 +351,7 @@ export async function duesRoutes(app: FastifyInstance) {
       nyitoTartozasOsszeg,
       mentesSzemelyek,
       kedvezmenyesSzemelyek,
-      elmaradasCsoportok,
+      elmaradasEvSzerint,
       elmaradasEvek: currentYear - elsoEv + 1,
     };
   });
