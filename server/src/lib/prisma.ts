@@ -47,6 +47,7 @@ const AUDITED_MODELS = new Set([
   "Confirmation",
   "ChurchDuesConfig",
   "DuesPayment",
+  "DuesEvStatusz",
   "Donation",
   "GiftOccasion",
   "GiftRecipient",
@@ -134,6 +135,7 @@ export async function resolveGyulekezetId(model: string, row: Record<string, unk
     case "Baptism":
     case "Confirmation":
     case "Burial":
+    case "DuesEvStatusz":
     case "HouseholdMember": {
       const personId = (row.personId as string | undefined) ?? undefined;
       if (!personId) return null;

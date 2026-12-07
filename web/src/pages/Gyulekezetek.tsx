@@ -75,8 +75,12 @@ function StatGrid({ stats }: { stats: DashboardStats }) {
 /** Az esperes itt (a "Gyülekezetek" fülön) megyei nézetet lát: felül az egész egyházmegye
  * összesített statisztikái, jól elhatárolva alatta a hozzá tartozó gyülekezetek listája, mindegyik
  * a saját statisztikáival és a választói névjegyzékéhez vezető - csak olvasásra szolgáló - linkkel.
- * Szerkesztési jog itt nincs, azt továbbra is csak a gyülekezet saját lelkésze/delegáltja kap. */
+ * Szerkesztési jog itt nincs, azt továbbra is csak a gyülekezet saját lelkésze/delegáltja kap
+ * (a saját gyülekezeténél ezért megjelenik a beállításokhoz vezető gomb). */
 function EsperesMegyeiNezet() {
+  const { user } = useAuth();
+  // Az esperes, aki egyben lelkész is, innen éri el a saját gyülekezete beállításait.
+  const sajat = ownGyulekezetIds(user);
   const [megyeStats, setMegyeStats] = useState<DashboardStats | null>(null);
   const [gyulekezetek, setGyulekezetek] = useState<{ id: string; nev: string; _count: { persons: number } }[]>([]);
   const [gyulekezetStats, setGyulekezetStats] = useState<Record<string, DashboardStats>>({});
@@ -125,9 +129,16 @@ function EsperesMegyeiNezet() {
             <div key={g.id} className="card stack">
               <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
                 <strong style={{ fontSize: "var(--font-size-lg)" }}>{g.nev}</strong>
-                <Link className="btn btn-secondary btn-sm" to={`/valasztoi-nevjegyzek?gyulekezetId=${g.id}`}>
-                  Választók névjegyzéke (megtekintés)
-                </Link>
+                <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                  {sajat.includes(g.id) && (
+                    <Link className="btn btn-secondary btn-sm" to={`/gyulekezetek/${g.id}`}>
+                      Gyülekezet beállításai
+                    </Link>
+                  )}
+                  <Link className="btn btn-secondary btn-sm" to={`/valasztoi-nevjegyzek?gyulekezetId=${g.id}`}>
+                    Választók névjegyzéke{sajat.includes(g.id) ? "" : " (megtekintés)"}
+                  </Link>
+                </div>
               </div>
               {s ? <StatGrid stats={s} /> : <p style={{ color: "var(--color-text-muted)", margin: 0 }}>Statisztika betöltése...</p>}
             </div>

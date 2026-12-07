@@ -53,6 +53,21 @@ function collectExpiringPurchases(cemeteries: CemeteryData[]): ExpiringPurchase[
   return result.sort((a, b) => new Date(a.lejarat).getTime() - new Date(b.lejarat).getTime());
 }
 
+/** Ennyi lejáró megváltás / sírhely felett a lista alapból összecsukva jelenik meg (nagy temetők). */
+const OSSZECSUKAS_HATAR = 20;
+
+const termeszetes = (a: { jelzes: string }, b: { jelzes: string }) => a.jelzes.localeCompare(b.jelzes, "hu", { numeric: true });
+
+const ekezetNelkul = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** A keresés a sírhely számára, megjegyzésére, az itt nyugvók és a megváltók nevére illeszkedik. */
+function sirhelyEgyezik(s: SirhelyData, szavak: string[]): boolean {
+  const szoveg = ekezetNelkul(
+    [s.jelzes, s.megjegyzes ?? "", ...s.burials.map((b) => szemelyNev(b.person)), ...s.purchases.map((p) => p.megvaltoNeve)].join(" ")
+  );
+  return szavak.every((sz) => szoveg.includes(sz));
+}
+
 export function Temeto() {
   const { user } = useAuth();
   const gyulekezetek = useGyulekezetek();
@@ -61,6 +76,7 @@ export function Temeto() {
   const [cemeteries, setCemeteries] = useState<CemeteryData[]>([]);
   const [showNewCemetery, setShowNewCemetery] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mindenLejaro, setMindenLejaro] = useState(false);
 
   function loadCemeteries() {
     const params = new URLSearchParams();
@@ -109,7 +125,7 @@ export function Temeto() {
             dönteni a megújításról.
           </p>
           <div className="stack" style={{ gap: 10 }}>
-            {expiringPurchases.map((p) => (
+            {(mindenLejaro ? expiringPurchases : expiringPurchases.slice(0, OSSZECSUKAS_HATAR)).map((p) => (
               <div
                 key={p.id}
                 className="row"
@@ -136,6 +152,11 @@ export function Temeto() {
               </div>
             ))}
           </div>
+          {expiringPurchases.length > OSSZECSUKAS_HATAR && (
+            <button className="btn btn-secondary btn-sm" style={{ alignSelf: "flex-start" }} onClick={() => setMindenLejaro((v) => !v)}>
+              {mindenLejaro ? "Kevesebb" : `Mind a ${expiringPurchases.length} megjelenítése`}
+            </button>
+          )}
         </div>
       )}
 
@@ -246,6 +267,13 @@ function CemeteryCard({ cemetery, onChanged, canEdit }: { cemetery: CemeteryData
   const [showNewParcella, setShowNewParcella] = useState(false);
   const [newParcellaJelzes, setNewParcellaJelzes] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [kereses, setKereses] = useState("");
+
+  const szavak = ekezetNelkul(kereses).split(/\s+/).filter(Boolean);
+  const parcellak = [...cemetery.parcellak]
+    .sort(termeszetes)
+    .map((p) => ({ ...p, sirhelyek: [...p.sirhelyek].sort(termeszetes).filter((s) => szavak.length === 0 || sirhelyEgyezik(s, szavak)) }))
+    .filter((p) => szavak.length === 0 || p.sirhelyek.length > 0);
 
   async function addParcella(e: FormEvent) {
     e.preventDefault();
@@ -313,9 +341,25 @@ function CemeteryCard({ cemetery, onChanged, canEdit }: { cemetery: CemeteryData
         </div>
       )}
 
+      {sirhelyekCount > OSSZECSUKAS_HATAR && (
+        <div className="field">
+          <label>Keresés a sírhelyek között (név, sírhelyszám, megjegyzés)</label>
+          <input value={kereses} onChange={(e) => setKereses(e.target.value)} placeholder="pl. Kovács János" />
+        </div>
+      )}
+      {szavak.length > 0 && parcellak.length === 0 && <p style={{ color: "var(--color-text-muted)", margin: 0 }}>Nincs találat.</p>}
+
       <div className="stack" style={{ gap: 10 }}>
-        {cemetery.parcellak.map((parcella) => (
-          <ParcellaBlock key={parcella.id} parcella={parcella} gyulekezetId={cemetery.gyulekezetId} onChanged={onChanged} canEdit={canEdit} />
+        {parcellak.map((parcella) => (
+          <ParcellaBlock
+            key={parcella.id}
+            parcella={parcella}
+            gyulekezetId={cemetery.gyulekezetId}
+            onChanged={onChanged}
+            canEdit={canEdit}
+            nagyTemeto={sirhelyekCount > OSSZECSUKAS_HATAR}
+            keresesAktiv={szavak.length > 0}
+          />
         ))}
       </div>
 
@@ -350,13 +394,19 @@ function ParcellaBlock({
   gyulekezetId,
   onChanged,
   canEdit,
+  nagyTemeto,
+  keresesAktiv,
 }: {
   parcella: ParcellaData;
   gyulekezetId: string;
   onChanged: () => void;
   canEdit: boolean;
+  nagyTemeto: boolean;
+  keresesAktiv: boolean;
 }) {
   const [showNewSirhely, setShowNewSirhely] = useState(false);
+  const [kinyitva, setKinyitva] = useState(false);
+  const nyitva = !nagyTemeto || keresesAktiv || kinyitva;
   const [newSirhelyJelzes, setNewSirhelyJelzes] = useState("");
 
   async function addSirhely(e: FormEvent) {
@@ -388,6 +438,11 @@ function ParcellaBlock({
         <div className="row" style={{ alignItems: "center", gap: 10 }}>
           <strong>{parcella.jelzes}</strong>
           <span className="badge-sm">{parcella.sirhelyek.length} sírhely</span>
+          {nagyTemeto && !keresesAktiv && (
+            <button className="btn btn-secondary btn-sm" onClick={() => setKinyitva((v) => !v)}>
+              {kinyitva ? "Bezárás" : "Megnyitás"}
+            </button>
+          )}
         </div>
         {canEdit && parcella.sirhelyek.length === 0 && (
           <button className="btn-icon btn-icon-danger" title="Parcella törlése" onClick={removeParcella}>
@@ -397,7 +452,7 @@ function ParcellaBlock({
       </div>
 
       <div className="stack" style={{ gap: 8 }}>
-        {parcella.sirhelyek.map((sirhely) => (
+        {nyitva && parcella.sirhelyek.map((sirhely) => (
           <SirhelyRow key={sirhely.id} sirhely={sirhely} gyulekezetId={gyulekezetId} onChanged={onChanged} canEdit={canEdit} />
         ))}
       </div>
@@ -434,6 +489,14 @@ function SirhelyRow({
   canEdit: boolean;
 }) {
   const [showPurchaseForm, setShowPurchaseForm] = useState(false);
+  const [megjegyzes, setMegjegyzes] = useState<string | null>(null);
+
+  async function mentMegjegyzes(e: FormEvent) {
+    e.preventDefault();
+    await api.put(`/api/temeto/sirhelyek/${sirhely.id}`, { megjegyzes: megjegyzes?.trim() || null });
+    setMegjegyzes(null);
+    onChanged();
+  }
 
   async function toggleLezart() {
     await api.put(`/api/temeto/sirhelyek/${sirhely.id}`, { lezart: !sirhely.lezart });
@@ -474,6 +537,9 @@ function SirhelyRow({
         </div>
         {canEdit && (
           <div className="row" style={{ alignItems: "center", gap: 8 }}>
+            <button className="btn btn-secondary btn-sm" onClick={() => setMegjegyzes((v) => (v === null ? sirhely.megjegyzes ?? "" : null))}>
+              {megjegyzes === null ? "Megjegyzés" : "Mégse"}
+            </button>
             <button className="btn btn-secondary btn-sm" onClick={() => setShowPurchaseForm((v) => !v)}>
               {showPurchaseForm ? "Mégse" : "Megváltás rögzítése"}
             </button>
@@ -489,6 +555,17 @@ function SirhelyRow({
         )}
       </div>
 
+      {megjegyzes === null ? (
+        sirhely.megjegyzes && <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{sirhely.megjegyzes}</div>
+      ) : (
+        <form onSubmit={mentMegjegyzes} className="row" style={{ alignItems: "center" }}>
+          <input autoFocus style={{ flex: 1 }} value={megjegyzes} onChange={(e) => setMegjegyzes(e.target.value)} />
+          <button className="btn btn-secondary btn-sm" type="submit">
+            Mentés
+          </button>
+        </form>
+      )}
+
       {sirhely.burials.map((b) => (
         <div key={b.id} style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
           Temetés: <Link to={`/szemelyek/${b.person.id}`}>{szemelyNev(b.person)}</Link> — {b.datuma?.slice(0, 10) ?? "dátum nem ismert"}
@@ -502,7 +579,8 @@ function SirhelyRow({
           ) : (
             p.megvaltoNeve
           )}{" "}
-          — {p.datuma.slice(0, 10)}, {p.osszeg} lej, lejárat: {p.lejarat.slice(0, 10)}
+          {p.datuma && <> — {p.datuma.slice(0, 10)}</>}
+          {p.osszeg !== null && <>, {p.osszeg} lej</>}, lejárat: {p.lejarat.slice(0, 10)}
         </div>
       ))}
 

@@ -124,6 +124,8 @@ export interface DuesResult {
   mentes: boolean;
   kedvezmenyes: boolean;
   korsav: { korhatarTol: number; korhatarIg: number } | null;
+  /** Erre az évre egyénileg felmentve (nem a korsáv miatt mentes). */
+  felmentve?: boolean;
 }
 
 /** A kedvezményes díjat fizetők színe (indigó-lila): elkülönül a részben fizetettek narancsától és a mentesek zöldjétől. */
@@ -174,10 +176,27 @@ export interface TartozasEv {
 
 /** A tartozás szöveges bontása évenként, pl. "250 lej (korábbi: 50, 2025: 100, 2026: 100)" - hogy látszódjon, MELYIK évre tartozik. */
 export function tartozasSzoveg(osszeg: number, evek: TartozasEv[] | undefined): string {
+  const reszek = tartozasReszek(osszeg, evek);
+  return reszek.length > 0 ? `${osszeg} lej (${reszek.join(", ")})` : `${osszeg} lej`;
+}
+
+/** A tartozás évek szerinti tételei; a nyitó (korábbi) tartozás az összeg és az évek különbsége. */
+export function tartozasReszek(osszeg: number, evek: TartozasEv[] | undefined): string[] {
   const lista = evek ?? [];
   const nyito = Math.round((osszeg - lista.reduce((sum, e) => sum + e.hianyzo, 0)) * 100) / 100;
-  const reszek = [...(nyito > 0.01 ? [`korábbi: ${nyito}`] : []), ...lista.map((e) => `${e.ev}: ${e.hianyzo}`)];
-  return reszek.length > 0 ? `${osszeg} lej (${reszek.join(", ")})` : `${osszeg} lej`;
+  // Az egymást követő, azonos hiányú évek egy tételbe vonva ("2017–2026: 220/év")
+  const szakaszok: { tol: number; ig: number; hianyzo: number }[] = [];
+  for (const e of [...lista].sort((a, b) => a.ev - b.ev)) {
+    const utolso = szakaszok[szakaszok.length - 1];
+    if (utolso && utolso.ig === e.ev - 1 && utolso.hianyzo === e.hianyzo) utolso.ig = e.ev;
+    else szakaszok.push({ tol: e.ev, ig: e.ev, hianyzo: e.hianyzo });
+  }
+  const evReszek = szakaszok.flatMap((sz) =>
+    sz.ig - sz.tol >= 2
+      ? [`${sz.tol}–${sz.ig}: ${sz.hianyzo}/év`]
+      : Array.from({ length: sz.ig - sz.tol + 1 }, (_, i) => `${sz.tol + i}: ${sz.hianyzo}`)
+  );
+  return [...(nyito > 0.01 ? [`korábbi: ${nyito}`] : []), ...evReszek];
 }
 
 export interface PersonDetail extends PersonListItem {
@@ -186,6 +205,9 @@ export interface PersonDetail extends PersonListItem {
   csaladiAllapot: CsaladiAllapot | null;
   megjegyzes: string | null;
   nyitoTartozas: string;
+  hatralekKezdete?: number | null;
+  duesEvStatuszok: { id: string; ev: number; tipus: "MENTES" | "RENDEZVE"; megjegyzes: string | null }[];
+  gyulekezet?: { hatralekAktualisDijon: boolean; hatralekMaxEv: number };
   /** Kiköltözött tag: kimarad a statisztikából és a tartozók közül, a Kiköltözöttek listában szerepel. */
   elkoltozott?: boolean;
   /** A keresztelés anyakönyvi bejegyzése - az összes (papír anyakönyvi) mezővel, ld. components/AnyakonyviMezok.tsx */
@@ -246,6 +268,9 @@ export interface Gyulekezet {
   nev: string;
   egyhazmegyeId?: string;
   egyhazmegye?: { id: string; nev: string };
+  /** Hátralék-szabály: az elmaradt évek a folyó évi díjjal, legfeljebb ennyi évre. */
+  hatralekAktualisDijon?: boolean;
+  hatralekMaxEv?: number;
 }
 
 export interface DashboardStats {

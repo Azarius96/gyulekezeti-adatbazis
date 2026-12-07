@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { assertCanEditPerson, getAccessibleGyulekezetIds, isAdmin, type AuthUser } from "../auth/scope.js";
 import { requireAuth } from "../auth/plugin.js";
-import { getDuesBandsForYear, resolveDuesForYearOrEstimate, szemelyDijBesorolas, dijStatisztika, dijKategoria } from "./duesCalc.js";
+import { getDuesBandsForYear, szemelyDijBesorolas, dijStatisztika, dijKategoria, loadDuesContext, evAllapot, tartozasElsoEv, DIJ_SZEMELY_SELECT, type DuesContext } from "./duesCalc.js";
 
 /**
  * Egységesen eldönti, hogy a felhasználó lekérdezheti-e a kért gyülekezet (vagy az összes
@@ -44,7 +44,7 @@ interface YearlyDebt {
    * megkülönböztethesse a pontos és a becsült tartozásokat. */
   becsult: boolean;
   /** Az adott évre rögzített (rész)befizetések - dátummal és (ha rögzítve van) nyugtaszámmal. */
-  befizetesek: { osszeg: number; datum: Date; nyugta: string | null }[];
+  befizetesek: { osszeg: number; datum: Date | null; nyugta: string | null }[];
 }
 
 interface Debtor {
@@ -84,6 +84,9 @@ export async function computeDebtors(gyulekezetWhere: Record<string, unknown>, e
       nyitoTartozas: true,
       gyulekezet: { select: { nev: true } },
       householdMemberships: { where: { vege: null }, select: { household: { select: { address: { select: { utca: true, hazszam: true } } } } } },
+      hatralekKezdete: true,
+      createdAt: true,
+      duesEvStatuszok: { select: { ev: true, tipus: true } },
       duesPayments: {
         where: { deletedAt: null, ev: { gte: evTol, lte: evIg } },
         select: { ev: true, osszeg: true, fizetesDatuma: true, megjegyzes: true },
@@ -91,14 +94,12 @@ export async function computeDebtors(gyulekezetWhere: Record<string, unknown>, e
     },
   });
 
-  // Évenkénti gyorsítótár: melyik korsáv-készlet volt ténylegesen érvényben egy adott évben.
-  const bandCache = new Map<string, Awaited<ReturnType<typeof getDuesBandsForYear>>>();
-  async function bandsForYear(gyulekezetId: string, year: number) {
-    const key = `${gyulekezetId}:${year}`;
-    let cached = bandCache.get(key);
+  const contextCache = new Map<string, DuesContext>();
+  async function contextFor(gyulekezetId: string) {
+    let cached = contextCache.get(gyulekezetId);
     if (!cached) {
-      cached = await getDuesBandsForYear(gyulekezetId, year);
-      bandCache.set(key, cached);
+      cached = await loadDuesContext(gyulekezetId);
+      contextCache.set(gyulekezetId, cached);
     }
     return cached;
   }
@@ -106,25 +107,21 @@ export async function computeDebtors(gyulekezetWhere: Record<string, unknown>, e
   const debtors: Debtor[] = [];
 
   for (const person of persons) {
-    const paidByYear = new Map<number, number>();
-    for (const p of person.duesPayments) {
-      paidByYear.set(p.ev, (paidByYear.get(p.ev) ?? 0) + Number(p.osszeg));
-    }
-
+    const ctx = await contextFor(person.gyulekezetId);
     const evek: YearlyDebt[] = [];
     for (let ev = evTol; ev <= evIg; ev++) {
-      const bands = await bandsForYear(person.gyulekezetId, ev);
-      const { dues, becsult } = resolveDuesForYearOrEstimate(person.szuletesiDatum, ev, bands);
-      if (!dues.ismertDijszabas || !dues.esedekesOsszeg || dues.esedekesOsszeg <= 0) continue;
-      const fizetve = paidByYear.get(ev) ?? 0;
-      const hianyzo = dues.esedekesOsszeg - fizetve;
-      if (hianyzo > 0.01) {
-        const befizetesek = person.duesPayments
-          .filter((p) => p.ev === ev)
-          .sort((a, b) => a.fizetesDatuma.getTime() - b.fizetesDatuma.getTime())
-          .map((p) => ({ osszeg: Number(p.osszeg), datum: p.fizetesDatuma, nyugta: p.megjegyzes?.match(/Nyugta:\s*([^|(]*)/)?.[1]?.trim() || null }));
-        evek.push({ ev, esedekesOsszeg: dues.esedekesOsszeg, fizetve, hianyzo, becsult, befizetesek });
-      }
+      const a = evAllapot(person, ev, ctx);
+      if (a.allapot !== "hianyzik") continue;
+      const befizetesek = person.duesPayments
+        .filter((p) => p.ev === ev)
+        .sort((x, y) => x.fizetesDatuma.getTime() - y.fizetesDatuma.getTime())
+        .map((p) => ({
+          osszeg: Number(p.osszeg),
+          // Átvett nyilvántartásnál a befizetés napja nem ismert - ne jelenjen meg valódi dátumként
+          datum: p.megjegyzes?.includes("a befizetés napja nem ismert") ? null : p.fizetesDatuma,
+          nyugta: p.megjegyzes?.match(/Nyugta:\s*([^|(]*)/)?.[1]?.trim() || null,
+        }));
+      evek.push({ ev, esedekesOsszeg: a.esedekesOsszeg, fizetve: a.fizetve, hianyzo: a.hianyzo, becsult: a.becsult, befizetesek });
     }
 
     const korabbiTartozas = Number(person.nyitoTartozas);
@@ -158,6 +155,7 @@ async function tagokDijBesorolassal(gyulekezetWhere: Record<string, unknown>, ev
       id: true, vezeteknev: true, leanykoriNev: true, keresztnev: true, szuletesiDatum: true, gyulekezetId: true,
       gyulekezet: { select: { nev: true } },
       householdMemberships: { where: { vege: null }, select: { household: { select: { address: { select: { utca: true, hazszam: true } } } } } },
+      duesEvStatuszok: { where: { ev, tipus: "MENTES" }, select: { ev: true } },
     },
   });
   const bandCache = new Map<string, Awaited<ReturnType<typeof getDuesBandsForYear>>>();
@@ -169,7 +167,9 @@ async function tagokDijBesorolassal(gyulekezetWhere: Record<string, unknown>, ev
       bandCache.set(person.gyulekezetId, bands);
     }
     const a = person.householdMemberships[0]?.household.address;
-    out.push({ person, cim: a ? `${a.utca} ${a.hazszam}` : "", besorolas: szemelyDijBesorolas(person.szuletesiDatum, ev, bands) });
+    const besorolas = szemelyDijBesorolas(person.szuletesiDatum, ev, bands);
+    if (person.duesEvStatuszok.length > 0) besorolas.dues = { ismertDijszabas: true, esedekesOsszeg: 0, mentes: true, kedvezmenyes: false, korsav: null };
+    out.push({ person, cim: a ? `${a.utca} ${a.hazszam}` : "", besorolas });
   }
   return out;
 }
@@ -217,27 +217,17 @@ export async function duesRoutes(app: FastifyInstance) {
     }
     const person = await prisma.person.findUnique({
       where: { id },
-      select: { szuletesiDatum: true, gyulekezetId: true, duesPayments: { where: { deletedAt: null }, select: { ev: true, osszeg: true } } },
+      select: { gyulekezetId: true, ...DIJ_SZEMELY_SELECT },
     });
     if (!person) return reply.code(404).send({ error: "Nem található" });
 
-    const paidByYear = new Map<number, number>();
-    for (const p of person.duesPayments) {
-      paidByYear.set(p.ev, (paidByYear.get(p.ev) ?? 0) + Number(p.osszeg));
-    }
-
+    const ctx = await loadDuesContext(person.gyulekezetId);
     const currentYear = new Date().getFullYear();
+    const elsoEv = ctx.szabaly.aktualisDijon ? tartozasElsoEv(ctx.szabaly, currentYear) : currentYear - 5;
     const evek: { ev: number; esedekesOsszeg: number; fizetve: number; hianyzo: number; becsult: boolean }[] = [];
-    for (let ev = currentYear - 5; ev <= currentYear; ev++) {
-      const bands = await getDuesBandsForYear(person.gyulekezetId, ev);
-      // Születési dátum nélkül a gyülekezet sztenderd díja a (becsült) esedékes összeg - ugyanúgy, mint a tartozók listájában.
-      const { dues, becsult } = resolveDuesForYearOrEstimate(person.szuletesiDatum, ev, bands);
-      if (!dues.ismertDijszabas || !dues.esedekesOsszeg || dues.esedekesOsszeg <= 0) continue;
-      const fizetve = paidByYear.get(ev) ?? 0;
-      const hianyzo = Math.round((dues.esedekesOsszeg - fizetve) * 100) / 100;
-      if (hianyzo > 0.01) {
-        evek.push({ ev, esedekesOsszeg: dues.esedekesOsszeg, fizetve, hianyzo, becsult });
-      }
+    for (let ev = elsoEv; ev <= currentYear; ev++) {
+      const a = evAllapot(person, ev, ctx, currentYear);
+      if (a.allapot === "hianyzik") evek.push({ ev, esedekesOsszeg: a.esedekesOsszeg, fizetve: a.fizetve, hianyzo: a.hianyzo, becsult: a.becsult });
     }
     return { evek };
   });
@@ -307,8 +297,22 @@ export async function duesRoutes(app: FastifyInstance) {
     const nyitoTartozasSzemelyek = debtors.filter((d) => d.korabbiTartozas > 0).length;
 
     // Elmaradás-csoportok a MAI állapot szerint (nem a kiválasztott évtől függően): hány évre van elmaradása valakinek
-    // az utolsó 5 évben. A rendszer bevezetése előtti (nyitó) tartozás a "több mint 2 év" csoportba számít.
-    const elmaradasok = await computeDebtors(scope.gyulekezetWhere, currentYear - 4, currentYear);
+    // az utolsó 5 évben (folyó évi díjas hátralék-szabálynál a szabály teljes időszakában).
+    // A rendszer bevezetése előtti (nyitó) tartozás a "több mint 2 év" csoportba számít.
+    const szabalyosak = await prisma.gyulekezet.findMany({
+      where: { ...scope.gyulekezetWhere, hatralekAktualisDijon: true },
+      select: { id: true, hatralekMaxEv: true },
+    });
+    const elsoEv = Math.min(
+      currentYear - 4,
+      ...szabalyosak.map((g) => tartozasElsoEv({ aktualisDijon: true, maxEv: g.hatralekMaxEv }, currentYear))
+    );
+    const szabalyosIds = new Set(szabalyosak.map((g) => g.id));
+    const elmaradasok = (await computeDebtors(scope.gyulekezetWhere, elsoEv, currentYear)).map((d) => {
+      if (szabalyosIds.has(d.gyulekezetId)) return d;
+      const evek = d.evek.filter((e) => e.ev >= currentYear - 4);
+      return { ...d, evek, osszesTartozas: evek.reduce((s, e) => s + e.hianyzo, 0) + d.korabbiTartozas };
+    });
     const csoport = () => ({ fo: 0, osszeg: 0 });
     const elmaradasCsoportok = { csakIdei: csoport(), egyEv: csoport(), ketEv: csoport(), tobbEv: csoport() };
     for (const d of elmaradasok) {
@@ -342,6 +346,7 @@ export async function duesRoutes(app: FastifyInstance) {
       mentesSzemelyek,
       kedvezmenyesSzemelyek,
       elmaradasCsoportok,
+      elmaradasEvek: currentYear - elsoEv + 1,
     };
   });
 
@@ -397,6 +402,35 @@ export async function duesRoutes(app: FastifyInstance) {
       celja: d.celja,
       fizetesDatuma: d.fizetesDatuma,
     }));
+  });
+
+  // Egy év megjelölése befizetés nélkül: MENTES (felmentve) vagy RENDEZVE (elfogadott kisebb összeg / elengedve).
+  app.put("/api/persons/:id/dij-statusz/:ev", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const ev = Number((req.params as { ev: string }).ev);
+    const parsed = z
+      .object({ tipus: z.enum(["MENTES", "RENDEZVE"]), megjegyzes: z.string().max(500).optional().nullable() })
+      .safeParse(req.body);
+    if (!parsed.success || !Number.isInteger(ev) || ev < 1900 || ev > 3000) return reply.code(400).send({ error: "Hibás adatok" });
+    const user = req.currentUser!;
+    if (!isAdmin(user) && !(await assertCanEditPerson(user, id))) return reply.code(403).send({ error: "Nincs jogosultság" });
+    const adat = { tipus: parsed.data.tipus, megjegyzes: parsed.data.megjegyzes?.trim() || null };
+    return prisma.duesEvStatusz.upsert({
+      where: { personId_ev: { personId: id, ev } },
+      create: { personId: id, ev, ...adat },
+      update: adat,
+    });
+  });
+
+  app.delete("/api/persons/:id/dij-statusz/:ev", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const ev = Number((req.params as { ev: string }).ev);
+    if (!Number.isInteger(ev)) return reply.code(400).send({ error: "Hibás adatok" });
+    const user = req.currentUser!;
+    if (!isAdmin(user) && !(await assertCanEditPerson(user, id))) return reply.code(403).send({ error: "Nincs jogosultság" });
+    const existing = await prisma.duesEvStatusz.findUnique({ where: { personId_ev: { personId: id, ev } } });
+    if (existing) await prisma.duesEvStatusz.delete({ where: { id: existing.id } });
+    return { ok: true };
   });
 
   // Egyházfenntartói járulék - szándékosan külön végpont, nem keverhető az adománnyal.

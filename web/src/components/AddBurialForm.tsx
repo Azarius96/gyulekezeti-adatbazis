@@ -26,8 +26,9 @@ export interface PurchaseData {
   id: string;
   megvaltoNeve: string;
   megvaltoPerson: PersonRef | null;
-  datuma: string;
-  osszeg: string;
+  /** Régi (átvett) megváltásnál a dátum és az összeg ismeretlen lehet. */
+  datuma: string | null;
+  osszeg: string | null;
   lejarat: string;
 }
 
@@ -35,6 +36,7 @@ export interface SirhelyData {
   id: string;
   jelzes: string;
   lezart: boolean;
+  megjegyzes?: string | null;
   burials: BurialData[];
   purchases: PurchaseData[];
 }

@@ -21,6 +21,8 @@ interface GyulekezetData {
   postaiCim: string | null;
   megyeKod?: string | null;
   vegyesNevekbol?: boolean;
+  hatralekAktualisDijon?: boolean;
+  hatralekMaxEv?: number;
   egyhazmegyeId: string;
   _count: { persons: number; households: number };
 }
@@ -349,6 +351,44 @@ function GravePriceConfigRow({ config, onChanged, canEdit }: { config: GravePric
 
 /** `embeddedId`: ha meg van adva, az oldal a Gyülekezetek menüben, a kiválasztott gyülekezet nézeteként
  * jelenik meg (nincs "vissza" link, az azonosító nem az URL-ből jön). */
+/** Hogyan számoljuk az elmaradt éveket: az adott év díjával (alap), vagy a folyó évi díjjal, korlátozott évre. */
+function HatralekSzabaly({ gyulekezet, canEdit, onChanged }: { gyulekezet: GyulekezetData; canEdit: boolean; onChanged: () => void }) {
+  const [maxEv, setMaxEv] = useState(String(gyulekezet.hatralekMaxEv ?? 10));
+  const [error, setError] = useState<string | null>(null);
+  const aktualis = !!gyulekezet.hatralekAktualisDijon;
+
+  async function ment(adat: { hatralekAktualisDijon?: boolean; hatralekMaxEv?: number }) {
+    setError(null);
+    try {
+      await api.put(`/api/gyulekezetek/${gyulekezet.id}`, adat);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Nem sikerült menteni");
+    }
+  }
+
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <label className="row" style={{ alignItems: "center", gap: 8 }}>
+        <input type="checkbox" checked={aktualis} disabled={!canEdit} onChange={(e) => ment({ hatralekAktualisDijon: e.target.checked })} />
+        <span>Az elmaradt éveket a folyó évi díjjal számoljuk</span>
+      </label>
+      {aktualis && (
+        <div className="row" style={{ alignItems: "center", gap: 8 }}>
+          <span>Legfeljebb ennyi évre visszamenőleg (a folyó évvel együtt):</span>
+          <input type="number" min="1" max="50" style={{ width: 90 }} disabled={!canEdit} value={maxEv} onChange={(e) => setMaxEv(e.target.value)} />
+          {canEdit && Number(maxEv) !== gyulekezet.hatralekMaxEv && (
+            <button className="btn btn-secondary btn-sm" type="button" onClick={() => ment({ hatralekMaxEv: Number(maxEv) })}>
+              Mentés
+            </button>
+          )}
+        </div>
+      )}
+      {error && <span style={{ color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>{error}</span>}
+    </div>
+  );
+}
+
 export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
   const { user } = useAuth();
   const params = useParams<{ id: string }>();
@@ -546,6 +586,7 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
             <DuesYearBlock key={g.year} group={g} canEdit={canEdit} onChanged={load} />
           ))}
         </div>
+        <HatralekSzabaly key={`${gyulekezet.id}-${gyulekezet.hatralekMaxEv}`} gyulekezet={gyulekezet} canEdit={canEdit} onChanged={load} />
         {canEdit && (
           <div className="stack" style={{ gap: 10, borderTop: "1px solid var(--color-border)", paddingTop: 12 }}>
             {duesYearGroups.length > 0 &&

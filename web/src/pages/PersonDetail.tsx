@@ -100,6 +100,7 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
   const [csaladiAllapot, setCsaladiAllapot] = useState(person.csaladiAllapot ?? "");
   const [megjegyzes, setMegjegyzes] = useState(person.megjegyzes ?? "");
   const [nyitoTartozas, setNyitoTartozas] = useState(String(Number(person.nyitoTartozas) || 0));
+  const [hatralekKezdete, setHatralekKezdete] = useState(person.hatralekKezdete ? String(person.hatralekKezdete) : "");
 
   // Lakcím: a jelenlegi (aktív) háztartási tagság címe. Ha módosítod, a "költözött" jelölőnégyzet dönti el, hogy
   // valódi költözés (a régi cím megmarad a történetben) vagy csak címjavítás (a régi címről nem marad nyom).
@@ -166,6 +167,7 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
         csaladiAllapot: csaladiAllapot || null,
         megjegyzes: megjegyzes || null,
         nyitoTartozas: Number(nyitoTartozas) || 0,
+        ...(person.gyulekezet?.hatralekAktualisDijon ? { hatralekKezdete: hatralekKezdete ? Number(hatralekKezdete) : null } : {}),
         foglalkozas: foglalkozas.trim() || null,
         ...(keresztelesErt.datuma ? { kereszteles: torzsBol(KERESZTELES_MEZOK, keresztelesErt) } : {}),
         ...(konfirmacioErt.datuma ? { konfirmacio: torzsBol(KONFIRMACIO_MEZOK, konfirmacioErt) } : {}),
@@ -347,6 +349,13 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
         <label>Korábbi (nyitó) tartozás - lej</label>
         <input type="number" min="0" value={nyitoTartozas} onChange={(e) => setNyitoTartozas(e.target.value)} />
       </div>
+
+      {person.gyulekezet?.hatralekAktualisDijon && (
+        <div className="field" style={{ maxWidth: 260 }}>
+          <label>Hátralék számítása ettől az évtől</label>
+          <input type="number" min="1900" max="3000" value={hatralekKezdete} onChange={(e) => setHatralekKezdete(e.target.value)} />
+        </div>
+      )}
 
       </SzerkesztoSzekcio>
 
@@ -1318,6 +1327,117 @@ function EditablePaymentRow({
   );
 }
 
+/** "2019–2021, 2023" alakú felsorolás. */
+function evSzakaszok(evek: number[]): { tol: number; ig: number }[] {
+  const out: { tol: number; ig: number }[] = [];
+  for (const ev of [...evek].sort((a, b) => a - b)) {
+    const utolso = out[out.length - 1];
+    if (utolso && utolso.ig === ev - 1) utolso.ig = ev;
+    else out.push({ tol: ev, ig: ev });
+  }
+  return out;
+}
+
+/** Mentes (felmentett) és befizetés nélkül rendezettnek jelölt évek - ezekre nincs tartozás. */
+function EvStatuszok({ person, canEdit, onChanged }: { person: PersonDetailType; canEdit: boolean; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [tol, setTol] = useState(String(new Date().getFullYear()));
+  const [ig, setIg] = useState(String(new Date().getFullYear()));
+  const [tipus, setTipus] = useState<"MENTES" | "RENDEZVE">("MENTES");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function futtat(muvelet: () => Promise<unknown>) {
+    setSaving(true);
+    setError(null);
+    try {
+      await muvelet();
+      setOpen(false);
+      onChanged();
+    } catch {
+      setError("Nem sikerült menteni");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function mentes() {
+    const a = Number(tol);
+    const b = Number(ig);
+    if (!a || !b || b < a || b - a > 50) {
+      setError("Hibás évszakasz");
+      return;
+    }
+    futtat(async () => {
+      for (let ev = a; ev <= b; ev++) await api.put(`/api/persons/${person.id}/dij-statusz/${ev}`, { tipus });
+    });
+  }
+
+  function torles(a: number, b: number) {
+    if (!window.confirm(`A(z) ${a === b ? a : `${a}–${b}`} év jelölésének törlése?`)) return;
+    futtat(async () => {
+      for (let ev = a; ev <= b; ev++) await api.delete(`/api/persons/${person.id}/dij-statusz/${ev}`);
+    });
+  }
+
+  if (person.duesEvStatuszok.length === 0 && !canEdit) return null;
+
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      {(["MENTES", "RENDEZVE"] as const).map((t) => {
+        const evek = person.duesEvStatuszok.filter((s) => s.tipus === t).map((s) => s.ev);
+        if (evek.length === 0) return null;
+        return (
+          <div key={t} className="row" style={{ alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+              {t === "MENTES" ? "Mentes évek:" : "Rendezett évek (kisebb összeg vagy elengedve):"}
+            </span>
+            {evSzakaszok(evek).map((sz) => (
+              <span key={sz.tol} className="badge-sm">
+                {sz.tol === sz.ig ? sz.tol : `${sz.tol}–${sz.ig}`}
+                {canEdit && (
+                  <button
+                    type="button"
+                    title="Jelölés törlése"
+                    disabled={saving}
+                    onClick={() => torles(sz.tol, sz.ig)}
+                    style={{ background: "none", border: 0, color: "inherit", cursor: "pointer", padding: "0 0 0 6px" }}
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+        );
+      })}
+      {canEdit &&
+        (open ? (
+          <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+            <input type="number" aria-label="Évtől" style={{ width: 100 }} value={tol} onChange={(e) => setTol(e.target.value)} />
+            <span>–</span>
+            <input type="number" aria-label="Évig" style={{ width: 100 }} value={ig} onChange={(e) => setIg(e.target.value)} />
+            <select value={tipus} onChange={(e) => setTipus(e.target.value as "MENTES" | "RENDEZVE")}>
+              <option value="MENTES">mentes</option>
+              <option value="RENDEZVE">rendezett</option>
+            </select>
+            <button className="btn btn-sm" type="button" disabled={saving} onClick={mentes}>
+              Mentés
+            </button>
+            <button className="btn btn-secondary btn-sm" type="button" onClick={() => setOpen(false)}>
+              Mégse
+            </button>
+          </div>
+        ) : (
+          <button className="btn btn-secondary btn-sm" type="button" style={{ alignSelf: "flex-start" }} onClick={() => setOpen(true)}>
+            Év jelölése mentesnek / rendezettnek
+          </button>
+        ))}
+      {error && <span style={{ color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>{error}</span>}
+    </div>
+  );
+}
+
 function QuickPaymentForm({
   personId,
   nev,
@@ -1647,7 +1767,8 @@ export function PersonDetail() {
   const idenFizetve = person.duesPayments
     .filter((p) => p.ev === new Date().getFullYear())
     .reduce((sum, p) => sum + Number(p.osszeg), 0);
-  const idenKifizetve = person.elkoltozott || person.elhunyt || (idenEsedekes > 0 && idenFizetve >= idenEsedekes);
+  const idenRendezettnekJelolve = person.duesEvStatuszok.some((s) => s.ev === new Date().getFullYear() && s.tipus === "RENDEZVE");
+  const idenKifizetve = person.elkoltozott || person.elhunyt || idenRendezettnekJelolve || (idenEsedekes > 0 && idenFizetve >= idenEsedekes);
   const nyitoTartozasOsszeg = Number(person.nyitoTartozas);
   // Első ránézésre látszódjon, rendezett-e a fizetés: tartozás (nyitó + elmúlt évek + idei hiány) esetén kiemelt jelzés, egyébként "rendezve".
   const fizetesAllapot: { szoveg: string; bg: string; fg: string } | null =
@@ -1664,7 +1785,7 @@ export function PersonDetail() {
               }
             : { szoveg: `Fizetés rendezetlen: ${tartozasSzoveg(person.tartozasOsszeg, person.tartozasEvek)}`, bg: "rgba(255, 159, 10, 0.16)", fg: "#ffb340" }
         : person.egyhazfenntarto.mentes
-          ? { szoveg: "Mentes az egyházfenntartó alól", bg: "rgba(52, 199, 89, 0.12)", fg: "#3dd873" }
+          ? { szoveg: person.egyhazfenntarto.felmentve ? "Felmentve az idei egyházfenntartó alól" : "Mentes az egyházfenntartó alól", bg: "rgba(52, 199, 89, 0.12)", fg: "#3dd873" }
           : (person.egyhazfenntarto.esedekesOsszeg ?? 0) > 0
             ? { szoveg: "✓ Fizetés rendezve", bg: "rgba(52, 199, 89, 0.16)", fg: "#3dd873" }
             : null;
@@ -1846,7 +1967,9 @@ export function PersonDetail() {
                 color: personDuesColor?.fg ?? "inherit",
               }}
             >
-              {!person.egyhazfenntarto.ismertDijszabas ? (
+              {person.egyhazfenntarto.felmentve ? (
+                <strong>Felmentve az idei évre</strong>
+              ) : !person.egyhazfenntarto.ismertDijszabas ? (
                 <span>Nincs beállítva díjszabás ebben a gyülekezetben.</span>
               ) : person.egyhazfenntarto.korsav === null && person.egyhazfenntartoBecsult ? (
                 <strong>
@@ -1929,6 +2052,7 @@ export function PersonDetail() {
                 onAdded={load}
               />
             )}
+            <EvStatuszok person={person} canEdit={canEdit && !person.elhunyt} onChanged={load} />
           </div>
       )}
 
@@ -2180,7 +2304,7 @@ export function PersonDetail() {
           {person.megjegyzes && (
             <div className="card stack">
               <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Megjegyzés</h2>
-              <p style={{ margin: 0 }}>{person.megjegyzes}</p>
+              <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>{person.megjegyzes}</p>
             </div>
           )}
 

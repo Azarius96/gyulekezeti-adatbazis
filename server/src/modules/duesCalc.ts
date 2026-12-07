@@ -32,6 +32,13 @@ import { ageAtPrevYearEnd } from "../lib/age.js";
  * 5. A "KORÁBBI (NYITÓ) TARTOZÁS" (Person.nyitoTartozas) egy, a rendszer bevezetése előttről
  *    áthozott, évhez nem köthető hátralék (pl. papír-nyilvántartásból). Ez teljesen független
  *    az évenkénti számítástól, sosem szabad összekeverni vele.
+ *
+ * 6. GYÜLEKEZETI HÁTRALÉK-SZABÁLY (Gyulekezet.hatralekAktualisDijon): ahol be van kapcsolva, minden elmaradt év a
+ *    FOLYÓ évi díjjal számít (a jogosultságot is a folyó évi korsávok döntik el), legfeljebb `hatralekMaxEv` évre
+ *    visszamenőleg, a személy `hatralekKezdete` évétől (ennek híján a rögzítése évétől). Egy már befizetett év akkor
+ *    rendezett, ha a befizetés elérte a befizetés évében érvényes díjat - későbbi díjemelés nem nyitja meg újra.
+ *
+ * 7. ÉVENKÉNTI STÁTUSZ (DuesEvStatusz): MENTES vagy RENDEZVE évre nincs sem esedékesség, sem tartozás.
  */
 
 export interface DuesBand {
@@ -48,6 +55,8 @@ export interface DuesResult {
   mentes: boolean;
   kedvezmenyes: boolean;
   korsav: { korhatarTol: number; korhatarIg: number } | null;
+  /** Erre az évre egyénileg felmentve (DuesEvStatusz MENTES), nem a korsáv miatt mentes. */
+  felmentve?: boolean;
 }
 
 const UNKNOWN_DUES: DuesResult = {
@@ -78,12 +87,108 @@ export async function getDuesBandsForYear(gyulekezetId: string, year: number): P
 /** Hány évre visszamenőleg (a folyó évvel együtt: évek száma = ennyi + 1) számítjuk a személy-/háztartásnézet tartozását. */
 export const TARTOZAS_VISSZAMENO_EVEK = 2;
 
-/** A folyó és az azt megelőző TARTOZAS_VISSZAMENO_EVEK év korsáv-készlete évenként (a computeMemberDuesInfo-hoz). */
-export async function loadDuesBandsByYear(gyulekezetId: string): Promise<Map<number, DuesBand[]>> {
-  const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: TARTOZAS_VISSZAMENO_EVEK + 1 }, (_, i) => currentYear - TARTOZAS_VISSZAMENO_EVEK + i);
-  const entries = await Promise.all(years.map(async (y) => [y, await getDuesBandsForYear(gyulekezetId, y)] as const));
-  return new Map(entries);
+export interface HatralekSzabaly {
+  aktualisDijon: boolean;
+  /** Legfeljebb ennyi év (a folyó évvel együtt) - csak `aktualisDijon` esetén. */
+  maxEv: number;
+}
+
+export interface DuesContext {
+  /** Egy adott évben érvényes korsáv-készlet (a legfrissebb, az évnél nem későbbi generáció). */
+  bandsFor: (year: number) => DuesBand[];
+  szabaly: HatralekSzabaly;
+}
+
+export const ALAP_SZABALY: HatralekSzabaly = { aktualisDijon: false, maxEv: 10 };
+
+/** Korsáv-lekérdező egy gyülekezet összes (nem törölt) díjszabás-sorából. */
+export function bandsLookup(configs: (DuesBand & { ervenyesEttolEv: number })[]): (year: number) => DuesBand[] {
+  return (year) => {
+    const ervenyes = configs.filter((c) => c.ervenyesEttolEv <= year);
+    if (ervenyes.length === 0) return [];
+    const generacio = Math.max(...ervenyes.map((c) => c.ervenyesEttolEv));
+    return ervenyes.filter((c) => c.ervenyesEttolEv === generacio);
+  };
+}
+
+/** Egy gyülekezet díjszámításához szükséges minden: korsávok és hátralék-szabály. */
+export async function loadDuesContext(gyulekezetId: string): Promise<DuesContext> {
+  const [configs, gy] = await Promise.all([
+    prisma.churchDuesConfig.findMany({ where: { gyulekezetId } }),
+    prisma.gyulekezet.findUnique({ where: { id: gyulekezetId }, select: { hatralekAktualisDijon: true, hatralekMaxEv: true } }),
+  ]);
+  return {
+    bandsFor: bandsLookup(configs),
+    szabaly: gy ? { aktualisDijon: gy.hatralekAktualisDijon, maxEv: gy.hatralekMaxEv } : ALAP_SZABALY,
+  };
+}
+
+/** A tartozás-számítás első éve egy adott szabály mellett. */
+export function tartozasElsoEv(szabaly: HatralekSzabaly, currentYear = new Date().getFullYear()): number {
+  return currentYear - (szabaly.aktualisDijon ? Math.max(1, szabaly.maxEv) - 1 : TARTOZAS_VISSZAMENO_EVEK);
+}
+
+/** A díjszámításhoz szükséges személy-adatok. */
+export interface DijSzemely {
+  szuletesiDatum: Date | null;
+  hatralekKezdete?: number | null;
+  createdAt?: Date | null;
+  duesPayments: { ev: number; osszeg?: unknown; fizetesDatuma?: Date | null }[];
+  duesEvStatuszok?: { ev: number; tipus: string }[];
+}
+
+/** A fenti adatok Prisma-lekérdezése (minden tartozás-számító útvonal ezt használja). */
+export const DIJ_SZEMELY_SELECT = {
+  szuletesiDatum: true,
+  hatralekKezdete: true,
+  createdAt: true,
+  duesPayments: { where: { deletedAt: null }, select: { ev: true, osszeg: true, fizetesDatuma: true } },
+  duesEvStatuszok: { select: { ev: true, tipus: true } },
+} as const;
+
+export interface EvAllapot {
+  allapot: "nem_esedekes" | "rendezett" | "hianyzik";
+  esedekesOsszeg: number;
+  fizetve: number;
+  hianyzo: number;
+  becsult: boolean;
+}
+
+const kerek = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Egy személy egy évének állapota - EGYETLEN közös forrás a tartozók listájának, a háztartás-/személynézetnek,
+ * a befizetés-rögzítőnek, a választói névjegyzéknek és a jelentéseknek.
+ */
+export function evAllapot(person: DijSzemely, ev: number, ctx: DuesContext, currentYear = new Date().getFullYear()): EvAllapot {
+  const fizetesek = person.duesPayments.filter((p) => p.ev === ev);
+  const fizetve = kerek(fizetesek.reduce((sum, p) => sum + Number(p.osszeg ?? 0), 0));
+  const nincs: EvAllapot = { allapot: "nem_esedekes", esedekesOsszeg: 0, fizetve, hianyzo: 0, becsult: false };
+  const statusz = person.duesEvStatuszok?.find((s) => s.ev === ev);
+  if (statusz) return statusz.tipus === "MENTES" ? nincs : { ...nincs, allapot: "rendezett" };
+
+  const folyoDijon = ctx.szabaly.aktualisDijon && ev <= currentYear;
+  const { dues, becsult } = resolveDuesForYearOrEstimate(person.szuletesiDatum, ev, ctx.bandsFor(folyoDijon ? currentYear : ev));
+  if (!dues.ismertDijszabas || !dues.esedekesOsszeg || dues.esedekesOsszeg <= 0) return nincs;
+
+  let esedekes = dues.esedekesOsszeg;
+  if (folyoDijon) {
+    const kezdet = person.hatralekKezdete ?? person.createdAt?.getFullYear() ?? currentYear;
+    // befizetést az ablakon kívüli évre is elfogadunk, de hátralékot ott nem számolunk
+    if (ev < tartozasElsoEv(ctx.szabaly, currentYear) || (ev < kezdet && ev < currentYear)) return nincs;
+    const folyo = resolveDuesForYearOrEstimate(person.szuletesiDatum, currentYear, ctx.bandsFor(currentYear)).dues.esedekesOsszeg;
+    if (folyo && folyo > 0) esedekes = folyo;
+    if (fizetve > 0.01) {
+      // a befizetés évében érvényes díj elérése lezárja az évet
+      const befizetesEve = Math.max(ev, ...fizetesek.map((p) => p.fizetesDatuma?.getFullYear() ?? ev));
+      const akkori = resolveDuesForYearOrEstimate(person.szuletesiDatum, befizetesEve, ctx.bandsFor(befizetesEve)).dues.esedekesOsszeg;
+      if (fizetve + 0.01 >= (akkori && akkori > 0 ? akkori : esedekes)) return { allapot: "rendezett", esedekesOsszeg: esedekes, fizetve, hianyzo: 0, becsult };
+    }
+  }
+  const hianyzo = kerek(esedekes - fizetve);
+  return hianyzo > 0.01
+    ? { allapot: "hianyzik", esedekesOsszeg: esedekes, fizetve, hianyzo, becsult }
+    : { allapot: "rendezett", esedekesOsszeg: esedekes, fizetve, hianyzo: 0, becsult };
 }
 
 /** A gyülekezet ma (a folyó évben) érvényes korsáv-készlete. */
@@ -202,36 +307,6 @@ export function dijStatisztika(besorolasok: DijBesorolas[]): DijStatisztika {
   return st;
 }
 
-// ---------- Több éve elmaradt-e valaki ----------
-
-/**
- * Több éve elmaradt-e a személy az egyházfenntartóval. Igaz, ha:
- *   - van korábbi (nyitó) tartozása a rendszer bevezetése előttről, VAGY
- *   - a folyó évre is fizetendő összeggel tartozik, A TAVALYI ÉVRE IS fizetendő lett volna
- *     (ismert díjszabás szerint), ÉS a tavalyi évre egyáltalán nincs befizetése rögzítve.
- *
- * A tavalyi év ellenőrzése kulcsfontosságú: enélkül egy olyan személy, aki tavaly még a
- * mentességi korhatár alatt volt (pl. 21 éves), de idén már átlépte azt (22 éves), tévesen
- * "elmaradónak" tűnne a tavalyi évre - pedig akkor még nem is kellett fizetnie. Ugyanígy,
- * ha a tavalyi évre nincs ismert díjszabás, nem állítható biztosan, hogy tartozott - ezért
- * ilyenkor sem jelöljük elmaradónak.
- */
-export function isMultiYearOverdue(params: {
-  elhunyt: boolean;
-  nyitoTartozas: number;
-  currentDues: DuesResult;
-  prevYearDues: DuesResult;
-  hasPrevYearPayment: boolean;
-}): boolean {
-  if (params.elhunyt) return false;
-  if (params.nyitoTartozas > 0.01) return true;
-  if (!params.currentDues.esedekesOsszeg || params.currentDues.esedekesOsszeg <= 0) return false;
-  if (!params.prevYearDues.ismertDijszabas || !params.prevYearDues.esedekesOsszeg || params.prevYearDues.esedekesOsszeg <= 0) {
-    return false;
-  }
-  return !params.hasPrevYearPayment;
-}
-
 // ---------- Egy tag teljes "díj-infója" egyben (háztartás/személy nézetekhez) ----------
 
 export interface MemberDuesInfo {
@@ -255,67 +330,47 @@ export interface MemberDuesInfo {
 
 /**
  * Egyben számolja ki egy tag megjelenítéshez szükséges összes díj-infóját: a folyó évi
- * esedékes összeget, hogy fizetett-e már idén, és hogy több éve elmaradt-e. A hívónak
- * a folyó évi ÉS a tavalyi év korsáv-készletét is át kell adnia (ezek gyakran ugyanaz,
- * de díjemelés esetén eltérhetnek).
+ * esedékes összeget, hogy fizetett-e már idén, és hogy több éve elmaradt-e.
  */
 export function computeMemberDuesInfo(
-  person: {
-    szuletesiDatum: Date | null;
+  person: DijSzemely & {
     elhunyt: boolean;
     /** Kiköltözött tag: nincs esedékes díja és tartozása (mint az elhunytnak). */
     elkoltozott?: boolean;
     nyitoTartozas: unknown;
-    duesPayments: { ev: number; osszeg?: unknown }[];
   },
-  bandsByYear: Map<number, DuesBand[]>
+  ctx: DuesContext
 ): MemberDuesInfo {
   const currentYear = new Date().getFullYear();
-  const { dues: egyhazfenntarto, becsult: egyhazfenntartoBecsult } = resolveDuesForYearOrEstimate(
-    person.szuletesiDatum,
-    currentYear,
-    bandsByYear.get(currentYear) ?? []
-  );
-  const { dues: prevYearDues } = resolveDuesForYearOrEstimate(
-    person.szuletesiDatum,
-    currentYear - 1,
-    bandsByYear.get(currentYear - 1) ?? []
-  );
-  const idenFizetett =
-    Math.round(person.duesPayments.filter((p) => p.ev === currentYear).reduce((sum, p) => sum + Number(p.osszeg ?? 0), 0) * 100) / 100;
+  const idenStatusz = person.duesEvStatuszok?.find((s) => s.ev === currentYear)?.tipus;
+  const alap = resolveDuesForYearOrEstimate(person.szuletesiDatum, currentYear, ctx.bandsFor(currentYear));
+  const egyhazfenntartoBecsult = alap.becsult;
+  const egyhazfenntarto: DuesResult =
+    idenStatusz === "MENTES" ? { ismertDijszabas: true, esedekesOsszeg: 0, mentes: true, kedvezmenyes: false, korsav: null, felmentve: true } : alap.dues;
+
+  const idenFizetett = kerek(person.duesPayments.filter((p) => p.ev === currentYear).reduce((sum, p) => sum + Number(p.osszeg ?? 0), 0));
   const idenEsedekes = egyhazfenntarto.esedekesOsszeg ?? 0;
-  const idenHianyzo = idenEsedekes > 0 ? Math.max(0, Math.round((idenEsedekes - idenFizetett) * 100) / 100) : 0;
+  const idenRendezett = idenStatusz === "RENDEZVE";
+  const idenHianyzo = idenEsedekes > 0 && !idenRendezett ? Math.max(0, kerek(idenEsedekes - idenFizetett)) : 0;
   const reszbenFizetett = idenEsedekes > 0 && idenFizetett > 0.01 && idenHianyzo > 0.01;
   // Csak akkor "fizetve", ha tényleg a teljes összeg befizetésre került; ha nincs ismert esedékes összeg, bármely idei befizetés számít.
-  const fizetveIdenre = idenEsedekes > 0 ? idenHianyzo <= 0.01 && idenFizetett > 0.01 : idenFizetett > 0.01;
-  const hasPrevYearPayment = person.duesPayments.some((p) => p.ev === currentYear - 1);
+  const fizetveIdenre = idenRendezett || (idenEsedekes > 0 ? idenHianyzo <= 0.01 && idenFizetett > 0.01 : idenFizetett > 0.01);
 
   const tartozasEvek: MemberDuesInfo["tartozasEvek"] = [];
   const inactive = person.elhunyt || !!person.elkoltozott;
   if (!inactive) {
-    for (let ev = currentYear - TARTOZAS_VISSZAMENO_EVEK; ev <= currentYear; ev++) {
-      const { dues, becsult } = resolveDuesForYearOrEstimate(person.szuletesiDatum, ev, bandsByYear.get(ev) ?? []);
-      if (!dues.ismertDijszabas || !dues.esedekesOsszeg || dues.esedekesOsszeg <= 0) continue;
-      const paid = person.duesPayments.filter((p) => p.ev === ev).reduce((sum, p) => sum + Number(p.osszeg ?? 0), 0);
-      const hianyzo = Math.round((dues.esedekesOsszeg - paid) * 100) / 100;
-      if (hianyzo > 0.01) tartozasEvek.push({ ev, hianyzo, becsult });
+    for (let ev = tartozasElsoEv(ctx.szabaly, currentYear); ev <= currentYear; ev++) {
+      const a = evAllapot(person, ev, ctx, currentYear);
+      if (a.allapot === "hianyzik") tartozasEvek.push({ ev, hianyzo: a.hianyzo, becsult: a.becsult });
     }
   }
 
-  // Egy korábbi (nem folyó) évre hiányzó összeg is "elmaradás" - akkor is, ha a tavalyi évre volt valami befizetés.
-  const tobbEveElmaradt =
-    tartozasEvek.some((e) => e.ev < currentYear) ||
-    isMultiYearOverdue({
-    elhunyt: inactive,
-    nyitoTartozas: Number(person.nyitoTartozas),
-    currentDues: egyhazfenntarto,
-    prevYearDues,
-    hasPrevYearPayment,
-  });
+  // Egy korábbi (nem folyó) évre hiányzó összeg vagy a rendszer előtti (nyitó) tartozás számít "elmaradásnak".
+  const tobbEveElmaradt = !inactive && (Number(person.nyitoTartozas) > 0.01 || tartozasEvek.some((e) => e.ev < currentYear));
 
   const tartozasOsszeg = inactive
     ? 0
-    : Math.round((Number(person.nyitoTartozas) + tartozasEvek.reduce((sum, e) => sum + e.hianyzo, 0)) * 100) / 100;
+    : kerek(Number(person.nyitoTartozas) + tartozasEvek.reduce((sum, e) => sum + e.hianyzo, 0));
 
   return {
     egyhazfenntarto,

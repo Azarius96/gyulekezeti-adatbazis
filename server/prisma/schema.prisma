@@ -73,6 +73,10 @@ model Gyulekezet {
   megyeKod  String?
   // Ha igaz, a vegyes vallású családok a román hangzású nevekből is következtethetők (csak ott kapcsoljuk be, ahol a nevek ezt megbízhatóan jelzik).
   vegyesNevekbol Boolean @default(false)
+  // Hátralék-szabály: ha igaz, minden elmaradt év a FOLYÓ évi díjjal számít (nem az akkorival), legfeljebb
+  // `hatralekMaxEv` évre visszamenőleg (a folyó évet is beleértve). Hamis: minden év a saját díjszabásával.
+  hatralekAktualisDijon Boolean @default(false)
+  hatralekMaxEv Int @default(10)
 
   createdAt DateTime @default(now())
   deletedAt DateTime?
@@ -278,6 +282,9 @@ model Person {
   // A rendszer bevezetése előttről áthozott, korábbi évekre vonatkozó egyházfenntartói
   // hátralék (pl. papír-nyilvántartásból) - nem évenkénti befizetés, hanem egy nyitóegyenleg.
   nyitoTartozas Decimal    @default(0)
+  // Folyó évi díjjal számoló gyülekezeteknél: ettől az évtől számít a hátralék (a papír/Excel nyilvántartás szerint).
+  // Üres: a személy rögzítésének évétől.
+  hatralekKezdete Int?
   // Elköltözött (kiköltözött) tag: nem a papírkosárba kerül, hanem a "Kiköltözöttek" listába. A
   // normál listákból, statisztikákból és a tartozók közül kimarad (ld. lib/prisma.ts), de az
   // adatlapja megmarad és a költözési előzmény (MovingRequest) is.
@@ -298,6 +305,7 @@ model Person {
 
   householdMemberships HouseholdMember[]
   duesPayments  DuesPayment[]
+  duesEvStatuszok DuesEvStatusz[]
   donations     Donation[]
   giftRecipients GiftRecipient[]
   positions     Position[]
@@ -452,6 +460,25 @@ model DuesPayment {
   deletedAt    DateTime?
 }
 
+// Egy személy egy évére vonatkozó döntés: abban az évben MENTES (nem kell fizetnie), vagy az év RENDEZETT
+// (pl. mérsékelt összeggel elfogadva). Ilyen évre sem esedékesség, sem tartozás nem jelenik meg.
+enum DuesStatuszTipus {
+  MENTES
+  RENDEZVE
+}
+
+model DuesEvStatusz {
+  id         String           @id @default(cuid())
+  person     Person           @relation(fields: [personId], references: [id], onDelete: Cascade)
+  personId   String
+  ev         Int
+  tipus      DuesStatuszTipus
+  megjegyzes String?
+  createdAt  DateTime         @default(now())
+
+  @@unique([personId, ev])
+}
+
 // Önkéntes adomány - külön modell a kötelező egyházfenntartói járuléktól.
 model Donation {
   id           String   @id @default(cuid())
@@ -553,6 +580,8 @@ model Sirhely {
   // újra bérbe (lásd Temetői szabályzat VIII. fejezet) - ilyenkor a lejarat/megváltás
   // adminisztrációja értelmét veszti, csak megőrzés/gondozás tárgya marad.
   lezart     Boolean         @default(false)
+  // Szabad szöveg: méret, régi sírhelyszám, gondozó, egyéb megjegyzés
+  megjegyzes String?
   burials    Burial[]
   purchases  GravePurchase[]
   deletedAt  DateTime?
@@ -607,8 +636,9 @@ model GravePurchase {
   megvaltoNeve     String
   megvaltoPerson   Person?  @relation(fields: [megvaltoPersonId], references: [id], onDelete: SetNull)
   megvaltoPersonId String?
-  datuma           DateTime
-  osszeg           Decimal
+  // Üres, ha a régi nyilvántartásból csak a lejárat ismert
+  datuma           DateTime?
+  osszeg           Decimal?
   lejarat          DateTime
   deletedAt        DateTime?
 }

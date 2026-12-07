@@ -100,7 +100,7 @@ export async function cemeteryRoutes(app: FastifyInstance) {
                 },
                 purchases: {
                   where: { deletedAt: null },
-                  orderBy: { datuma: "desc" },
+                  orderBy: { lejarat: "desc" },
                   include: { megvaltoPerson: { select: { id: true, vezeteknev: true, leanykoriNev: true, keresztnev: true } } },
                 },
               },
@@ -250,7 +250,7 @@ export async function cemeteryRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     const gyulekezetId = await assertCanEditSirhely(req.currentUser!, id);
     if (!gyulekezetId) return reply.code(403).send({ error: "Nincs jogosultság" });
-    const schema = z.object({ jelzes: z.string().min(1).optional(), lezart: z.boolean().optional() });
+    const schema = z.object({ jelzes: z.string().min(1).optional(), lezart: z.boolean().optional(), megjegyzes: z.string().max(1000).optional().nullable() });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     try {

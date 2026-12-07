@@ -70,6 +70,9 @@ const FILTER_LABELS: Record<string, (v: string) => string> = {
 const KLIENS_KULCSOK = ["rendez", "kisk", "idos", "csall", "vallas", "hiany", "csv"];
 
 function DuesBadge({ dues, becsult }: { dues: DuesResult; becsult?: boolean }) {
+  if (dues.felmentve) {
+    return <span style={{ color: "#3dd873", fontWeight: 600, fontSize: "var(--font-size-sm)" }}> · felmentve</span>;
+  }
   if (dues.korsav === null) {
     if (!becsult || !dues.esedekesOsszeg) return null;
     return (

@@ -234,7 +234,9 @@ export function HouseholdDetail() {
                   {m.person.vallas && <span style={{ color: "var(--color-text-muted)", fontWeight: 400 }}> — {m.person.vallas}</span>}
                 </span>{" "}
                 <span style={{ color: m.egyhazfenntarto.korsav && m.egyhazfenntarto.kedvezmenyes && !m.egyhazfenntarto.mentes ? KEDVEZMENY_FG : "var(--color-text-muted)" }}>
-                  {m.egyhazfenntarto.korsav === null && m.egyhazfenntartoBecsult && m.egyhazfenntarto.esedekesOsszeg
+                  {m.egyhazfenntarto.felmentve
+                    ? " · felmentve"
+                    : m.egyhazfenntarto.korsav === null && m.egyhazfenntartoBecsult && m.egyhazfenntarto.esedekesOsszeg
                     ? ` · ${m.egyhazfenntarto.esedekesOsszeg} lej/év (általános díj)`
                     : m.egyhazfenntarto.korsav &&
                     (m.egyhazfenntarto.mentes

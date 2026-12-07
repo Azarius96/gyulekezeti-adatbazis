@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../auth/plugin.js";
 import { canAccessGyulekezet } from "../auth/scope.js";
-import { getDuesBandsForYear, resolveDuesForYear } from "./duesCalc.js";
+import { loadDuesContext, evAllapot } from "./duesCalc.js";
 import { ageOn } from "../lib/age.js";
 
 /**
@@ -20,6 +20,7 @@ export async function computeEligibleVoters(gyulekezetId: string, ev: number) {
     include: {
       confirmation: true,
       duesPayments: { where: { deletedAt: null, ev: ev - 1 } },
+      duesEvStatuszok: { where: { ev: ev - 1 } },
       householdMemberships: { include: { household: { include: { address: true } } } },
     },
     orderBy: [{ vezeteknev: "asc" }, { keresztnev: "asc" }],
@@ -31,7 +32,7 @@ export async function computeEligibleVoters(gyulekezetId: string, ev: number) {
   // rögzített konfirmáció, az adat követett, és a törvény szerint szigorúan érvényesítjük.
   const konfirmaciotKovetik = persons.some((p) => p.confirmation !== null);
 
-  const prevYearBands = await getDuesBandsForYear(gyulekezetId, ev - 1);
+  const duesContext = await loadDuesContext(gyulekezetId);
 
   const eligible: {
     id: string;
@@ -59,11 +60,7 @@ export async function computeEligibleVoters(gyulekezetId: string, ev: number) {
     const age = ageOn(p.szuletesiDatum, new Date(ev, 11, 31));
     if (age < 18) continue;
 
-    const dues = resolveDuesForYear(p.szuletesiDatum, ev - 1, prevYearBands);
-    if (dues.ismertDijszabas && dues.esedekesOsszeg && dues.esedekesOsszeg > 0) {
-      const paid = p.duesPayments.reduce((sum, d) => sum + Number(d.osszeg), 0);
-      if (paid + 0.01 < dues.esedekesOsszeg) continue;
-    }
+    if (evAllapot(p, ev - 1, duesContext).allapot === "hianyzik") continue;
 
     const utca = hh?.address.utca ?? "";
     const hazszam = hh?.address.hazszam ?? "";

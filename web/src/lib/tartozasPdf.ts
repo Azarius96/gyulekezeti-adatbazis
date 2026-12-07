@@ -5,7 +5,7 @@ interface PdfEv {
   fizetve: number;
   hianyzo: number;
   becsult: boolean;
-  befizetesek: { osszeg: number; datum: string; nyugta: string | null }[];
+  befizetesek: { osszeg: number; datum: string | null; nyugta: string | null }[];
 }
 export interface PdfTartozo {
   personId: string;
@@ -22,7 +22,7 @@ const esc = (v: string) => v.replace(/[&<>"]/g, (c) => HTML_ESC[c]);
 const lej = (n: number) => `${Math.round(n).toLocaleString("hu-HU")} lej`;
 const szam = (n: number) => Math.round(n).toLocaleString("hu-HU");
 /** Az évzáró dátum (dec. 31.) a korábbi bevitelek helyettesítő dátuma volt - azt nem tüntetjük fel valódi befizetési napként. */
-const datum = (iso: string) => (iso.slice(5, 10) === "12-31" ? "dátum nincs rögzítve" : iso.slice(0, 10));
+const datum = (iso: string | null) => (!iso || iso.slice(5, 10) === "12-31" ? "dátum nincs rögzítve" : iso.slice(0, 10));
 const haz = (cim: string) => {
   const m = cim.match(/(\d+)/);
   return m ? Number(m[1]) : 0;

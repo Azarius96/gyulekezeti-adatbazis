@@ -19,6 +19,8 @@ export async function orgRoutes(app: FastifyInstance) {
         nev: true,
         egyhazmegyeId: true,
         egyhazmegye: { select: { id: true, nev: true } },
+        hatralekAktualisDijon: true,
+        hatralekMaxEv: true,
         _count: { select: { persons: true } },
       },
       orderBy: { nev: "asc" },
@@ -166,6 +168,9 @@ export async function orgRoutes(app: FastifyInstance) {
       postaiCim: z.string().optional().nullable(),
       megyeKod: z.string().regex(/^[A-Z]{1,2}$/).optional().nullable(),
       vegyesNevekbol: z.boolean().optional(),
+      // Hátralék-szabály: minden elmaradt év a folyó évi díjjal számít, legfeljebb ennyi évre visszamenőleg
+      hatralekAktualisDijon: z.boolean().optional(),
+      hatralekMaxEv: z.number().int().min(1).max(50).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });

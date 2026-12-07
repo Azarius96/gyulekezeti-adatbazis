@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
 import { IconWallet, IconGift, IconUsers, IconClock } from "../components/icons";
-import { canEditGyulekezet, KEDVEZMENY_FG } from "../lib/types";
+import { canEditGyulekezet, KEDVEZMENY_FG, tartozasReszek } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { tartozasPdf } from "../lib/tartozasPdf";
 import { age as eletkor } from "../lib/age";
@@ -48,6 +48,7 @@ interface OsszesitoData {
   mentesSzemelyek: number;
   kedvezmenyesSzemelyek: number;
   elmaradasCsoportok: Record<"csakIdei" | "egyEv" | "ketEv" | "tobbEv", { fo: number; osszeg: number }>;
+  elmaradasEvek: number;
 }
 
 function HeroStatCard({
@@ -136,7 +137,17 @@ export function Penzugyek() {
       </div>
 
       {tab === "osszesito" && <Osszesito gyulekezetId={gyulekezetId} showGyulekezetNev={gyulekezetek.length > 1} />}
-      {tab === "tartozasok" && <Tartozasok gyulekezetId={gyulekezetId} showGyulekezetNev={gyulekezetek.length > 1} />}
+      {tab === "tartozasok" && (
+        <Tartozasok
+          gyulekezetId={gyulekezetId}
+          showGyulekezetNev={gyulekezetek.length > 1}
+          // Folyó évi díjas hátralék-szabálynál a lista alapból a szabály teljes időszakát mutatja
+          alapEvekSzama={Math.max(
+            3,
+            ...gyulekezetek.filter((g) => g.hatralekAktualisDijon && (!gyulekezetId || g.id === gyulekezetId)).map((g) => g.hatralekMaxEv ?? 10)
+          )}
+        />
+      )}
       {tab === "befizetesek" && <Ledger gyulekezetId={gyulekezetId} kind="dues" />}
       {tab === "adomanyok" && (
         <AdomanyokEsAjandekok
@@ -306,7 +317,7 @@ function Osszesito({ gyulekezetId }: { gyulekezetId: string; showGyulekezetNev: 
         <div className="card stack" style={{ gap: 6 }}>
           <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Elmaradások száma (a mai állapot szerint)</h2>
           <p style={{ margin: 0, color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-            Hány évre van elmaradása a tagoknak az utolsó 5 évben. A rendszer bevezetése előtti (korábbi) tartozás a "több mint 2 évre" csoportba számít.
+            Hány évre van elmaradása a tagoknak az utolsó {data.elmaradasEvek} évben. A rendszer bevezetése előtti (korábbi) tartozás a "több mint 2 évre" csoportba számít.
           </p>
           {(
             [
@@ -335,7 +346,7 @@ interface DebtorYear {
   fizetve: number;
   hianyzo: number;
   becsult: boolean;
-  befizetesek: { osszeg: number; datum: string; nyugta: string | null }[];
+  befizetesek: { osszeg: number; datum: string | null; nyugta: string | null }[];
 }
 
 interface Debtor {
@@ -423,13 +434,13 @@ function PayDebt({
   );
 }
 
-function Tartozasok({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string; showGyulekezetNev: boolean }) {
+function Tartozasok({ gyulekezetId, showGyulekezetNev, alapEvekSzama }: { gyulekezetId: string; showGyulekezetNev: boolean; alapEvekSzama: number }) {
   const hely = useLocation();
   const vissza = hely.pathname + hely.search;
   const { user } = useAuth();
   // Alapból a két előző évet is belevesszük (ugyanúgy, mint a személy-/háztartásnézet tartozása), hogy
   // egy korábbi évről áthúzódó elmaradás sose maradjon rejtve pusztán azért, mert valaki csak a folyó évre nézi a listát.
-  const [evTol, setEvTol] = useState(String(CURRENT_YEAR - 2));
+  const [evTol, setEvTol] = useState(String(CURRENT_YEAR - alapEvekSzama + 1));
   const [evIg, setEvIg] = useState(String(CURRENT_YEAR));
   const [data, setData] = useState<DebtorsResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -449,7 +460,11 @@ function Tartozasok({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string;
       .finally(() => setLoading(false));
   }
 
-  useEffect(() => load(evTol, evIg), [gyulekezetId]);
+  useEffect(() => {
+    const tol = String(CURRENT_YEAR - alapEvekSzama + 1);
+    setEvTol(tol);
+    load(tol, evIg);
+  }, [gyulekezetId, alapEvekSzama]);
 
   function includePreviousYears() {
     const tol = String(CURRENT_YEAR - 5);
@@ -475,9 +490,11 @@ function Tartozasok({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string;
         <FieldButton className="btn" onClick={() => load(evTol, evIg)} disabled={loading}>
           {loading ? "Keresés..." : "Keresés"}
         </FieldButton>
-        <FieldButton className="btn btn-secondary" onClick={includePreviousYears} disabled={loading}>
-          Korábbi évek is (utolsó 5 év)
-        </FieldButton>
+        {alapEvekSzama < 6 && (
+          <FieldButton className="btn btn-secondary" onClick={includePreviousYears} disabled={loading}>
+            Korábbi évek is (utolsó 5 év)
+          </FieldButton>
+        )}
         <FieldButton
           className="btn btn-secondary"
           disabled={loading || !data || data.debtors.length === 0}
@@ -502,10 +519,7 @@ function Tartozasok({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string;
               : `${data.debtors.length} személy tartozik a(z) ${data.evTol}–${data.evIg} időszakra.`}
           </p>
           {data.debtors.map((d) => {
-            const reszletek = [
-              ...(d.korabbiTartozas > 0 ? [`korábbi (nyitó) tartozás: ${d.korabbiTartozas} lej`] : []),
-              ...d.evek.map((e) => `${e.ev}. évre: ${e.hianyzo} lej hiányzik${e.becsult ? " (becsült, nincs születési dátum)" : ""}`),
-            ];
+            const reszletek = tartozasReszek(d.osszesTartozas, d.evek);
             return (
               <div
                 key={d.personId}
@@ -526,6 +540,7 @@ function Tartozasok({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string;
                   {(d.cim || showGyulekezetNev) && <span style={{ color: "var(--color-text-muted)" }}> — {d.cim || d.gyulekezetNev}</span>}
                   <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
                     {reszletek.join(", ")}
+                    {d.evek.some((e) => e.becsult) && " (becsült, nincs születési dátum)"}
                   </div>
                 </div>
                 <div className="stack" style={{ gap: 6, alignItems: "flex-end" }}>

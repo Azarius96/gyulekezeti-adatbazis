@@ -5,7 +5,7 @@ import { getAccessibleGyulekezetIds, canEditGyulekezet, assertCanEditPerson, isA
 import { requireAuth } from "../auth/plugin.js";
 import { getFamilyOverview, applyWidowhoodCascade, endPositionsOnDeath, javasoltHaztartasiSzerep, kapcsolatokHaztartasbol, szulokKeresztelesbol, masikSzuloHazastarsbol } from "./family.js";
 import { ageOn } from "../lib/age.js";
-import { loadDuesBandsByYear, computeMemberDuesInfo } from "./duesCalc.js";
+import { loadDuesContext, computeMemberDuesInfo } from "./duesCalc.js";
 import { matchesAllWords } from "../lib/search.js";
 import { optStr, szovegesSema, szovegesMezok } from "../lib/anyakonyvMezok.js";
 
@@ -42,6 +42,8 @@ const personCreateSchema = z.object({
   elhunytDatuma: z.string().optional().nullable(),
   megjegyzes: z.string().optional().nullable(),
   nyitoTartozas: z.number().min(0).optional(),
+  /** Folyó évi díjas hátralék-szabálynál: ettől az évtől számolunk elmaradást. */
+  hatralekKezdete: z.number().int().min(1900).max(3000).optional().nullable(),
   gyulekezetId: z.string().min(1),
   foglalkozas: optStr,
   kereszteles: keresztelesSchema.optional().nullable(),
@@ -174,6 +176,8 @@ export async function personRoutes(app: FastifyInstance) {
         },
         positions: true,
         duesPayments: { where: { deletedAt: null }, orderBy: { ev: "desc" } },
+        duesEvStatuszok: { orderBy: { ev: "desc" } },
+        gyulekezet: { select: { hatralekAktualisDijon: true, hatralekMaxEv: true } },
         donations: { where: { deletedAt: null }, orderBy: { ev: "desc" } },
         burial: { include: { sirhely: { include: { parcella: { include: { cemetery: true } } } }, cemetery: true } },
         movingHistory: {
@@ -190,7 +194,7 @@ export async function personRoutes(app: FastifyInstance) {
     }
 
     const csalad = await getFamilyOverview(id);
-    const duesInfo = computeMemberDuesInfo(person, await loadDuesBandsByYear(person.gyulekezetId));
+    const duesInfo = computeMemberDuesInfo(person, await loadDuesContext(person.gyulekezetId));
     return { ...person, csalad, ...duesInfo };
   });
 
@@ -213,6 +217,7 @@ export async function personRoutes(app: FastifyInstance) {
         vallas: data.vallas ?? null,
         csaladiAllapot: data.csaladiAllapot ?? null,
         megjegyzes: data.megjegyzes ?? null,
+        hatralekKezdete: data.hatralekKezdete ?? null,
         gyulekezetId: data.gyulekezetId,
         foglalkozas: data.foglalkozas?.trim() || null,
       },
@@ -430,6 +435,7 @@ export async function personRoutes(app: FastifyInstance) {
           : {}),
         ...(data.megjegyzes !== undefined ? { megjegyzes: data.megjegyzes } : {}),
         ...(data.nyitoTartozas !== undefined ? { nyitoTartozas: data.nyitoTartozas } : {}),
+        ...(data.hatralekKezdete !== undefined ? { hatralekKezdete: data.hatralekKezdete } : {}),
         ...(data.foglalkozas !== undefined ? { foglalkozas: data.foglalkozas?.trim() || null } : {}),
       },
     });

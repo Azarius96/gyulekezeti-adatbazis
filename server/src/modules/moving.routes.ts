@@ -281,7 +281,11 @@ export async function movingRoutes(app: FastifyInstance) {
         data: { vege: new Date() },
       });
 
-      await tx.person.update({ where: { id: existing.personId }, data: { gyulekezetId: celGyulekezetId } });
+      // az új gyülekezetben a korábbi évekre nincs hátralék (folyó évi díjas szabálynál sem)
+      await tx.person.update({
+        where: { id: existing.personId },
+        data: { gyulekezetId: celGyulekezetId, hatralekKezdete: new Date().getFullYear() },
+      });
 
       await tx.householdMember.create({
         data: { householdId: household.id, personId: existing.personId, szerep: "EGYEB" },

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { getAccessibleGyulekezetIds, canEditGyulekezet, isAdmin } from "../auth/scope.js";
 import { requireAuth } from "../auth/plugin.js";
-import { loadDuesBandsByYear, computeMemberDuesInfo } from "./duesCalc.js";
+import { loadDuesContext, computeMemberDuesInfo, DIJ_SZEMELY_SELECT } from "./duesCalc.js";
 import { ageOn } from "../lib/age.js";
 import { kapcsolatokHaztartasbol, hazassagokHaztartasbol } from "./family.js";
 import { matchesAllWords } from "../lib/search.js";
@@ -15,7 +15,6 @@ const memberPersonSelect = {
   keresztnev: true,
   nem: true,
   csaladiAllapot: true,
-  szuletesiDatum: true,
   elhunyt: true,
   vallas: true,
   nyitoTartozas: true,
@@ -23,7 +22,7 @@ const memberPersonSelect = {
   marriagesB: { where: { vege: null }, select: { kulsoHazastarsVallasa: true, masVallasu: true } },
   positions: { where: { vege: null }, select: { tisztseg: true } },
   confirmation: { select: { id: true } },
-  duesPayments: { where: { deletedAt: null }, select: { ev: true, osszeg: true } },
+  ...DIJ_SZEMELY_SELECT,
 } as const;
 
 interface HouseholdListQuery {
@@ -85,7 +84,7 @@ export async function householdRoutes(app: FastifyInstance) {
       return reply.code(403).send({ error: "Nincs jogosultság" });
     }
 
-    const bandsByYear = await loadDuesBandsByYear(household.gyulekezetId);
+    const duesContext = await loadDuesContext(household.gyulekezetId);
     const nevekbol = (await prisma.gyulekezet.findUnique({ where: { id: household.gyulekezetId }, select: { vegyesNevekbol: true } }))?.vegyesNevekbol ?? false;
     const vallasBesorolas = csaladVallasBesorolas(household.vallasTipusManualis, household.members.map((m) => m.person), { nevekbol });
 
@@ -115,7 +114,7 @@ export async function householdRoutes(app: FastifyInstance) {
       vallasIndok: vallasBesorolas.indok,
       members: household.members.map((m) => ({
         ...m,
-        ...computeMemberDuesInfo(m.person, bandsByYear),
+        ...computeMemberDuesInfo(m.person, duesContext),
         szulok: szuloLinkek.filter((l) => l.childId === m.personId).map((l) => l.parent),
         gyermekek: gyerekLinkek.filter((l) => l.parentId === m.personId).map((l) => l.child),
         nagyszulok: egyedi(
@@ -207,11 +206,11 @@ export async function householdRoutes(app: FastifyInstance) {
     }
 
     // gyülekezetenkénti korsáv-készletek cache-elve, hogy ne kérdezzük le minden háztartásnál újra
-    const bandsCache = new Map<string, Awaited<ReturnType<typeof loadDuesBandsByYear>>>();
+    const bandsCache = new Map<string, Awaited<ReturnType<typeof loadDuesContext>>>();
     async function getDuesBands(gyulekezetId: string) {
       let cached = bandsCache.get(gyulekezetId);
       if (!cached) {
-        cached = await loadDuesBandsByYear(gyulekezetId);
+        cached = await loadDuesContext(gyulekezetId);
         bandsCache.set(gyulekezetId, cached);
       }
       return cached;
@@ -221,7 +220,7 @@ export async function householdRoutes(app: FastifyInstance) {
     const result = [];
     for (const h of households) {
       const vallasBesorolas = csaladVallasBesorolas(h.vallasTipusManualis, h.members.map((m) => m.person), { nevekbol: nevekboliGyulekezetek.has(h.gyulekezetId) });
-      const bandsByYear = await getDuesBands(h.gyulekezetId);
+      const duesContext = await getDuesBands(h.gyulekezetId);
       const matching = matchingMembersByHousehold.get(h.id);
       const membersToShow = matching && matching.length > 0 ? matching : h.members;
       result.push({
@@ -236,7 +235,7 @@ export async function householdRoutes(app: FastifyInstance) {
         tagok: membersToShow.map((m) => ({
           ...m.person,
           szerep: m.szerep,
-          ...computeMemberDuesInfo(m.person, bandsByYear),
+          ...computeMemberDuesInfo(m.person, duesContext),
         })),
       });
     }

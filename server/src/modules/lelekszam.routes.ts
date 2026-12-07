@@ -4,7 +4,7 @@ import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../auth/plugin.js";
 import { canAccessGyulekezet } from "../auth/scope.js";
 import { computeEligibleVoters, suggestSigners } from "./valasztok.routes.js";
-import { getDuesBandsForYear, resolveDuesForYear } from "./duesCalc.js";
+import { getDuesBandsForYear, loadDuesContext, evAllapot, DIJ_SZEMELY_SELECT } from "./duesCalc.js";
 import { ageOn } from "../lib/age.js";
 import { csaladVallasBesorolas } from "../lib/vallasTipus.js";
 
@@ -57,12 +57,11 @@ async function egyhazfenntartoiAlapOsszeg(gyulekezetId: string, ev: number): Pro
  * számítanak ellenük, ugyanúgy, ahogy a rendszer más pontjain sem büntetjük a hiányzó adatot. */
 async function regotaNemFizetok(gyulekezetId: string, ev: number): Promise<number> {
   const evek = [ev - 4, ev - 3, ev - 2, ev - 1, ev];
-  const bandsByYear = new Map<number, Awaited<ReturnType<typeof getDuesBandsForYear>>>();
-  for (const y of evek) bandsByYear.set(y, await getDuesBandsForYear(gyulekezetId, y));
+  const ctx = await loadDuesContext(gyulekezetId);
 
   const persons = await prisma.person.findMany({
     where: { gyulekezetId, elhunyt: false },
-    select: { szuletesiDatum: true, duesPayments: { where: { deletedAt: null }, select: { ev: true, osszeg: true } } },
+    select: DIJ_SZEMELY_SELECT,
   });
 
   let count = 0;
@@ -71,11 +70,10 @@ async function regotaNemFizetok(gyulekezetId: string, ev: number): Promise<numbe
     let vanIsmertEv = false;
     let mindigTartozott = true;
     for (const y of evek) {
-      const dues = resolveDuesForYear(p.szuletesiDatum, y, bandsByYear.get(y)!);
-      if (!dues.ismertDijszabas || !dues.esedekesOsszeg || dues.esedekesOsszeg <= 0) continue;
+      const a = evAllapot(p, y, ctx);
+      if (a.allapot === "nem_esedekes") continue;
       vanIsmertEv = true;
-      const fizetve = p.duesPayments.filter((d) => d.ev === y).reduce((sum, d) => sum + Number(d.osszeg), 0);
-      if (fizetve + 0.01 >= dues.esedekesOsszeg) {
+      if (a.allapot === "rendezett") {
         mindigTartozott = false;
         break;
       }
