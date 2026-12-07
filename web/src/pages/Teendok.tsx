@@ -6,34 +6,13 @@ import { canEditGyulekezet } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { IconHistory, IconChevronDown, IconChevronRight } from "../components/icons";
 import { TeendoKovetkezo } from "../components/TeendoKovetkezo";
-
-type Allapot = "lejart" | "hamarosan" | "folyamatos" | "tavoli" | "teljesitve";
-
-interface TeendoStatus {
-  id: string;
-  cim: string;
-  rovidLeiras: string;
-  kanonHivatkozas: string;
-  reszletes: string;
-  hataridoDatum: string | null;
-  allapot: Allapot;
-  teljesitveDatuma: string | null;
-  kovetkezo: { cim: string; datum: string } | null;
-  elozoNincsTeljesitve: number | null;
-  link?: string;
-}
-
-interface TeendoGyulekezetGroup {
-  gyulekezetId: string;
-  gyulekezetNev: string;
-  teendok: TeendoStatus[];
-}
+import { teendoDatum as formatDate, type TeendoAllapot as Allapot, type TeendoGyulekezetGroup, type TeendoStatus } from "../lib/teendok";
 
 const allapotLabel: Record<Allapot, string> = {
   lejart: "lejárt · nincs teljesítve",
   hamarosan: "hamarosan esedékes",
-  folyamatos: "folyamatos kötelezettség",
-  tavoli: "idén még ráér",
+  folyamatos: "nincs határidő",
+  tavoli: "még ráér",
   teljesitve: "teljesítve",
 };
 
@@ -45,8 +24,19 @@ const allapotTone: Record<Allapot, { borderColor: string; color: string }> = {
   teljesitve: { borderColor: "var(--color-primary)", color: "var(--color-primary-dark)" },
 };
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("hu-HU", { year: "numeric", month: "long", day: "numeric" });
+/** A nyilvántartás első éve; a jövő évi lista előre megtekinthető. */
+const ELSO_EV = 2026;
+
+/** Az év teendői hónapok szerint (a szerver határidő szerint rendezve küldi). */
+function honapokSzerint(teendok: TeendoStatus[]): [string, TeendoStatus[]][] {
+  const csoportok = new Map<string, TeendoStatus[]>();
+  for (const t of teendok) {
+    const nev = t.hataridoDatum
+      ? new Date(t.hataridoDatum).toLocaleDateString("hu-HU", { month: "long" })
+      : "Az év folyamán (nincs rögzített határidő)";
+    csoportok.set(nev, [...(csoportok.get(nev) ?? []), t]);
+  }
+  return [...csoportok];
 }
 
 export function Teendok() {
@@ -55,9 +45,12 @@ export function Teendok() {
   const [gyulekezetId] = useSelectedGyulekezet();
   const [groups, setGroups] = useState<TeendoGyulekezetGroup[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const idei = new Date().getFullYear();
+  const [ev, setEv] = useState(idei);
+  const evek = Array.from({ length: idei + 2 - ELSO_EV }, (_, i) => ELSO_EV + i);
 
   function load() {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ ev: String(ev) });
     if (gyulekezetId) params.set("gyulekezetId", gyulekezetId);
     api
       .get<TeendoGyulekezetGroup[]>(`/api/teendok?${params.toString()}`)
@@ -65,7 +58,7 @@ export function Teendok() {
       .catch(() => setError("Nem sikerült betölteni a teendőket"));
   }
 
-  useEffect(load, [gyulekezetId]);
+  useEffect(load, [gyulekezetId, ev]);
 
   return (
     <div className="stack">
@@ -73,8 +66,15 @@ export function Teendok() {
         <div>
           <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Törvényben előírt teendők</h1>
           <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
-            A Romániai Református Egyház törvénytára alapján évente esedékes egyházközségi kötelezettségek.
+            A Romániai Református Egyház törvénytára alapján esedékes egyházközségi kötelezettségek. Az ismétlődő teendők minden évben újra megjelennek.
           </p>
+        </div>
+        <div className="row" style={{ gap: 6 }}>
+          {evek.map((e) => (
+            <button key={e} className={`btn btn-sm ${e === ev ? "" : "btn-secondary"}`} aria-pressed={e === ev} onClick={() => setEv(e)}>
+              {e}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -83,18 +83,23 @@ export function Teendok() {
       {groups.map((g) => (
         <div key={g.gyulekezetId} className="stack">
           {groups.length > 1 && <h2 style={{ fontSize: "var(--font-size-lg)", margin: "8px 0 0" }}>{g.gyulekezetNev}</h2>}
-          <div className="stack" style={{ gap: 10 }}>
-            {g.teendok.map((t) => (
-              <TeendoCard
-                key={t.id}
-                teendo={t}
-                gyulekezetId={g.gyulekezetId}
-                canEdit={canEditGyulekezet(user, g.gyulekezetId)}
-                onChanged={load}
-                onNavigate={navigate}
-              />
-            ))}
-          </div>
+          {honapokSzerint(g.teendok).map(([honap, lista]) => (
+            <section key={honap} className="stack" style={{ gap: 10 }}>
+              <h3 style={{ fontSize: "var(--font-size-base)", margin: "8px 0 0", color: "var(--color-text-muted)" }}>
+                {honap.charAt(0).toUpperCase() + honap.slice(1)}
+              </h3>
+              {lista.map((t) => (
+                <TeendoCard
+                  key={`${g.gyulekezetId}-${t.id}-${t.ev}`}
+                  teendo={t}
+                  gyulekezetId={g.gyulekezetId}
+                  canEdit={canEditGyulekezet(user, g.gyulekezetId)}
+                  onChanged={load}
+                  onNavigate={navigate}
+                />
+              ))}
+            </section>
+          ))}
         </div>
       ))}
     </div>
@@ -114,16 +119,16 @@ function TeendoCard({
   onChanged: () => void;
   onNavigate: (to: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(teendo.allapot === "lejart" || teendo.allapot === "hamarosan");
+  const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
 
   async function toggleDone() {
     setSaving(true);
     try {
       if (teendo.allapot === "teljesitve") {
-        await api.delete(`/api/teendok/${teendo.id}/teljesit?gyulekezetId=${gyulekezetId}`);
+        await api.delete(`/api/teendok/${teendo.id}/teljesit?gyulekezetId=${gyulekezetId}&ev=${teendo.ev}`);
       } else {
-        await api.post(`/api/teendok/${teendo.id}/teljesit`, { gyulekezetId });
+        await api.post(`/api/teendok/${teendo.id}/teljesit`, { gyulekezetId, ev: teendo.ev });
       }
       onChanged();
     } finally {
@@ -156,7 +161,10 @@ function TeendoCard({
           </span>
           <span style={{ flex: 1 }}>
             <strong>{teendo.cim}</strong>
-            <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{teendo.rovidLeiras}</div>
+            <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+              {teendo.hataridoDatum ? `Határidő: ${formatDate(teendo.hataridoDatum)} · ` : ""}
+              {teendo.gyakorisag}
+            </div>
             <TeendoKovetkezo teendo={teendo} />
           </span>
           {expanded ? <IconChevronDown style={{ width: 18, height: 18, flexShrink: 0 }} /> : <IconChevronRight style={{ width: 18, height: 18, flexShrink: 0 }} />}
@@ -168,11 +176,7 @@ function TeendoCard({
 
       {expanded && (
         <div className="stack" style={{ gap: 10, paddingLeft: 4, borderTop: "1px solid var(--color-border)", paddingTop: 10 }}>
-          {teendo.hataridoDatum && (
-            <div>
-              <strong>Határidő:</strong> {formatDate(teendo.hataridoDatum)}
-            </div>
-          )}
+          <div>{teendo.rovidLeiras}</div>
           {teendo.teljesitveDatuma && (
             <div style={{ color: "var(--color-text-muted)" }}>Teljesítve: {formatDate(teendo.teljesitveDatuma)}</div>
           )}

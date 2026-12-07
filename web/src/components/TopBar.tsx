@@ -7,6 +7,7 @@ import { paymentDaysLeft, isStatsOnly } from "../lib/types";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
 import { IconSearch, IconBell, IconLogout, IconHeart, IconMenu } from "./icons";
 import { TeendoKovetkezo } from "./TeendoKovetkezo";
+import type { TeendoGyulekezetGroup, TeendoStatus } from "../lib/teendok";
 import { szemelyNev } from "../lib/nev";
 
 const SUPPORT_URL = "https://revolut.me/laszlo37zx";
@@ -27,25 +28,6 @@ interface PendingEvent {
   datuma: string;
   szint: "HELYI" | "MEGYEI" | "KERULETI";
   gyulekezet: { nev: string } | null;
-}
-
-interface TeendoStatus {
-  id: string;
-  cim: string;
-  rovidLeiras: string;
-  kanonHivatkozas: string;
-  reszletes: string;
-  hataridoDatum: string | null;
-  allapot: "lejart" | "hamarosan" | "folyamatos" | "tavoli" | "teljesitve";
-  kovetkezo: { cim: string; datum: string } | null;
-  elozoNincsTeljesitve: number | null;
-  link?: string;
-}
-
-interface TeendoGyulekezetGroup {
-  gyulekezetId: string;
-  gyulekezetNev: string;
-  teendok: TeendoStatus[];
 }
 
 interface IncomingMovingPerson {
@@ -416,7 +398,7 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
                         )}
                         {g.teendok.map((t) => (
                           <TeendoRow
-                            key={t.id}
+                            key={`${t.id}-${t.ev}`}
                             teendo={t}
                             gyulekezetId={g.gyulekezetId}
                             onDone={() => {
@@ -623,10 +605,10 @@ function TeendoRow({
   const [expanded, setExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  async function markDone(ev?: number) {
+  async function markDone(alkalom: { id: string; ev: number }) {
     setSaving(true);
     try {
-      await api.post(`/api/teendok/${teendo.id}/teljesit`, { gyulekezetId, ev });
+      await api.post(`/api/teendok/${alkalom.id}/teljesit`, { gyulekezetId, ev: alkalom.ev });
       onDone();
     } finally {
       setSaving(false);
@@ -676,20 +658,20 @@ function TeendoRow({
         <div className="stack" style={{ gap: 8, padding: "4px 6px 2px" }}>
           <div style={{ fontSize: 13, color: "var(--color-text-muted)", whiteSpace: "pre-line" }}>{teendo.reszletes}</div>
           <div style={{ fontSize: 12, color: "var(--color-text-muted)", fontStyle: "italic" }}>{teendo.kanonHivatkozas}</div>
-          <div className="row" style={{ gap: 6 }}>
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
             {teendo.link && (
               <button className="btn btn-secondary btn-sm" onClick={() => onNavigate(teendo.link!)}>
                 Ugrás az elvégzéshez
               </button>
             )}
-            <button className="btn btn-secondary btn-sm" disabled={saving} onClick={() => markDone()}>
+            <button className="btn btn-secondary btn-sm" disabled={saving} onClick={() => markDone(teendo)}>
               {saving ? "Mentés..." : "Megjelölöm teljesítettként"}
             </button>
-            {teendo.elozoNincsTeljesitve && (
-              <button className="btn btn-secondary btn-sm" disabled={saving} onClick={() => markDone(teendo.elozoNincsTeljesitve!)}>
-                A {teendo.elozoNincsTeljesitve}. évit jelölöm teljesítettnek
+            {teendo.elmaradt.map((e) => (
+              <button key={`${e.id}-${e.ev}`} className="btn btn-secondary btn-sm" disabled={saving} onClick={() => markDone(e)}>
+                Teljesítve volt: {e.nev}
               </button>
-            )}
+            ))}
           </div>
         </div>
       )}

@@ -1,18 +1,18 @@
-/** Egy teendő alatt: az elmaradt előző évi jelzése, illetve lejárat után a soron következő lépés. */
-export function TeendoKovetkezo({
-  teendo,
-}: {
-  teendo: { kovetkezo: { cim: string; datum: string } | null; elozoNincsTeljesitve: number | null };
-}) {
+import { teendoDatum, type TeendoStatus } from "../lib/teendok";
+
+/** Egy teendő alatt: a korábbi elmaradt alkalmak jelzése, illetve lejárat után a soron következő. */
+export function TeendoKovetkezo({ teendo }: { teendo: Pick<TeendoStatus, "kovetkezo" | "elmaradt"> }) {
+  const { elmaradt, kovetkezo } = teendo;
   return (
     <>
-      {teendo.elozoNincsTeljesitve && (
-        <div style={{ color: "var(--color-danger)", fontSize: 13, fontWeight: 600 }}>A {teendo.elozoNincsTeljesitve}. évi nincs teljesítve</div>
+      {elmaradt.length > 0 && (
+        <div style={{ color: "var(--color-danger)", fontSize: 13, fontWeight: 600 }}>
+          Nincs teljesítve: {elmaradt.length > 3 ? `${elmaradt.length} korábbi alkalom` : elmaradt.map((e) => e.nev).join(", ")}
+        </div>
       )}
-      {teendo.kovetkezo && (
+      {kovetkezo && (
         <div style={{ fontSize: 13, marginTop: 4 }}>
-          <strong>Következő teendő:</strong> {teendo.kovetkezo.cim} –{" "}
-          {new Date(teendo.kovetkezo.datum).toLocaleDateString("hu-HU", { year: "numeric", month: "long", day: "numeric" })}
+          <strong>Következő teendő:</strong> {kovetkezo.cim} – {teendoDatum(kovetkezo.datum)}
         </div>
       )}
     </>
