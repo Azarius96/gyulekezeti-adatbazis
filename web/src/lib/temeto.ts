@@ -21,11 +21,57 @@ export interface Sir {
   allapot: "lejart" | "hamarosan" | "ervenyes" | null;
   reszek: MegjegyzesResz[];
   gondozo: string | null;
+  /** A sírhely megjegyzésében felsorolt, temetésként nem rögzített nevek. */
+  bejegyzettek: BejegyzettNev[];
   keresoszoveg: string;
 }
 
+/** A temetői névjegyzékben a sírhelynél szereplő név, akinek nincs halálozási adata. */
+export interface BejegyzettNev {
+  nev: string;
+  szulEv: number | null;
+  /** Élő egyháztagnak fenntartott hely. */
+  elo: boolean;
+  megjegyzes: string | null;
+}
+
+export const ADAT_NELKUL = "A névjegyzékben halálozási adat nélkül";
+export const ELO_HELY = "Élő egyháztag helye";
+
+/** "NAGY SÁNDORNÉ SZ. IMRE ZSUZSA" -> "Nagy Sándorné sz. Imre Zsuzsa" (a már vegyes írásmódú név marad). */
+function nevIrasmod(nev: string): string {
+  if (nev !== nev.toLocaleUpperCase("hu")) return nev;
+  return nev
+    .toLocaleLowerCase("hu")
+    .replace(/(^|[\s(\-])(\p{L})/gu, (_, elotte: string, betu: string) => elotte + betu.toLocaleUpperCase("hu"))
+    .replace(/(^|\s)(Sz\.?|Ifj\.?|Id\.?|Özv\.?)(?=\s)/g, (_, elotte: string, rovid: string) => elotte + rovid.toLocaleLowerCase("hu"));
+}
+
+export function bejegyzettNevek(reszek: MegjegyzesResz[]): BejegyzettNev[] {
+  return reszek
+    .filter((r) => r.kulcs === ADAT_NELKUL || r.kulcs === ELO_HELY)
+    .flatMap((r) =>
+      // a nevek vesszővel elválasztva, nagybetűsen kezdődnek; a név utáni megjegyzés "—" után áll
+      r.ertek.split(/,\s*(?=\p{Lu}{2})/u).map((tetel) => {
+        const [elol, ...utana] = tetel.split(" — ");
+        const szul = elol.match(/\(sz\.\s*(\d{4})[^)]*\)/);
+        return {
+          nev: nevIrasmod(elol.replace(/\s*\(sz\.[^)]*\)/, "").trim()),
+          szulEv: szul ? Number(szul[1]) : null,
+          elo: r.kulcs === ELO_HELY,
+          megjegyzes: utana.join(" — ") || null,
+        };
+      })
+    )
+    // családnév-bejegyzés és olvashatatlan felirat nem személy
+    .filter((n) => n.nev && !/familia|család|kiolvashatatlan/i.test(n.nev));
+}
+
 export interface Nyugvo {
-  burial: BurialData;
+  id: string;
+  /** null: nincs temetésként rögzítve, csak a sírhely névjegyzékében szerepel. */
+  burial: BurialData | null;
+  bejegyzett: BejegyzettNev | null;
   nev: string;
   cemetery: CemeteryData;
   sir: Sir | null;
@@ -80,9 +126,13 @@ export function temetesSzam(c: CemeteryData): number {
 
 export const sirhelySzam = (c: CemeteryData) => c.parcellak.reduce((s, p) => s + p.sirhelyek.length, 0);
 
-/** A temetők sorrendje: a parcellákra osztottak, utánuk a parcella nélküliek, végül a sírhely nélküli lista. */
+/** Az ismeretlen helyen nyugvókat összefogó "temető" neve. */
+export const ISMERETLEN = "Ismeretlen";
+
+/** A temetők sorrendje: előbb a gyülekezet sajátjai (parcellás, parcella nélküli, sírhely nélküli), utánuk a máshol
+ * lévők, végül az ismeretlen hely. */
 export function temetoSorrend(a: CemeteryData, b: CemeteryData): number {
-  const rang = (c: CemeteryData) => (parcellazott(c) ? 0 : sirhelySzam(c) > 0 ? 1 : 2);
+  const rang = (c: CemeteryData) => (c.kulso ? (c.nev === ISMERETLEN ? 4 : 3) : parcellazott(c) ? 0 : sirhelySzam(c) > 0 ? 1 : 2);
   return rang(a) - rang(b) || temetesSzam(b) - temetesSzam(a) || a.nev.localeCompare(b.nev, "hu");
 }
 
@@ -138,7 +188,7 @@ export function temetoAdatok(cemeteries: CemeteryData[], most = new Date()): { s
   const nyugvok: Nyugvo[] = [];
   const felvesz = (burial: BurialData, cemetery: CemeteryData, sir: Sir | null) => {
     const nev = szemelyNev(burial.person);
-    nyugvok.push({ burial, nev, cemetery, sir, keresoszoveg: ekezetNelkul(nev) });
+    nyugvok.push({ id: burial.id, burial, bejegyzett: null, nev, cemetery, sir, keresoszoveg: ekezetNelkul(nev) });
   };
 
   for (const cemetery of cemeteries) {
@@ -155,10 +205,17 @@ export function temetoAdatok(cemeteries: CemeteryData[], most = new Date()): { s
           allapot: !lejarat ? null : new Date(lejarat) < most ? "lejart" : new Date(lejarat) <= hatar ? "hamarosan" : "ervenyes",
           reszek,
           gondozo: reszek.find((r) => r.kulcs === "Gondozó")?.ertek ?? megvaltok.find((n) => n !== "Ismeretlen") ?? null,
+          bejegyzettek: bejegyzettNevek(reszek),
           keresoszoveg: ekezetNelkul([sirhely.jelzes, sirhely.megjegyzes ?? "", ...megvaltok].join(" ")),
         };
         sirok.push(sir);
         for (const burial of sirhely.burials) felvesz(burial, cemetery, sir);
+        // aki ebben a sírban temetésként is szerepel, nem jelenik meg kétszer
+        const eltemetett = new Set(sirhely.burials.map((b) => ekezetNelkul(szemelyNev(b.person))));
+        sir.bejegyzettek = sir.bejegyzettek.filter((n) => !eltemetett.has(ekezetNelkul(n.nev)));
+        sir.bejegyzettek.forEach((n, i) =>
+          nyugvok.push({ id: `${sirhely.id}-${i}`, burial: null, bejegyzett: n, nev: n.nev, cemetery, sir, keresoszoveg: ekezetNelkul(n.nev) })
+        );
       }
     }
     for (const burial of cemetery.burials ?? []) felvesz(burial, cemetery, null);

@@ -554,6 +554,8 @@ model Cemetery {
   telekkonyvSzam String?
   helyrajziSzam  String?
   teruletNm      Int?
+  // Nem a gyülekezet temetője: máshol (más felekezet temetője, másik település), illetve ismeretlen helyen nyugvók.
+  kulso          Boolean    @default(false)
   parcellak      Parcella[]
   // Parcellákra nem osztott temető: a temetés közvetlenül a temetőhöz kapcsolódik (sírhely nélkül).
   burials        Burial[]

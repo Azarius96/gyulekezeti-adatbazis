@@ -54,6 +54,8 @@ export interface CemeteryData {
   telekkonyvSzam: string | null;
   helyrajziSzam: string | null;
   teruletNm: number | null;
+  /** Nem a gyülekezet temetője (máshol, illetve ismeretlen helyen nyugvók). */
+  kulso?: boolean;
   parcellak: ParcellaData[];
   /** Közvetlenül a temetőhöz rögzített (parcella/sírhely nélküli) temetések. */
   burials?: BurialData[];

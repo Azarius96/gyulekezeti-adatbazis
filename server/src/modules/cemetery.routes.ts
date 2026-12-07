@@ -189,6 +189,7 @@ export async function cemeteryRoutes(app: FastifyInstance) {
       telekkonyvSzam: z.string().optional().nullable(),
       helyrajziSzam: z.string().optional().nullable(),
       teruletNm: z.number().int().positive().optional().nullable(),
+      kulso: z.boolean().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
@@ -210,6 +211,7 @@ export async function cemeteryRoutes(app: FastifyInstance) {
       telekkonyvSzam: z.string().optional().nullable(),
       helyrajziSzam: z.string().optional().nullable(),
       teruletNm: z.number().int().positive().optional().nullable(),
+      kulso: z.boolean().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
