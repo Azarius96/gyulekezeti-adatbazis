@@ -14,6 +14,9 @@ import { szovegesSema, szovegesMezok } from "../lib/anyakonyvMezok.js";
  * parcellákra (sorokra), azon belül sírhelyekre osztva. Egy sírhelyen több temetés is
  * történhet (sírbontás/újrafelhasználás, ld. szabályzat 6.§ b., 21.§).
  *
+ * Parcellákra nem osztott temetőben is lehetnek számozott sírhelyek: ezek egy üres jelzésű
+ * ("") parcellába kerülnek, amit a felület nem mutat parcellaként.
+ *
  * Kis gyülekezeteknek nem kötelező előre felépíteniük a teljes parcella/sírhely fát:
  * a temetés rögzítésekor a parcella és a sírhely "menet közben" (find-or-create) is
  * létrehozható, pusztán a jelzésük megadásával.
@@ -35,6 +38,20 @@ async function assertCanEditSirhely(user: Parameters<typeof canEditGyulekezet>[0
   const gyulekezetId = sirhely.parcella.cemetery.gyulekezetId;
   if (!isAdmin(user) && !canEditGyulekezet(user, gyulekezetId)) return null;
   return gyulekezetId;
+}
+
+/** Fel van-e osztva a temető (megnevezett) parcellákra. */
+async function vanParcellaja(cemeteryId: string): Promise<boolean> {
+  return (await prisma.parcella.count({ where: { cemeteryId, jelzes: { not: "" }, deletedAt: null } })) > 0;
+}
+
+/** A parcellákra nem osztott temető sírhelyeit összefogó, üres jelzésű parcella (szükség esetén létrejön). */
+function parcellaNelkuli(cemeteryId: string) {
+  return prisma.parcella.upsert({
+    where: { cemeteryId_jelzes: { cemeteryId, jelzes: "" } },
+    create: { cemeteryId, jelzes: "" },
+    update: { deletedAt: null },
+  });
 }
 
 /** Egy gyülekezet adott évben érvényes sírhelyár-generációja (a legfrissebb, ami még nem későbbi az évnél). */
@@ -258,18 +275,27 @@ export async function cemeteryRoutes(app: FastifyInstance) {
   // ---------- Sírhely ----------
 
   app.post("/api/temeto/sirhelyek", async (req, reply) => {
-    const schema = z.object({ parcellaId: z.string(), jelzes: z.string().min(1) });
+    // Parcellázott temetőben a parcella, parcella nélküliben a temető adandó meg.
+    const schema = z.object({ parcellaId: z.string().optional(), cemeteryId: z.string().optional(), jelzes: z.string().min(1) });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
-    const parcella = await prisma.parcella.findUnique({ where: { id: parsed.data.parcellaId }, select: { cemetery: { select: { gyulekezetId: true } } } });
-    if (!parcella) return reply.code(404).send({ error: "Nem található" });
+    if (!parsed.success || (!parsed.data.parcellaId && !parsed.data.cemeteryId)) return reply.code(400).send({ error: "Hibás adatok" });
     const user = req.currentUser!;
-    if (!isAdmin(user) && !canEditGyulekezet(user, parcella.cemetery.gyulekezetId)) {
-      return reply.code(403).send({ error: "Nincs jogosultság" });
+
+    let parcellaId = parsed.data.parcellaId;
+    if (parcellaId) {
+      const parcella = await prisma.parcella.findUnique({ where: { id: parcellaId }, select: { cemetery: { select: { gyulekezetId: true } } } });
+      if (!parcella) return reply.code(404).send({ error: "Nem található" });
+      if (!isAdmin(user) && !canEditGyulekezet(user, parcella.cemetery.gyulekezetId)) {
+        return reply.code(403).send({ error: "Nincs jogosultság" });
+      }
+    } else {
+      const cemeteryId = parsed.data.cemeteryId!;
+      if (!(await assertCanEditCemetery(user, cemeteryId))) return reply.code(403).send({ error: "Nincs jogosultság" });
+      if (await vanParcellaja(cemeteryId)) return reply.code(400).send({ error: "Ebben a temetőben a sírhelyhez a parcellát is meg kell adni" });
+      parcellaId = (await parcellaNelkuli(cemeteryId)).id;
     }
     try {
-      const sirhely = await prisma.sirhely.create({ data: parsed.data });
-      return sirhely;
+      return await prisma.sirhely.create({ data: { parcellaId, jelzes: parsed.data.jelzes } });
     } catch {
       return reply.code(400).send({ error: "Már létezik ilyen jelzésű sírhely ebben a parcellában" });
     }
@@ -318,8 +344,8 @@ export async function cemeteryRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const parcellaJelzes = parsed.data.parcellaJelzes?.trim() || null;
     const sirhelyJelzes = parsed.data.sirhelyJelzes?.trim() || null;
-    if (!!parcellaJelzes !== !!sirhelyJelzes) {
-      return reply.code(400).send({ error: "A parcellát és a sírhelyet együtt kell megadni (vagy egyiket sem)" });
+    if (parcellaJelzes && !sirhelyJelzes) {
+      return reply.code(400).send({ error: "A parcellához a sírhelyet is meg kell adni" });
     }
 
     const cemetery = await prisma.cemetery.findUnique({ where: { id: parsed.data.cemeteryId } });
@@ -339,13 +365,19 @@ export async function cemeteryRoutes(app: FastifyInstance) {
     const existingBurial = await prisma.burial.findUnique({ where: { personId: person.id } });
     if (existingBurial) return reply.code(400).send({ error: "Ennek a személynek már van rögzített temetése" });
 
+    if (sirhelyJelzes && !parcellaJelzes && (await vanParcellaja(cemetery.id))) {
+      return reply.code(400).send({ error: "Ebben a temetőben a sírhelyhez a parcellát is meg kell adni" });
+    }
+
     let sirhelyId: string | null = null;
-    if (parcellaJelzes && sirhelyJelzes) {
-      const parcella = await prisma.parcella.upsert({
-        where: { cemeteryId_jelzes: { cemeteryId: parsed.data.cemeteryId, jelzes: parcellaJelzes } },
-        create: { cemeteryId: parsed.data.cemeteryId, jelzes: parcellaJelzes },
-        update: {},
-      });
+    if (sirhelyJelzes) {
+      const parcella = parcellaJelzes
+        ? await prisma.parcella.upsert({
+            where: { cemeteryId_jelzes: { cemeteryId: cemetery.id, jelzes: parcellaJelzes } },
+            create: { cemeteryId: cemetery.id, jelzes: parcellaJelzes },
+            update: {},
+          })
+        : await parcellaNelkuli(cemetery.id);
       const sirhely = await prisma.sirhely.upsert({
         where: { parcellaId_jelzes: { parcellaId: parcella.id, jelzes: sirhelyJelzes } },
         create: { parcellaId: parcella.id, jelzes: sirhelyJelzes },

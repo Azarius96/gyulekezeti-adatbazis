@@ -155,14 +155,17 @@ export function reszfizetesSzoveg(fizetett: number, esedekes: number | null, hia
   return `részben fizetett: ${fizetett} / ${esedekes ?? "?"} lej (hátralék: ${hianyzo} lej)`;
 }
 
-/** Egy temetés helye szövegesen - parcellázott temetőben "Temető, parcella/sírhely", egyébként csak a temető neve. */
+/** Egy temetés helye szövegesen - parcellázott temetőben "Temető, parcella/sírhely", parcella nélküli (üres
+ * jelzésű parcella) temetőben "Temető, N. sírhely", sírhely nélkül csak a temető neve. */
 export function burialHelye(b: { sirhely: { jelzes: string; parcella: { jelzes: string; cemetery: { nev: string } } } | null; cemetery?: { nev: string } | null }): {
   temeto: string;
   szoveg: string;
 } {
   if (b.sirhely) {
     const temeto = b.sirhely.parcella.cemetery.nev;
-    return { temeto, szoveg: `${temeto}, ${b.sirhely.parcella.jelzes}/${b.sirhely.jelzes}` };
+    const { parcella, jelzes } = b.sirhely;
+    const hely = parcella.jelzes ? `${parcella.jelzes}/${jelzes}` : /^\d+$/.test(jelzes) ? `${jelzes}. sírhely` : jelzes;
+    return { temeto, szoveg: `${temeto}, ${hely}` };
   }
   const temeto = b.cemetery?.nev ?? "";
   return { temeto, szoveg: temeto };

@@ -160,7 +160,7 @@ async function listTrash(accessible: string[] | "ALL"): Promise<TrashItem[]> {
       entity: "Parcella",
       id: p.id,
       deletedAt: p.deletedAt!.toISOString(),
-      label: `${p.jelzes} (${p.cemetery.nev})`,
+      label: `${p.jelzes || "Parcella nélküli sírhelyek"} (${p.cemetery.nev})`,
       gyulekezetId: p.cemetery.gyulekezetId,
       gyulekezetNev: p.cemetery.nev,
     });

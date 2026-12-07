@@ -4,10 +4,7 @@ import { api } from "../lib/api";
 import { DateInput } from "./DateInput";
 import { MezoLista, HALOTTI_MEZOK, uresErtekek, torzsBol } from "./AnyakonyviMezok";
 import { szemelyNev } from "../lib/nev";
-
-/** Ennyi hónapon belül lejáró sírhelymegváltásokat jelezzük előre, hogy legyen idő
- * a megújításról dönteni vagy - lejárat után - a sírhelyet a szabályzat szerint kezelni. */
-export const LEJARAT_ELORE_JELZES_HONAP = 12;
+import { LEJARAT_ELORE_JELZES_HONAP, temetoSorrend } from "../lib/temeto";
 
 export interface PersonRef {
   id: string;
@@ -73,7 +70,7 @@ export function useCemeteries(gyulekezetId: string) {
     }
     api
       .get<CemeteryData[]>(`/api/temeto?gyulekezetId=${gyulekezetId}`)
-      .then(setCemeteries)
+      .then((lista) => setCemeteries(lista.sort(temetoSorrend)))
       .catch(() => setCemeteries([]));
   }, [gyulekezetId]);
   return cemeteries;
@@ -114,12 +111,17 @@ export function AddBurialForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cemeteries]);
 
+  const valasztottTemeto = cemeteries.find((c) => c.id === cemeteryId);
+  const parcellazott = valasztottTemeto?.parcellak.some((p) => p.jelzes !== "") ?? false;
+  // Parcellák nélküli temetőben a parcella mező nem látszik, a beírt értéke sem számít
+  const parcella = parcellazott ? parcellaJelzes : "";
+
   const matchedSirhely = useMemo(() => {
     const norm = (s: string) => s.trim().toLowerCase();
     const cemetery = cemeteries.find((c) => c.id === cemeteryId);
-    const parcella = cemetery?.parcellak.find((p) => norm(p.jelzes) === norm(parcellaJelzes));
-    return parcella?.sirhelyek.find((s) => norm(s.jelzes) === norm(sirhelyJelzes)) ?? null;
-  }, [cemeteries, cemeteryId, parcellaJelzes, sirhelyJelzes]);
+    const talalt = cemetery?.parcellak.find((p) => norm(p.jelzes) === norm(parcella));
+    return talalt?.sirhelyek.find((s) => norm(s.jelzes) === norm(sirhelyJelzes)) ?? null;
+  }, [cemeteries, cemeteryId, parcella, sirhelyJelzes]);
 
   const occupied = matchedSirhely !== null && matchedSirhely.burials.length > 0;
   const latestPurchase = matchedSirhely?.purchases[0] ?? null;
@@ -141,8 +143,8 @@ export function AddBurialForm({
       setError("Előbb vegyen fel legalább egy temetőt");
       return;
     }
-    if (!!parcellaJelzes.trim() !== !!sirhelyJelzes.trim()) {
-      setError("A parcellát és a sírhelyet együtt adja meg - vagy mindkettőt hagyja üresen, ha a temető nincs parcellákra osztva");
+    if (parcellazott && !!parcella.trim() !== !!sirhelyJelzes.trim()) {
+      setError("A parcellát és a sírhelyet együtt adja meg - vagy mindkettőt hagyja üresen, ha a sír helye nem ismert");
       return;
     }
     if (occupied && !elfogadva) {
@@ -155,7 +157,7 @@ export function AddBurialForm({
       await api.post("/api/temeto/burials", {
         personId,
         cemeteryId,
-        parcellaJelzes,
+        parcellaJelzes: parcella,
         sirhelyJelzes,
         datuma,
         elhunytDatuma,
@@ -199,13 +201,15 @@ export function AddBurialForm({
             ))}
           </select>
         </div>
-        <div className="field">
-          <label>Parcella (nem kötelező)</label>
-          <input list="parcella-list" value={parcellaJelzes} onChange={(e) => setParcellaJelzes(e.target.value)} placeholder="pl. A sor" />
-          <datalist id="parcella-list">
-            {cemeteries.find((c) => c.id === cemeteryId)?.parcellak.map((p) => <option key={p.id} value={p.jelzes} />)}
-          </datalist>
-        </div>
+        {parcellazott && (
+          <div className="field">
+            <label>Parcella (nem kötelező)</label>
+            <input list="parcella-list" value={parcellaJelzes} onChange={(e) => setParcellaJelzes(e.target.value)} placeholder="pl. III" />
+            <datalist id="parcella-list">
+              {valasztottTemeto?.parcellak.filter((p) => p.jelzes).map((p) => <option key={p.id} value={p.jelzes} />)}
+            </datalist>
+          </div>
+        )}
         <div className="field">
           <label>Sírhely (nem kötelező)</label>
           <input value={sirhelyJelzes} onChange={(e) => setSirhelyJelzes(e.target.value)} placeholder="pl. 12-es sírhely" />
@@ -217,8 +221,7 @@ export function AddBurialForm({
       </div>
 
       <p style={{ margin: 0, color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-        Ha a temető nincs parcellákra osztva, a parcellát és a sírhelyet hagyja üresen - ilyenkor a temetés közvetlenül a
-        temetőhöz kerül.
+        Ha a sír helye nem ismert, hagyja üresen - ilyenkor a temetés közvetlenül a temetőhöz kerül.
       </p>
 
       {occupied && (
