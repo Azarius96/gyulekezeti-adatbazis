@@ -6,7 +6,7 @@ import { usePaymentSession } from "../context/PaymentSessionContext";
 import { SzerepRokonok } from "../components/Rokonok";
 import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
 import { Csoport } from "../components/Csoport";
-import { MezoLista, AnyakonyviReszletek, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, ertekekBol, torzsBol } from "../components/AnyakonyviMezok";
+import { MezoLista, AnyakonyviReszletek, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, ertekekBol, torzsBol, SzuloMezok, SZULO_MEZOK, szulokNelkul, szulokBol, szulokkal } from "../components/AnyakonyviMezok";
 import { useCsaladSzerkeszto } from "../components/CsaladSzerkeszto";
 import { SzerepKerdes, type SzerepKerdesAdat, type HaztartasiSzerep } from "../components/SzerepKerdes";
 import { memberHighlight, KEDVEZMENY_FG, canEditGyulekezet, tartozasSzoveg, burialHelye, type FamilyPersonRef, type PersonDetail as PersonDetailType } from "../lib/types";
@@ -124,6 +124,8 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
   // Anyakönyvi bejegyzések: a papír anyakönyv összes mezője (ld. components/AnyakonyviMezok.tsx)
   const [keresztelesErt, setKeresztelesErt] = useState(() => ertekekBol(KERESZTELES_MEZOK, person.baptism));
   const [konfirmacioErt, setKonfirmacioErt] = useState(() => ertekekBol(KONFIRMACIO_MEZOK, person.confirmation));
+  const [kezdoSzulok] = useState(() => szulokBol(SZULO_MEZOK, person.baptism, person.confirmation));
+  const [szulokErt, setSzulokErt] = useState(kezdoSzulok);
   const [foglalkozas, setFoglalkozas] = useState(person.foglalkozas ?? "");
 
   const csalad = useCsaladSzerkeszto(person, szuletesiDatum || null);
@@ -170,8 +172,12 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
         nyitoTartozas: Number(nyitoTartozas) || 0,
         ...(person.gyulekezet?.hatralekAktualisDijon ? { hatralekKezdete: hatralekKezdete ? Number(hatralekKezdete) : null } : {}),
         foglalkozas: foglalkozas.trim() || null,
-        ...(keresztelesErt.datuma ? { kereszteles: torzsBol(KERESZTELES_MEZOK, keresztelesErt) } : {}),
-        ...(konfirmacioErt.datuma ? { konfirmacio: torzsBol(KONFIRMACIO_MEZOK, konfirmacioErt) } : {}),
+        ...(keresztelesErt.datuma
+          ? { kereszteles: torzsBol(KERESZTELES_MEZOK, szulokkal(keresztelesErt, szulokErt, kezdoSzulok, !!person.baptism)) }
+          : {}),
+        ...(konfirmacioErt.datuma
+          ? { konfirmacio: torzsBol(KONFIRMACIO_MEZOK, szulokkal(konfirmacioErt, szulokErt, kezdoSzulok, !!person.confirmation)) }
+          : {}),
       });
       await csalad.alkalmaz();
       const teljesCim = cimValtozott && telepules.trim() && utca.trim() && hazszam.trim();
@@ -336,11 +342,20 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
       </SzerkesztoSzekcio>
 
       <SzerkesztoSzekcio cim="Anyakönyvi adatok" leiras="Keresztelés és konfirmáció a papír anyakönyv szerint" szin="narancs" ikon={IconBook}>
+      <h3 className="szekcio-alcim">Szülők</h3>
+      <SzuloMezok
+        ertekek={szulokErt}
+        kezdo={kezdoSzulok}
+        onChange={setSzulokErt}
+        keresztelesDatum={keresztelesErt.datuma}
+        konfirmacioDatum={konfirmacioErt.datuma}
+      />
+
       <h3 className="szekcio-alcim">Keresztelés (keresztelési anyakönyv)</h3>
-      <MezoLista defs={KERESZTELES_MEZOK} ertekek={keresztelesErt} datumKell onChange={setKeresztelesErt} />
+      <MezoLista defs={szulokNelkul(KERESZTELES_MEZOK)} ertekek={keresztelesErt} datumKell onChange={setKeresztelesErt} />
 
       <h3 className="szekcio-alcim">Konfirmáció (konfirmáltak anyakönyve)</h3>
-      <MezoLista defs={KONFIRMACIO_MEZOK} ertekek={konfirmacioErt} datumKell onChange={setKonfirmacioErt} />
+      <MezoLista defs={szulokNelkul(KONFIRMACIO_MEZOK)} ertekek={konfirmacioErt} datumKell onChange={setKonfirmacioErt} />
 
       </SzerkesztoSzekcio>
 

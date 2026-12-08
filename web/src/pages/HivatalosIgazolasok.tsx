@@ -9,7 +9,7 @@ import { DateInput } from "../components/DateInput";
 import { IconChevronDown, IconChevronRight } from "../components/icons";
 import { age as computeAge } from "../lib/age";
 import { szemelyNev } from "../lib/nev";
-import { MezoLista, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, ertekekBol, torzsBol, type Ertekek, type MezoDef } from "../components/AnyakonyviMezok";
+import { MezoLista, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, szulokBol, torzsBol, type Ertekek, type MezoDef } from "../components/AnyakonyviMezok";
 
 type Tipus =
   | "kereszteles"
@@ -511,8 +511,13 @@ export function HivatalosIgazolasok() {
         setElhalalozasDatum(p.elhunytDatuma?.slice(0, 10) ?? "");
         setTemetesDatum(p.burial?.datuma?.slice(0, 10) ?? "");
         setTemetoNev(p.burial ? burialHelye(p.burial).temeto : "");
-        const rekordok = { kereszteles: p.baptism, konfirmacio: p.confirmation, temetes: p.burial as unknown as Record<string, unknown> | null };
-        setSzemelyek(Object.fromEntries(Object.entries(rekordok).map(([t, r]) => [t, ertekekBol(SZEMELY_MEZOK[t as Tipus]!, r)])));
+        // Ami az adott bejegyzésben üres, azt a szülőknél a másik bejegyzésekből vesszük (egy apa, egy anya)
+        const temetes = p.burial as unknown as Record<string, unknown> | null;
+        setSzemelyek({
+          kereszteles: szulokBol(SZEMELY_MEZOK.kereszteles!, p.baptism, p.confirmation),
+          konfirmacio: szulokBol(SZEMELY_MEZOK.konfirmacio!, p.confirmation, p.baptism),
+          temetes: szulokBol(SZEMELY_MEZOK.temetes!, temetes, p.baptism && { ...p.baptism, hazastarsNeve: null }, p.confirmation),
+        });
         return api.get<GyulekezetFejlec>(`/api/gyulekezetek/${p.gyulekezetId}`);
       })
       .then((g) => {
