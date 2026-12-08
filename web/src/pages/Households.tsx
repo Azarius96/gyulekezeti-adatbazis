@@ -17,6 +17,7 @@ import { SzerepKerdes, type SzerepKerdesAdat, type HaztartasiSzerep } from "../c
 import { MezoLista, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, uresErtekek, torzsBol } from "../components/AnyakonyviMezok";
 import { szemelyNev, szuletesiSorrend } from "../lib/nev";
 import { RENDEZESEK, szurRendez, legidosebbTag, legfiatalabbTag, szemelyRangsor, type SzuroBeallitas, type Rendezes } from "../lib/haztartasSzuro";
+import { nyomtatDokumentum } from "../lib/nyomtatas";
 
 interface HouseholdMemberTag {
   id: string;
@@ -123,31 +124,23 @@ function korosztalyPdf(households: HouseholdView[], cim: string, gyulekezetNev: 
     })
     .join("");
   const osszes = households.reduce((a, h) => a + h.tagok.length, 0);
-  const html = `<!doctype html><html lang="hu"><head><meta charset="utf-8"><title>${esc(cim)}</title><style>
-    @page { size: A4; margin: 14mm; }
-    body { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #000; }
+  nyomtatDokumentum({
+    cim: cim,
+    oldal: "size: A4; margin: 14mm;",
+    css: `
+    .lap { font-family: Arial, Helvetica, sans-serif; font-size: 11px; color: #000; }
     h1 { font-size: 16px; margin: 0 0 2px; } p { margin: 0 0 8px; color: #444; }
     table { width: 100%; border-collapse: collapse; }
     th { text-align: left; border-bottom: 1.5px solid #000; padding: 3px 4px; }
     td { padding: 2px 4px; border-bottom: 1px solid #ddd; vertical-align: top; } .r { text-align: right; white-space: nowrap; }
     tr.hh td { background: #eee; font-weight: bold; border-bottom: 1px solid #999; padding-top: 4px; }
     tbody { break-inside: avoid; }
-  </style></head><body>
+    `,
+    torzs: `
     <h1>${esc(cim)}</h1>
     <p>${gyulekezetNev ? esc(gyulekezetNev) + " · " : ""}${osszes} fő, ${households.length} háztartás · Kelt: ${fmt(new Date().toISOString())}</p>
-    <table><thead><tr><th>Név</th><th>Cím</th><th>Születési dátum</th><th class="r">Életkor</th></tr></thead>${sorok}</table>
-  </body></html>`;
-  const frame = document.createElement("iframe");
-  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument;
-  if (!doc || !frame.contentWindow) { frame.remove(); return; }
-  doc.open();
-  doc.write(html);
-  doc.close();
-  const win = frame.contentWindow;
-  win.onafterprint = () => frame.remove();
-  setTimeout(() => { win.focus(); win.print(); }, 200);
+    <table><thead><tr><th>Név</th><th>Cím</th><th>Születési dátum</th><th class="r">Életkor</th></tr></thead>${sorok}</table>`,
+  });
 }
 
 export function Households() {

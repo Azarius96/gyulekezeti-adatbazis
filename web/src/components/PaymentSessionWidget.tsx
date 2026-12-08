@@ -14,7 +14,7 @@ export function PaymentSessionWidget() {
 
   return (
     <div
-      className="card"
+      className="card no-print"
       style={{
         position: "fixed",
         right: 16,

@@ -676,7 +676,7 @@ a.row:active,
    maga görgethetővé válik vízszintesen ahelyett, hogy az egész oldalt szétfeszítené. Az egyes
    oldalak saját overflow-x:auto csomagolása (ahol van) elsőbbséget élvez, ez csak a többi,
    erre külön fel nem készített táblázatot védi. */
-@media (max-width: 700px) {
+@media screen and (max-width: 700px) {
   table {
     display: block;
     overflow-x: auto;
@@ -693,8 +693,20 @@ a.row:active,
   nav, header, .no-print {
     display: none !important;
   }
-  body {
+  /* a képernyőre szabott rögzített magasság és rugalmas elrendezés nyomtatásban elvágná a többoldalas iratot */
+  html, body, #root {
+    height: auto !important;
+  }
+  .app-keret, .app-keret > div {
+    display: block !important;
+    min-height: 0 !important;
+  }
+  /* a html háttere is (index.html), különben a lap alja sötét marad */
+  html, body {
     background: #fff !important;
+  }
+  body::before {
+    display: none !important;
   }
   main {
     max-width: none !important;

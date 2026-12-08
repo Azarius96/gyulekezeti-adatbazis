@@ -87,7 +87,7 @@ export interface FejlecAdatok extends GyulekezetCimAdatok {
   egyhazmegye?: { nev: string; nevRo?: string | null } | null;
 }
 
-/** A fejléc CSS-e: nyomtatási dokumentumba (iframe) ágyazandó a `fejlecHtml` mellé. */
+/** A fejléc CSS-e: nyomtatási dokumentumba ágyazandó a `fejlecHtml` mellé. */
 export const FEJLEC_CSS = `
   .lh { border-bottom: 1.5px solid #5a4a3a; padding-bottom: 5px; margin-bottom: 10px; font-size: 10.5px; line-height: 1.35; color: #222; }
   .lh .sor { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; align-items: center; }

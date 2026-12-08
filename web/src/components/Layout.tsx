@@ -90,7 +90,7 @@ export function Layout() {
   }
 
   return (
-    <div style={{ display: "flex", minHeight: "100vh" }}>
+    <div className="app-keret" style={{ display: "flex", minHeight: "100vh" }}>
       {mobileNavOpen && (
         <div
           onClick={() => setMobileNavOpen(false)}
@@ -231,7 +231,7 @@ export function Layout() {
         <TopBar onMenuClick={() => setMobileNavOpen((v) => !v)} />
         <main className="app-main" style={{ flex: 1, width: "100%", maxWidth: 1440, margin: "0 auto" }}>
           {user?.csakOlvaso && (
-            <p className="card" style={{ margin: "0 0 16px", color: "var(--color-text-muted)" }}>
+            <p className="card no-print" style={{ margin: "0 0 16px", color: "var(--color-text-muted)" }}>
               Csak olvasó teszt fiók: minden megtekinthető és kipróbálható, de a módosítások nem mentődnek.
             </p>
           )}

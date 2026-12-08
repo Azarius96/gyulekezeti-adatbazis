@@ -8,6 +8,7 @@ import { type GyulekezetCimAdatok } from "../lib/gyulekezetCim";
 import { FEJLEC_CSS, fejlecHtml, useGyulekezetLogo } from "../lib/gyulekezetLogo";
 import { SzerkesztoSzekcio } from "./SzerkesztoSzekcio";
 import { IconGift, IconUsers, IconHeart } from "./icons";
+import { nyomtatDokumentum } from "../lib/nyomtatas";
 
 interface Osszesito {
   kijelolt: number;
@@ -75,15 +76,18 @@ function nyomtat(alkalom: Alkalom & { onresz: number }, gyerekek: Gyerek[], gyul
   const igenyelt = gyerekek.filter((g) => g.igenyelt).length;
   const fizetett = gyerekek.filter((g) => g.fizetett);
   const befolyt = fizetett.reduce((sum, g) => sum + (g.fizetettOsszeg ?? 0), 0);
-  const html = `<!doctype html><html lang="hu"><head><meta charset="utf-8"><title>${esc(alkalom.nev)}</title><style>
-    @page { size: A4; margin: 14mm; }
-    body { font: 12px Arial, sans-serif; color: #111; }
+  nyomtatDokumentum({
+    cim: `Ajándékok – ${alkalom.nev}`,
+    oldal: "size: A4; margin: 14mm;",
+    css: `
+    .lap { font: 12px Arial, sans-serif; color: #111; }
     h1 { font-size: 18px; margin: 0 0 4px; } p { margin: 0 0 10px; color: #444; }
     table { border-collapse: collapse; width: 100%; } th, td { border: 1px solid #888; padding: 6px 8px; text-align: left; }
     th { background: #dfe6ee; } tr { page-break-inside: avoid; } .c { text-align: center; white-space: nowrap; } .r { text-align: right; white-space: nowrap; }
     .sum td { background: #f2f5f9; font-weight: bold; }
     ${FEJLEC_CSS}
-  </style></head><body>
+    `,
+    torzs: `
     ${fejlecHtml(gyulekezet, logoUrl)}
     <h1>Ajándékok – ${esc(alkalom.nev)}</h1>
     <p>${huDatum(alkalom.datum)} · önrész: ${lej(alkalom.onresz)} · ${gyerekek.length} gyerek · igényelt: ${igenyelt} · fizetett: ${fizetett.length} · befolyt: ${lej(befolyt)}</p>
@@ -92,24 +96,8 @@ function nyomtat(alkalom: Alkalom & { onresz: number }, gyerekek: Gyerek[], gyul
         (g, i) =>
           `<tr><td>${i + 1}</td><td>${esc(g.nev)}</td><td>${g.kor ?? ""}</td><td>${esc(g.cim)}</td><td class="c">${g.igenyelt ? "✔" : "☐"}</td><td class="r">${g.fizetett ? lej(g.fizetettOsszeg ?? 0) : "–"}</td><td class="c">☐</td></tr>`
       )
-      .join("")}<tr class="sum"><td></td><td>Összesen</td><td></td><td></td><td class="c">${igenyelt}</td><td class="r">${lej(befolyt)}</td><td></td></tr></tbody></table></body></html>`;
-  const frame = document.createElement("iframe");
-  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument;
-  if (!doc || !frame.contentWindow) {
-    frame.remove();
-    return;
-  }
-  doc.open();
-  doc.write(html);
-  doc.close();
-  const win = frame.contentWindow;
-  win.onafterprint = () => frame.remove();
-  setTimeout(() => {
-    win.focus();
-    win.print();
-  }, 250);
+      .join("")}<tr class="sum"><td></td><td>Összesen</td><td></td><td></td><td class="c">${igenyelt}</td><td class="r">${lej(befolyt)}</td><td></td></tr></tbody></table>`,
+  });
 }
 
 type AjandekPatch = { igenyelt?: boolean; fizetett?: boolean; fizetettOsszeg?: number | null };

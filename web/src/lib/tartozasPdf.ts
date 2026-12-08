@@ -1,4 +1,6 @@
 /** A tartozók nyomtatható (PDF-be menthető) kimutatása: összesítő, a részben fizetők nyugtaszámmal és dátummal, majd az összes tartozó cím szerint. */
+import { nyomtatDokumentum } from "./nyomtatas";
+
 interface PdfEv {
   ev: number;
   esedekesOsszeg: number;
@@ -66,9 +68,11 @@ export function tartozasPdf(tartozok: PdfTartozo[], evTol: number, evIg: number,
     })
     .join("");
 
-  const html = `<!doctype html><html lang="hu"><head><meta charset="utf-8"><title>Egyházfenntartói tartozások</title><style>
-    @page { size: A4 landscape; margin: 12mm; }
-    body { font-family: Arial, Helvetica, sans-serif; font-size: 10.5px; color: #000; }
+  nyomtatDokumentum({
+    cim: "Egyházfenntartói tartozások",
+    oldal: "size: A4 landscape; margin: 12mm;",
+    css: `
+    .lap { font-family: Arial, Helvetica, sans-serif; font-size: 10.5px; color: #000; }
     h1 { font-size: 18px; margin: 0 0 2px; } h2 { font-size: 13px; margin: 14px 0 5px; }
     p { margin: 0 0 6px; } .m { color: #555; font-size: 9.5px; }
     table { width: 100%; border-collapse: collapse; }
@@ -77,7 +81,8 @@ export function tartozasPdf(tartozok: PdfTartozo[], evTol: number, evIg: number,
     tr { break-inside: avoid; } thead { display: table-header-group; }
     table.sum { width: auto; margin: 6px 0 4px; } table.sum td, table.sum th { padding: 4px 12px; }
     .pb { break-before: page; }
-  </style></head><body>
+    `,
+    torzs: `
     <h1>Egyházfenntartói tartozások</h1>
     <p>${gyulekezetNev ? esc(gyulekezetNev) + " · " : ""}${evTol}–${evIg} · állapot: ${kelt}</p>
     <table class="sum"><thead><tr><th>Tartozók száma</th>${evek.map((ev) => `<th>${ev}. évi hiány</th>`).join("")}<th>Korábbi (nyitó) tartozás</th><th>Összes tartozás</th></tr></thead>
@@ -86,24 +91,6 @@ export function tartozasPdf(tartozok: PdfTartozo[], evTol: number, evIg: number,
     ${reszbenHtml}
     <h2 class="pb">${reszben.length ? "2" : "1"}. Az összes tartozó (cím szerint)</h2>
     <table><thead><tr><th>Név</th><th>Cím</th>${evek.map((ev) => `<th class="r">${ev}</th>`).join("")}<th class="r">Korábbi tartozás</th><th class="r">Összesen</th><th>Megjegyzés</th></tr></thead><tbody>${sorok}
-      <tr><td><b>Összesen</b></td><td></td>${evek.map((ev) => `<td class="r"><b>${szam(evOsszeg(ev))}</b></td>`).join("")}<td class="r"><b>${szam(nyito)}</b></td><td class="r"><b>${szam(osszes)}</b></td><td></td></tr></tbody></table>
-  </body></html>`;
-
-  const frame = document.createElement("iframe");
-  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-  document.body.appendChild(frame);
-  const doc = frame.contentDocument;
-  if (!doc || !frame.contentWindow) {
-    frame.remove();
-    return;
-  }
-  doc.open();
-  doc.write(html);
-  doc.close();
-  const win = frame.contentWindow;
-  win.onafterprint = () => frame.remove();
-  setTimeout(() => {
-    win.focus();
-    win.print();
-  }, 250);
+      <tr><td><b>Összesen</b></td><td></td>${evek.map((ev) => `<td class="r"><b>${szam(evOsszeg(ev))}</b></td>`).join("")}<td class="r"><b>${szam(nyito)}</b></td><td class="r"><b>${szam(osszes)}</b></td><td></td></tr></tbody></table>`,
+  });
 }
