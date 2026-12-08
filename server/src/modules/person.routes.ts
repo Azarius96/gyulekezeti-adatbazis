@@ -18,11 +18,11 @@ const sacramentSchema = z.object({
 
 // A papír anyakönyvek bejegyzéseinek további mezői (keresztelés / konfirmáció) - mind nem kötelező
 const KERESZTELES_MEZOK = [
-  "keresztszulok", "anyakonyviSzam", "lapszam", "torvenyes", "szuloApaNev", "szuloAnyaNev", "szulokVallasa",
-  "szulokFoglalkozasa", "szulokLakhelye", "allamiAnyakonyviSzam", "csaladkonyviSzam", "jegyzet",
+  "keresztszulok", "anyakonyviSzam", "lapszam", "torvenyes", "szuloApaNev", "szuloAnyaNev", "szuloApaVallasa", "szuloAnyaVallasa",
+  "szuloApaFoglalkozasa", "szuloAnyaFoglalkozasa", "szulokLakhelye", "allamiAnyakonyviSzam", "csaladkonyviSzam", "jegyzet",
 ] as const;
 const KONFIRMACIO_MEZOK = [
-  "anyakonyviSzam", "lapszam", "szuloApaNev", "szuloAnyaNev", "szulokVallasa", "szulokFoglalkozasa",
+  "anyakonyviSzam", "lapszam", "szuloApaNev", "szuloAnyaNev", "szuloApaVallasa", "szuloAnyaVallasa",
   "keresztelesHelyeIdeje", "iskolaiVegzettseg", "lakcim", "jegyzet",
 ] as const;
 const keresztelesSchema = sacramentSchema.merge(szovegesSema(KERESZTELES_MEZOK)).extend({ anyakonyviEv: z.number().int().optional().nullable() });

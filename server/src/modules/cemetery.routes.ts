@@ -64,7 +64,10 @@ async function getGravePriceForYear(gyulekezetId: string, year: number) {
 }
 
 // A halottak anyakönyvének (papír) további mezői - mind nem kötelező
-const HALOTTI_MEZOK = ["sorszam", "lapszam", "halalOka", "lakhely", "szuloHazastarsNeve", "lelkeszNeve", "csaladkonyviSzam", "jegyzet"] as const;
+const HALOTTI_MEZOK = [
+  "sorszam", "lapszam", "halalOka", "lakhely", "szuloApaNev", "szuloAnyaNev",
+  "hazastarsNeve", "hazastarsFoglalkozasa", "szuloHazastarsNeve", "lelkeszNeve", "csaladkonyviSzam", "jegyzet",
+] as const;
 const halottiSzovegesSema = szovegesSema(HALOTTI_MEZOK);
 const halottiMezok = (src: Record<string, unknown>) => szovegesMezok(src, HALOTTI_MEZOK);
 

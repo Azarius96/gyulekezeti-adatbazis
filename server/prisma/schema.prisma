@@ -381,6 +381,11 @@ model Baptism {
   torvenyes   String?
   szuloApaNev String?
   szuloAnyaNev String?
+  szuloApaVallasa String?
+  szuloApaFoglalkozasa String?
+  szuloAnyaVallasa String?
+  szuloAnyaFoglalkozasa String?
+  // régi, összevont mezők - a felület már nem írja őket
   szulokVallasa String?
   szulokFoglalkozasa String?
   szulokLakhelye String?
@@ -402,6 +407,9 @@ model Confirmation {
   lapszam     String?
   szuloApaNev String?
   szuloAnyaNev String?
+  szuloApaVallasa String?
+  szuloAnyaVallasa String?
+  // régi, összevont mezők - a felület már nem írja őket
   szulokVallasa String?
   szulokFoglalkozasa String?
   keresztelesHelyeIdeje String?
@@ -612,6 +620,11 @@ model Burial {
   lapszam    String?
   halalOka   String?
   lakhely    String?
+  szuloApaNev String?
+  szuloAnyaNev String?
+  hazastarsNeve String?
+  hazastarsFoglalkozasa String?
+  // régi, összevont szöveg (a korábbi bejegyzéseknél így maradt)
   szuloHazastarsNeve String?
   lelkeszNeve String?
   csaladkonyviSzam String?

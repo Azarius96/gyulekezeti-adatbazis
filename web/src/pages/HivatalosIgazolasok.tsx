@@ -9,6 +9,7 @@ import { DateInput } from "../components/DateInput";
 import { IconChevronDown, IconChevronRight } from "../components/icons";
 import { age as computeAge } from "../lib/age";
 import { szemelyNev } from "../lib/nev";
+import { MezoLista, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, ertekekBol, torzsBol, type Ertekek, type MezoDef } from "../components/AnyakonyviMezok";
 
 type Tipus =
   | "kereszteles"
@@ -24,6 +25,33 @@ type Tipus =
 type Nyelv = "hu" | "ro" | "en";
 
 const NYILATKOZAT_TIPUSOK: Tipus[] = ["kiiratkozas", "visszairatkozas"];
+
+/** Azoknak az igazolásoknak a szülői (temetésnél házastársi) mezői, ahol az anyakönyvi bejegyzés is tartalmazza őket. */
+const SZEMELY_MEZOK: Partial<Record<Tipus, MezoDef[]>> = {
+  kereszteles: KERESZTELES_MEZOK.filter((d) => d.csoport?.fajta),
+  konfirmacio: KONFIRMACIO_MEZOK.filter((d) => d.csoport?.fajta),
+  temetes: HALOTTI_MEZOK.filter((d) => d.csoport?.fajta),
+};
+
+const SZEMELY_FELIRAT: Record<Nyelv, { apa: string; anya: string; hazastars: string; vallas: string; foglalkozas: string }> = {
+  hu: { apa: "Apa", anya: "Anya", hazastars: "Házastárs", vallas: "vallása", foglalkozas: "foglalkozása" },
+  ro: { apa: "Tatăl", anya: "Mama", hazastars: "Soțul/Soția", vallas: "religia", foglalkozas: "ocupația" },
+  en: { apa: "Father", anya: "Mother", hazastars: "Spouse", vallas: "religion", foglalkozas: "occupation" },
+};
+
+/** Az igazolás táblázatának apa / anya / házastárs sorai (csak a kitöltöttek). */
+function szemelySorok(ertekek: Ertekek | undefined, nyelv: Nyelv): { label: string; value: string }[] {
+  const f = SZEMELY_FELIRAT[nyelv];
+  const t = (kulcs: string) => (ertekek?.[kulcs] ?? "").trim();
+  return [
+    { label: f.apa, nev: "szuloApaNev", vallas: "szuloApaVallasa", foglalkozas: "szuloApaFoglalkozasa" },
+    { label: f.anya, nev: "szuloAnyaNev", vallas: "szuloAnyaVallasa", foglalkozas: "szuloAnyaFoglalkozasa" },
+    { label: f.hazastars, nev: "hazastarsNeve", vallas: "", foglalkozas: "hazastarsFoglalkozasa" },
+  ].flatMap((k) => {
+    const value = [t(k.nev), t(k.vallas) && `${f.vallas}: ${t(k.vallas)}`, t(k.foglalkozas) && `${f.foglalkozas}: ${t(k.foglalkozas)}`].filter(Boolean).join(", ");
+    return value ? [{ label: k.label, value }] : [];
+  });
+}
 
 interface GyulekezetFejlec {
   id: string;
@@ -412,6 +440,8 @@ export function HivatalosIgazolasok() {
   const [elhalalozasDatum, setElhalalozasDatum] = useState("");
   const [temetesDatum, setTemetesDatum] = useState("");
   const [temetoNev, setTemetoNev] = useState("");
+  // Az apa, anya (és temetésnél a házastárs) adatai igazolástípusonként, a megfelelő anyakönyvi bejegyzésből előtöltve
+  const [szemelyek, setSzemelyek] = useState<Partial<Record<Tipus, Ertekek>>>({});
   // Az egyházfenntartó pontos, évenkénti hiányzó összegei - `null`, amíg be nem töltődött, vagy ha
   // a felhasználónak csak megtekintési (nem szerkesztési) joga van az illetőhöz, ilyenkor csak az
   // általános "több éve elmaradt" jelzésre hagyatkozunk.
@@ -481,6 +511,8 @@ export function HivatalosIgazolasok() {
         setElhalalozasDatum(p.elhunytDatuma?.slice(0, 10) ?? "");
         setTemetesDatum(p.burial?.datuma?.slice(0, 10) ?? "");
         setTemetoNev(p.burial ? burialHelye(p.burial).temeto : "");
+        const rekordok = { kereszteles: p.baptism, konfirmacio: p.confirmation, temetes: p.burial as unknown as Record<string, unknown> | null };
+        setSzemelyek(Object.fromEntries(Object.entries(rekordok).map(([t, r]) => [t, ertekekBol(SZEMELY_MEZOK[t as Tipus]!, r)])));
         return api.get<GyulekezetFejlec>(`/api/gyulekezetek/${p.gyulekezetId}`);
       })
       .then((g) => {
@@ -500,6 +532,8 @@ export function HivatalosIgazolasok() {
   });
 
   const labels = L[nyelv];
+  const szemelyMezok = SZEMELY_MEZOK[tipus];
+  const szuloSorok = szemelyMezok ? szemelySorok(szemelyek[tipus], nyelv) : [];
   const keltHelySzoveg = nyelv === "ro" && roTelepules(gyulekezet) ? roTelepules(gyulekezet) : keltHely;
   const keltSzoveg = `${labels.kelt} ${keltHelySzoveg}${keltHelySzoveg && keltDatum ? ", " : ""}${fmtDate(keltDatum, nyelv)}`;
   const ev = keltDatum ? keltDatum.slice(0, 4) : String(new Date().getFullYear());
@@ -514,9 +548,10 @@ export function HivatalosIgazolasok() {
     if (!person) return;
     setMentesAllapot("mentes");
     try {
+      const szulok = (t: "kereszteles" | "konfirmacio") => (tipus === t && szemelyek[t] ? torzsBol(SZEMELY_MEZOK[t]!, szemelyek[t]!) : {});
       await api.put(`/api/persons/${person.id}`, {
-        ...(keresztDatum ? { kereszteles: { datuma: keresztDatum, helye: keresztHely || null } } : {}),
-        ...(konfDatum ? { konfirmacio: { datuma: konfDatum, helye: konfHely || null } } : {}),
+        ...(keresztDatum ? { kereszteles: { datuma: keresztDatum, helye: keresztHely || null, ...szulok("kereszteles") } } : {}),
+        ...(konfDatum ? { konfirmacio: { datuma: konfDatum, helye: konfHely || null, ...szulok("konfirmacio") } } : {}),
       });
       setMentesAllapot("mentve");
     } catch {
@@ -645,6 +680,9 @@ export function HivatalosIgazolasok() {
                   <input value={konfHely} onChange={(e) => setKonfHely(e.target.value)} placeholder={gyulekezet.nev} />
                 </div>
               </div>
+            )}
+            {alapadatokLathato && szemelyMezok && szemelyek[tipus] && (
+              <MezoLista key={tipus} defs={szemelyMezok} ertekek={szemelyek[tipus]!} onChange={(e) => setSzemelyek((elozo) => ({ ...elozo, [tipus]: e }))} />
             )}
             {alapadatokLathato && (keresztDatum || konfDatum) && (
               <div className="row" style={{ alignItems: "center" }}>
@@ -787,7 +825,11 @@ export function HivatalosIgazolasok() {
                   <AdatSor label={labels.szuletett} value={[ctx.szuletesiHely, ctx.szuletesiDatum(nyelv)].filter(Boolean).join(", ")} />
                   <AdatSor label={labels.eletkor} value={eletkor !== null ? EV_SUFFIX[nyelv](eletkor) : ""} />
                   <AdatSor label={labels.cim} value={ctx.cim} />
-                  <AdatSor label={labels.szulok} value={ctx.szuloNevek(nyelv) || [rec(person.baptism, "szuloApaNev") || rec(person.confirmation, "szuloApaNev"), rec(person.baptism, "szuloAnyaNev") || rec(person.confirmation, "szuloAnyaNev")].filter(Boolean).join(ES[nyelv])} />
+                  {szuloSorok.length > 0 ? (
+                    szuloSorok.map((sor) => <AdatSor key={sor.label} label={sor.label} value={sor.value} />)
+                  ) : (
+                    <AdatSor label={labels.szulok} value={ctx.szuloNevek(nyelv) || [rec(person.baptism, "szuloApaNev") || rec(person.confirmation, "szuloApaNev"), rec(person.baptism, "szuloAnyaNev") || rec(person.confirmation, "szuloAnyaNev")].filter(Boolean).join(ES[nyelv])} />
+                  )}
                   <AdatSor label={labels.gyermekek} value={ctx.gyermekNevek} />
                   <AdatSor
                     label={labels.kereszteles}

@@ -1,4 +1,5 @@
-import { useEffect, useState, type ComponentType, type SVGProps } from "react";
+import { useEffect, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
+import { AnyakonyviReszletek, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, type MezoDef } from "../components/AnyakonyviMezok";
 import { PageLoader } from "../components/Loading";
 import { burialHelye } from "../lib/types";
 import { Link, useSearchParams } from "react-router-dom";
@@ -108,7 +109,9 @@ function PersonRow({
   showGyulekezetNev,
   gyulekezetNev,
   personId,
+  children,
 }: {
+  children?: ReactNode;
   nev: string;
   korInfo: string | null;
   eventLabel: string;
@@ -157,8 +160,24 @@ function PersonRow({
           <span className="badge-sm">{eventLabel}</span>
           <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{meta}</span>
         </div>
+        {children}
       </span>
     </div>
+  );
+}
+
+/** A teljes anyakönyvi bejegyzés egy lista-sor alatt, kinyitva külön keretben az apa és az anya adatai. */
+function Bejegyzes({ defs, rekord }: { defs: MezoDef[]; rekord: object }) {
+  const [nyitva, setNyitva] = useState(false);
+  return (
+    <details onToggle={(e) => setNyitva(e.currentTarget.open)} style={{ marginTop: 8 }}>
+      <summary style={{ cursor: "pointer", fontWeight: 600, fontSize: "var(--font-size-sm)" }}>Anyakönyvi bejegyzés</summary>
+      {nyitva && (
+        <div style={{ marginTop: 8 }}>
+          <AnyakonyviReszletek defs={defs} rekord={rekord as Record<string, unknown>} csoportos />
+        </div>
+      )}
+    </details>
   );
 }
 
@@ -299,7 +318,9 @@ function Keresztelesek({ gyulekezetId, showGyulekezetNev, kezdoEv }: { gyulekeze
             showGyulekezetNev={showGyulekezetNev}
             eventLabel={`keresztelés: ${k.datuma.slice(0, 10)}`}
             meta={`${k.helye ? k.helye : ""}${k.lelkeszNeve ? `${k.helye ? " · " : ""}lelkész: ${k.lelkeszNeve}` : ""}${k.keresztszulok ? ` · keresztszülők: ${k.keresztszulok}` : ""}`}
-          />
+          >
+            <Bejegyzes defs={KERESZTELES_MEZOK} rekord={k} />
+          </PersonRow>
         ))}
       </div>
     </div>
@@ -333,7 +354,9 @@ function Konfirmaciok({ gyulekezetId, showGyulekezetNev, kezdoEv }: { gyulekezet
             showGyulekezetNev={showGyulekezetNev}
             eventLabel={`konfirmáció: ${k.datuma.slice(0, 10)}`}
             meta={`${k.helye ? k.helye : ""}${k.lelkeszNeve ? `${k.helye ? " · " : ""}lelkész: ${k.lelkeszNeve}` : ""}`}
-          />
+          >
+            <Bejegyzes defs={KONFIRMACIO_MEZOK} rekord={k} />
+          </PersonRow>
         ))}
       </div>
     </div>
@@ -570,7 +593,9 @@ function Temetesek({ gyulekezetId, showGyulekezetNev, kezdoEv }: { gyulekezetId:
             meta={`${burialHelye(t).szoveg}${
               t.person.elhunytDatuma ? ` · elhalálozás: ${t.person.elhunytDatuma.slice(0, 10)}` : ""
             }`}
-          />
+          >
+            <Bejegyzes defs={HALOTTI_MEZOK} rekord={t} />
+          </PersonRow>
         ))}
       </div>
     </div>

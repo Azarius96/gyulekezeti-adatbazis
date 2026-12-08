@@ -6,7 +6,7 @@ import { lakcimSzoveg } from "../lib/gyulekezetCim";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
 import { QuickPay } from "../components/QuickPay";
 import { useReloadOnPayment } from "../context/PaymentSessionContext";
-import { IconDownload } from "../components/icons";
+import { IconDownload, IconUsers, IconMapPin, IconBook, IconWallet } from "../components/icons";
 import { DateInput } from "../components/DateInput";
 import { PageLoader } from "../components/Loading";
 import { memberHighlight, KEDVEZMENY_FG, reszfizetesSzoveg, CSALADI_ALLAPOT_NEVEK, type CsaladiAllapot, ownGyulekezetIds, canEditGyulekezet, tartozasSzoveg, type TartozasEv, type DuesResult, type Gyulekezet } from "../lib/types";
@@ -14,6 +14,8 @@ import { useAuth } from "../context/AuthContext";
 import { age as calcAge } from "../lib/age";
 import { VallasTipusGomb } from "../components/CsaladVallas";
 import { SzerepKerdes, type SzerepKerdesAdat, type HaztartasiSzerep } from "../components/SzerepKerdes";
+import { Csoport } from "../components/Csoport";
+import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
 import { MezoLista, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, uresErtekek, torzsBol } from "../components/AnyakonyviMezok";
 import { szemelyNev, szuletesiSorrend } from "../lib/nev";
 import { RENDEZESEK, szurRendez, legidosebbTag, legfiatalabbTag, szemelyRangsor, type SzuroBeallitas, type Rendezes } from "../lib/haztartasSzuro";
@@ -752,56 +754,62 @@ function NewPersonForm({
 
   return (
     <form onSubmit={handleSubmit} className="card stack">
-      <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
-        Ha megadod a lakcímet, az új személy a címhez tartozó családba kerül, és a rendszer felismeri, hogy apa, anya vagy gyerek
-        (ha nem tudja, megkérdezi). Cím nélkül a személy később is hozzárendelhető egy családhoz.
-      </p>
-      <div className="row">
-        <div className="field" style={{ flex: 1 }}>
-          <label>Vezetéknév</label>
-          <input required value={vezeteknev} onChange={(e) => setVezeteknev(e.target.value)} />
-        </div>
-        <div className="field" style={{ flex: 1 }}>
-          <label>Keresztnév</label>
-          <input required value={keresztnev} onChange={(e) => setKeresztnev(e.target.value)} />
-        </div>
+      <SzerkesztoSzekcio cim="Személyes adatok" leiras="Név, születés, vallás, foglalkozás" szin="kek" ikon={IconUsers}>
+      <div className="anyakonyv-mezok">
+        <Csoport cim="Név">
+          <div className="field">
+            <label>Vezetéknév</label>
+            <input required value={vezeteknev} onChange={(e) => setVezeteknev(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Keresztnév</label>
+            <input required value={keresztnev} onChange={(e) => setKeresztnev(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Nem</label>
+            <select value={nem} onChange={(e) => setNem(e.target.value as "FERFI" | "NO")}>
+              <option value="FERFI">Férfi</option>
+              <option value="NO">Nő</option>
+            </select>
+          </div>
+        </Csoport>
+        <Csoport cim="Születés">
+          <div className="field">
+            <label>Születési dátum</label>
+            <DateInput value={szuletesiDatum} onChange={(e) => setSzuletesiDatum(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Születési hely</label>
+            <input value={szuletesiHely} onChange={(e) => setSzuletesiHely(e.target.value)} />
+          </div>
+        </Csoport>
+        <Csoport cim="Vallás, foglalkozás, gyülekezet">
+          <div className="field">
+            <label>Vallás</label>
+            <input value={vallas} onChange={(e) => setVallas(e.target.value)} placeholder="pl. református" />
+          </div>
+          <div className="field">
+            <label>Foglalkozás</label>
+            <input value={foglalkozas} onChange={(e) => setFoglalkozas(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Gyülekezet</label>
+            <select value={gyulekezetId} onChange={(e) => setGyulekezetId(e.target.value)}>
+              {gyulekezetek.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.nev}
+                </option>
+              ))}
+            </select>
+          </div>
+        </Csoport>
       </div>
-      <div className="row">
-        <div className="field">
-          <label>Nem</label>
-          <select value={nem} onChange={(e) => setNem(e.target.value as "FERFI" | "NO")}>
-            <option value="FERFI">Férfi</option>
-            <option value="NO">Nő</option>
-          </select>
-        </div>
-        <div className="field">
-          <label>Születési dátum</label>
-          <DateInput value={szuletesiDatum} onChange={(e) => setSzuletesiDatum(e.target.value)} />
-        </div>
-        <div className="field" style={{ flex: 1 }}>
-          <label>Születési hely</label>
-          <input value={szuletesiHely} onChange={(e) => setSzuletesiHely(e.target.value)} />
-        </div>
-        <div className="field">
-          <label>Vallás</label>
-          <input value={vallas} onChange={(e) => setVallas(e.target.value)} placeholder="pl. református" />
-        </div>
-        <div className="field">
-          <label>Foglalkozás</label>
-          <input value={foglalkozas} onChange={(e) => setFoglalkozas(e.target.value)} />
-        </div>
-        <div className="field" style={{ flex: 1 }}>
-          <label>Gyülekezet</label>
-          <select value={gyulekezetId} onChange={(e) => setGyulekezetId(e.target.value)}>
-            {gyulekezetek.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.nev}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+      </SzerkesztoSzekcio>
 
+      <SzerkesztoSzekcio cim="Lakcím" leiras="A címhez tartozó családba kerül; cím nélkül később is hozzárendelhető" szin="turkiz" ikon={IconMapPin}>
+      <p style={{ color: "var(--color-text-muted)", margin: 0, fontSize: "var(--font-size-sm)" }}>
+        A rendszer felismeri, hogy apa, anya vagy gyerek (ha nem tudja, megkérdezi).
+      </p>
       <div className="row">
         <div className="field" style={{ flex: 1, minWidth: 160 }}>
           <label>Település</label>
@@ -830,19 +838,23 @@ function NewPersonForm({
           <input value={emeletAjto} onChange={(e) => setEmeletAjto(e.target.value)} />
         </div>
       </div>
+      </SzerkesztoSzekcio>
 
+      <SzerkesztoSzekcio cim="Anyakönyvi adatok" leiras="Jelöld be, amit rögzíteni szeretnél" szin="narancs" ikon={IconBook}>
       <label className="row" style={{ fontWeight: 600 }}>
         <input type="checkbox" checked={vanKereszteles} onChange={(e) => setVanKereszteles(e.target.checked)} />
         Keresztelés rögzítése (keresztelési anyakönyv)
       </label>
-      {vanKereszteles && <MezoLista defs={KERESZTELES_MEZOK} ertekek={keresztelesErt} onChange={setKeresztelesErt} />}
+      {vanKereszteles && <MezoLista defs={KERESZTELES_MEZOK} ertekek={keresztelesErt} datumKell onChange={setKeresztelesErt} />}
 
       <label className="row" style={{ fontWeight: 600 }}>
         <input type="checkbox" checked={vanKonfirmacio} onChange={(e) => setVanKonfirmacio(e.target.checked)} />
         Konfirmáció rögzítése (konfirmáltak anyakönyve)
       </label>
-      {vanKonfirmacio && <MezoLista defs={KONFIRMACIO_MEZOK} ertekek={konfirmacioErt} onChange={setKonfirmacioErt} />}
+      {vanKonfirmacio && <MezoLista defs={KONFIRMACIO_MEZOK} ertekek={konfirmacioErt} datumKell onChange={setKonfirmacioErt} />}
+      </SzerkesztoSzekcio>
 
+      <SzerkesztoSzekcio cim="Egyéb" leiras="Beköltözés, tisztség" szin="lila" ikon={IconWallet}>
       <label className="row" style={{ fontWeight: 600 }}>
         <input type="checkbox" checked={vanKoltozes} onChange={(e) => setVanKoltozes(e.target.checked)} />
         Más gyülekezetből költözött ide
@@ -874,11 +886,14 @@ function NewPersonForm({
           </select>
         </div>
       )}
+      </SzerkesztoSzekcio>
 
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
-      <button className="btn" type="submit" disabled={saving}>
-        {saving ? "Mentés..." : letrehozottId ? "Lakcím mentése újra" : "Mentés"}
-      </button>
+      <div className="szerkeszto-muveletek">
+        <button className="btn" type="submit" disabled={saving}>
+          {saving ? "Mentés..." : letrehozottId ? "Lakcím mentése újra" : "Mentés"}
+        </button>
+      </div>
     </form>
   );
 }

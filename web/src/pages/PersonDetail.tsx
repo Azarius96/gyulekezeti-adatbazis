@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { usePaymentSession } from "../context/PaymentSessionContext";
 import { SzerepRokonok } from "../components/Rokonok";
 import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
+import { Csoport } from "../components/Csoport";
 import { MezoLista, AnyakonyviReszletek, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, ertekekBol, torzsBol } from "../components/AnyakonyviMezok";
 import { useCsaladSzerkeszto } from "../components/CsaladSzerkeszto";
 import { SzerepKerdes, type SzerepKerdesAdat, type HaztartasiSzerep } from "../components/SzerepKerdes";
@@ -215,55 +216,59 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
     <form onSubmit={handleSubmit} className="card stack">
       <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Adatok szerkesztése</h2>
       <SzerkesztoSzekcio cim="Személyes adatok" leiras="Név, születés, vallás, családi állapot" szin="kek" ikon={IconUsers}>
-      <div className="row">
-        <div className="field" style={{ flex: 1 }}>
-          <label>Vezetéknév</label>
-          <input required value={vezeteknev} onChange={(e) => setVezeteknev(e.target.value)} />
-        </div>
-        <div className="field" style={{ flex: 1 }}>
-          <label>Keresztnév</label>
-          <input required value={keresztnev} onChange={(e) => setKeresztnev(e.target.value)} />
-        </div>
-        <div className="field" style={{ flex: 1 }}>
-          <label>Leánykori név</label>
-          <input value={leanykoriNev} onChange={(e) => setLeanykoriNev(e.target.value)} placeholder="pl. Nagy Anna (nőknél)" />
-        </div>
-      </div>
-      <div className="row">
-        <div className="field">
-          <label>Nem</label>
-          <select value={nem} onChange={(e) => setNem(e.target.value as "FERFI" | "NO")}>
-            <option value="FERFI">Férfi</option>
-            <option value="NO">Nő</option>
-          </select>
-        </div>
-        <div className="field">
-          <label>Születési dátum</label>
-          <DateInput value={szuletesiDatum} onChange={(e) => setSzuletesiDatum(e.target.value)} />
-        </div>
-        <div className="field" style={{ flex: 1 }}>
-          <label>Születési hely</label>
-          <input value={szuletesiHely} onChange={(e) => setSzuletesiHely(e.target.value)} />
-        </div>
-        <div className="field">
-          <label>Vallás</label>
-          <input value={vallas} onChange={(e) => setVallas(e.target.value)} />
-        </div>
-        <div className="field">
-          <label>Foglalkozás</label>
-          <input value={foglalkozas} onChange={(e) => setFoglalkozas(e.target.value)} />
-        </div>
-        <div className="field">
-          <label>Családi állapot</label>
-          <select value={csaladiAllapot} onChange={(e) => setCsaladiAllapot(e.target.value)}>
-            <option value="">— nincs megadva —</option>
-            {Object.entries(csaladiAllapotLabels).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
+      <div className="anyakonyv-mezok">
+        <Csoport cim="Név">
+          <div className="field">
+            <label>Vezetéknév</label>
+            <input required value={vezeteknev} onChange={(e) => setVezeteknev(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Keresztnév</label>
+            <input required value={keresztnev} onChange={(e) => setKeresztnev(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Leánykori név</label>
+            <input value={leanykoriNev} onChange={(e) => setLeanykoriNev(e.target.value)} placeholder="pl. Nagy Anna (nőknél)" />
+          </div>
+          <div className="field">
+            <label>Nem</label>
+            <select value={nem} onChange={(e) => setNem(e.target.value as "FERFI" | "NO")}>
+              <option value="FERFI">Férfi</option>
+              <option value="NO">Nő</option>
+            </select>
+          </div>
+        </Csoport>
+        <Csoport cim="Születés">
+          <div className="field">
+            <label>Születési dátum</label>
+            <DateInput value={szuletesiDatum} onChange={(e) => setSzuletesiDatum(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Születési hely</label>
+            <input value={szuletesiHely} onChange={(e) => setSzuletesiHely(e.target.value)} />
+          </div>
+        </Csoport>
+        <Csoport cim="Vallás, foglalkozás, családi állapot">
+          <div className="field">
+            <label>Vallás</label>
+            <input value={vallas} onChange={(e) => setVallas(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Foglalkozás</label>
+            <input value={foglalkozas} onChange={(e) => setFoglalkozas(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Családi állapot</label>
+            <select value={csaladiAllapot} onChange={(e) => setCsaladiAllapot(e.target.value)}>
+              <option value="">— nincs megadva —</option>
+              {Object.entries(csaladiAllapotLabels).map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </Csoport>
       </div>
 
       </SzerkesztoSzekcio>
@@ -332,10 +337,10 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
 
       <SzerkesztoSzekcio cim="Anyakönyvi adatok" leiras="Keresztelés és konfirmáció a papír anyakönyv szerint" szin="narancs" ikon={IconBook}>
       <h3 className="szekcio-alcim">Keresztelés (keresztelési anyakönyv)</h3>
-      <MezoLista defs={KERESZTELES_MEZOK} ertekek={keresztelesErt} onChange={setKeresztelesErt} />
+      <MezoLista defs={KERESZTELES_MEZOK} ertekek={keresztelesErt} datumKell onChange={setKeresztelesErt} />
 
       <h3 className="szekcio-alcim">Konfirmáció (konfirmáltak anyakönyve)</h3>
-      <MezoLista defs={KONFIRMACIO_MEZOK} ertekek={konfirmacioErt} onChange={setKonfirmacioErt} />
+      <MezoLista defs={KONFIRMACIO_MEZOK} ertekek={konfirmacioErt} datumKell onChange={setKonfirmacioErt} />
 
       </SzerkesztoSzekcio>
 

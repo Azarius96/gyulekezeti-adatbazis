@@ -933,6 +933,24 @@ a.row:active,
 /* a szekción belüli korábbi "üveg" dobozok ne lógjanak ki a tagolásból */
 .szekcio .szekcio-torzs > .stack[style*="surface-alt"] { background: color-mix(in srgb, var(--sz) 16%, rgba(5, 10, 28, 0.5)) !important; border: 1px solid color-mix(in srgb, var(--sz) 45%, transparent); }
 /* mentés-sáv: az űrlap alján, görgetés közben is látszik */
+/* Mezőcsoportok: az összetartozó adatok egy keretben, egymás mellett. Az apa kék, az anya rózsaszín, a házastárs lila,
+   minden más semleges. A --sz a keretet és a benne lévő mezők szegélyét is színezi. */
+.anyakonyv-mezok { display: flex; flex-direction: column; gap: 12px; }
+.csoport { --sz: #8fa3c8; --sz-vilagos: #d5deef; min-width: 0; padding: 10px 14px 14px; border: 1px solid color-mix(in srgb, var(--sz) 45%, transparent); border-radius: var(--radius-sm); background: rgba(5, 10, 28, 0.38); }
+.csoport-apa { --sz: #3b9dff; --sz-vilagos: #b5dbff; }
+.csoport-anya { --sz: #ff5fa2; --sz-vilagos: #ffc4dc; }
+.csoport-hazastars { --sz: #b07cff; --sz-vilagos: #ddc9ff; }
+.csoport-apa, .csoport-anya, .csoport-hazastars { border: 2px solid var(--sz); border-top-width: 6px; background: color-mix(in srgb, var(--sz) 18%, #0b1430); }
+.csoport-cim { margin-bottom: 8px; font-size: var(--font-size-sm); font-weight: 800; text-transform: uppercase; letter-spacing: 0.07em; color: var(--sz-vilagos); }
+.csoport-apa > .csoport-cim, .csoport-anya > .csoport-cim, .csoport-hazastars > .csoport-cim { font-size: var(--font-size-base); }
+.csoport-racs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 10px 12px; align-items: start; }
+.csoport-racs > .field, .anyakonyv-mezok > .field { margin: 0; }
+.csoport-racs > .field-teljes { grid-column: 1 / -1; }
+/* apa | anya egymás mellett, a soraik (név, vallás, foglalkozás) egy vonalban */
+.szulok-sora { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
+.szulok-sora .csoport-racs { grid-template-columns: 1fr; }
+.csoport input, .csoport select, .csoport textarea { border: 1.5px solid color-mix(in srgb, var(--sz) 50%, rgba(255,255,255,.25)); }
+
 .szerkeszto-muveletek { position: sticky; bottom: 0; z-index: 5; display: flex; gap: var(--space-2); align-items: center; padding: 12px 16px; margin: 0 -4px; border: 2px solid var(--color-border-strong); border-radius: var(--radius-sm); background: rgba(10, 16, 40, 0.96); backdrop-filter: var(--glass-blur); box-shadow: 0 -8px 24px rgba(0,0,0,.35); }
 
 /* Ajándékok: a színes szekciókon belüli sorok és az alkalom összesítője */

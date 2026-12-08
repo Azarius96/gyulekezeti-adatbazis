@@ -50,14 +50,7 @@ export async function anyakonyvRoutes(app: FastifyInstance) {
     return prisma.baptism.findMany({
       where: { datuma: yearRange(parsed.data.ev), person: { gyulekezet: scope.gyulekezetWhere } },
       orderBy: { datuma: "asc" },
-      select: {
-        id: true,
-        datuma: true,
-        helye: true,
-        lelkeszNeve: true,
-        keresztszulok: true,
-        person: { select: { ...personSelect, gyulekezet: { select: { nev: true } } } },
-      },
+      include: { person: { select: { ...personSelect, gyulekezet: { select: { nev: true } } } } },
     });
   });
 
@@ -70,13 +63,7 @@ export async function anyakonyvRoutes(app: FastifyInstance) {
     return prisma.confirmation.findMany({
       where: { datuma: yearRange(parsed.data.ev), person: { gyulekezet: scope.gyulekezetWhere } },
       orderBy: { datuma: "asc" },
-      select: {
-        id: true,
-        datuma: true,
-        helye: true,
-        lelkeszNeve: true,
-        person: { select: { ...personSelect, gyulekezet: { select: { nev: true } } } },
-      },
+      include: { person: { select: { ...personSelect, gyulekezet: { select: { nev: true } } } } },
     });
   });
 
@@ -112,9 +99,7 @@ export async function anyakonyvRoutes(app: FastifyInstance) {
     return prisma.burial.findMany({
       where: { datuma: yearRange(parsed.data.ev), person: { gyulekezet: scope.gyulekezetWhere } },
       orderBy: { datuma: "asc" },
-      select: {
-        id: true,
-        datuma: true,
+      include: {
         person: { select: { ...personSelect, elhunytDatuma: true, gyulekezet: { select: { nev: true } } } },
         sirhely: { select: { jelzes: true, parcella: { select: { jelzes: true, cemetery: { select: { nev: true } } } } } },
         cemetery: { select: { nev: true } },
