@@ -1,3 +1,4 @@
+import { bejegyzesekKiegeszitese } from "./szarmazas.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
@@ -47,11 +48,11 @@ export async function anyakonyvRoutes(app: FastifyInstance) {
     const scope = await resolveGyulekezetScope(req.currentUser!, parsed.data.gyulekezetId);
     if (!scope.ok) return reply.code(403).send({ error: "Nincs jogosultság" });
 
-    return prisma.baptism.findMany({
+    return bejegyzesekKiegeszitese("keresztelés", await prisma.baptism.findMany({
       where: { datuma: yearRange(parsed.data.ev), person: { gyulekezet: scope.gyulekezetWhere } },
       orderBy: { datuma: "asc" },
       include: { person: { select: { ...personSelect, gyulekezet: { select: { nev: true } } } } },
-    });
+    }));
   });
 
   app.get("/api/anyakonyv/konfirmaciok", async (req, reply) => {
@@ -60,11 +61,11 @@ export async function anyakonyvRoutes(app: FastifyInstance) {
     const scope = await resolveGyulekezetScope(req.currentUser!, parsed.data.gyulekezetId);
     if (!scope.ok) return reply.code(403).send({ error: "Nincs jogosultság" });
 
-    return prisma.confirmation.findMany({
+    return bejegyzesekKiegeszitese("konfirmáció", await prisma.confirmation.findMany({
       where: { datuma: yearRange(parsed.data.ev), person: { gyulekezet: scope.gyulekezetWhere } },
       orderBy: { datuma: "asc" },
       include: { person: { select: { ...personSelect, gyulekezet: { select: { nev: true } } } } },
-    });
+    }));
   });
 
   app.get("/api/anyakonyv/hazassagok", async (req, reply) => {
@@ -96,7 +97,7 @@ export async function anyakonyvRoutes(app: FastifyInstance) {
     const scope = await resolveGyulekezetScope(req.currentUser!, parsed.data.gyulekezetId);
     if (!scope.ok) return reply.code(403).send({ error: "Nincs jogosultság" });
 
-    return prisma.burial.findMany({
+    return bejegyzesekKiegeszitese("halotti", await prisma.burial.findMany({
       where: { datuma: yearRange(parsed.data.ev), person: { gyulekezet: scope.gyulekezetWhere } },
       orderBy: { datuma: "asc" },
       include: {
@@ -104,7 +105,7 @@ export async function anyakonyvRoutes(app: FastifyInstance) {
         sirhely: { select: { jelzes: true, parcella: { select: { jelzes: true, cemetery: { select: { nev: true } } } } } },
         cemetery: { select: { nev: true } },
       },
-    });
+    }));
   });
 
   // Éves összesítő - a négy anyakönyv adott évi darabszáma egy pillantásra, a

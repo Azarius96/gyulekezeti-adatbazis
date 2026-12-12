@@ -33,6 +33,11 @@ export function useCsaladSzerkeszto(person: PersonDetail, szuletesiDatum: string
   const hazi = useHaztartasTagjai(person.id);
   const [apaId, setApaId] = useState(eredetiApa?.id ?? "");
   const [anyaId, setAnyaId] = useState(eredetiAnya?.id ?? "");
+  // A szülő neve, ha nincs a nyilvántartásban (a személyen, egyetlen helyen tárolódik)
+  const eredetiApaKulso = kezdo.kulsoSzulok?.apa ?? "";
+  const eredetiAnyaKulso = kezdo.kulsoSzulok?.anya ?? "";
+  const [apaKulso, setApaKulso] = useState(eredetiApaKulso);
+  const [anyaKulso, setAnyaKulso] = useState(eredetiAnyaKulso);
   const [gyerekIds, setGyerekIds] = useState<string[]>(kezdo.gyermekek.map((g) => g.id));
   const [jeloltek, setJeloltek] = useState<Jelolt[]>([]);
   // Házastárs hozzáadása: meglévő személy a listából, vagy külső (nem gyülekezeti tag) neve
@@ -70,6 +75,14 @@ export function useCsaladSzerkeszto(person: PersonDetail, szuletesiDatum: string
       if (eredeti) await api.delete(`/api/family-links/${eredeti.linkId}`);
       if (ujId) await api.post("/api/family-links", { parentId: ujId, childId: person.id });
     }
+    // A szülő neve, ha nincs a nyilvántartásban (a kiválasztott szülő mellett nincs külön név)
+    const kulsoUj = { apa: apaId ? "" : apaKulso.trim(), anya: anyaId ? "" : anyaKulso.trim() };
+    if (kulsoUj.apa !== eredetiApaKulso.trim() || kulsoUj.anya !== eredetiAnyaKulso.trim()) {
+      await api.put(`/api/persons/${person.id}`, {
+        ...(kulsoUj.apa !== eredetiApaKulso.trim() ? { szuloApaNeve: kulsoUj.apa || null } : {}),
+        ...(kulsoUj.anya !== eredetiAnyaKulso.trim() ? { szuloAnyaNeve: kulsoUj.anya || null } : {}),
+      });
+    }
     // Új házastárs (házasság rögzítése)
     if (hazastarsId || kulsoNev.trim()) {
       await api.post("/api/marriages", {
@@ -105,11 +118,13 @@ export function useCsaladSzerkeszto(person: PersonDetail, szuletesiDatum: string
       <div className="row">
         <div className="field" style={{ flex: 1, minWidth: 220 }}>
           <label>Apja</label>
-          <SzemelyValaszto osszes={apak} hazi={hazi} value={apaId} onChange={setApaId} nem="FERFI" />
+          <SzemelyValaszto osszes={apak} hazi={hazi} value={apaId} onChange={(id) => { setApaId(id); if (id) setApaKulso(""); }} nem="FERFI" />
+          {!apaId && <input value={apaKulso} onChange={(e) => setApaKulso(e.target.value)} placeholder="vagy a neve, ha nincs a nyilvántartásban" style={{ marginTop: 6 }} />}
         </div>
         <div className="field" style={{ flex: 1, minWidth: 220 }}>
           <label>Anyja</label>
-          <SzemelyValaszto osszes={anyak} hazi={hazi} value={anyaId} onChange={setAnyaId} nem="NO" />
+          <SzemelyValaszto osszes={anyak} hazi={hazi} value={anyaId} onChange={(id) => { setAnyaId(id); if (id) setAnyaKulso(""); }} nem="NO" />
+          {!anyaId && <input value={anyaKulso} onChange={(e) => setAnyaKulso(e.target.value)} placeholder="vagy a neve, ha nincs a nyilvántartásban" style={{ marginTop: 6 }} />}
         </div>
       </div>
       <div className="stack" style={{ gap: 8 }}>
@@ -189,5 +204,14 @@ export function useCsaladSzerkeszto(person: PersonDetail, szuletesiDatum: string
     </div>
   );
 
-  return { szerkesztoUi, alkalmaz };
+  // Az anyakönyvi szakaszban a szülők ugyanazok, mint a Család résznél: élő összefoglaló (az űrlap aktuális állapota szerint)
+  const szuloNev = (id: string, kulso: string, lista: Jelolt[]) => {
+    const j = lista.find((x) => x.id === id);
+    return j ? szemelyNev(j) : kulso.trim();
+  };
+  const apaSzoveg = szuloNev(apaId, apaKulso, apak);
+  const anyaSzoveg = szuloNev(anyaId, anyaKulso, anyak);
+  const szulokSzoveg = [apaSzoveg && `Apa: ${apaSzoveg}`, anyaSzoveg && `Anya: ${anyaSzoveg}`].filter(Boolean).join(" · ");
+
+  return { szerkesztoUi, alkalmaz, szulokSzoveg };
 }

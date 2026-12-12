@@ -9,7 +9,7 @@ import { DateInput } from "../components/DateInput";
 import { IconChevronDown, IconChevronRight } from "../components/icons";
 import { age as computeAge } from "../lib/age";
 import { szemelyNev } from "../lib/nev";
-import { MezoLista, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, szulokBol, torzsBol, type Ertekek, type MezoDef } from "../components/AnyakonyviMezok";
+import { MezoLista, IGAZOLAS_SZEMELY_MEZOK, szulokBol, torzsBol, type Ertekek, type MezoDef } from "../components/AnyakonyviMezok";
 
 type Tipus =
   | "kereszteles"
@@ -28,9 +28,9 @@ const NYILATKOZAT_TIPUSOK: Tipus[] = ["kiiratkozas", "visszairatkozas"];
 
 /** Azoknak az igazolásoknak a szülői (temetésnél házastársi) mezői, ahol az anyakönyvi bejegyzés is tartalmazza őket. */
 const SZEMELY_MEZOK: Partial<Record<Tipus, MezoDef[]>> = {
-  kereszteles: KERESZTELES_MEZOK.filter((d) => d.csoport?.fajta),
-  konfirmacio: KONFIRMACIO_MEZOK.filter((d) => d.csoport?.fajta),
-  temetes: HALOTTI_MEZOK.filter((d) => d.csoport?.fajta),
+  kereszteles: IGAZOLAS_SZEMELY_MEZOK.kereszteles,
+  konfirmacio: IGAZOLAS_SZEMELY_MEZOK.konfirmacio,
+  temetes: IGAZOLAS_SZEMELY_MEZOK.temetes,
 };
 
 const SZEMELY_FELIRAT: Record<Nyelv, { apa: string; anya: string; hazastars: string; vallas: string; foglalkozas: string }> = {

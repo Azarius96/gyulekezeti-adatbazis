@@ -3,7 +3,8 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { getAccessibleGyulekezetIds, canEditGyulekezet, assertCanEditPerson, isAdmin } from "../auth/scope.js";
 import { requireAuth } from "../auth/plugin.js";
-import { getFamilyOverview, applyWidowhoodCascade, endPositionsOnDeath, javasoltHaztartasiSzerep, kapcsolatokHaztartasbol, szulokKeresztelesbol, masikSzuloHazastarsbol } from "./family.js";
+import { getFamilyOverview, applyWidowhoodCascade, endPositionsOnDeath, javasoltHaztartasiSzerep, kapcsolatokHaztartasbol, szulokNevbolKapcsol, szuloKapcsolatLetrehoz, masikSzuloHazastarsbol } from "./family.js";
+import { bejegyzesekKiegeszitese } from "./szarmazas.js";
 import { ageOn } from "../lib/age.js";
 import { loadDuesContext, computeMemberDuesInfo } from "./duesCalc.js";
 import { matchesAllWords } from "../lib/search.js";
@@ -16,15 +17,13 @@ const sacramentSchema = z.object({
   lelkeszNeve: optStr,
 });
 
-// A papír anyakönyvek bejegyzéseinek további mezői (keresztelés / konfirmáció) - mind nem kötelező
+// A papír anyakönyvek bejegyzéseinek további mezői (keresztelés / konfirmáció) - mind nem kötelező.
+// A szülők neve, a szülők vallása/foglalkozása és a keresztelés helye/ideje (a konfirmációnál) NEM itt tárolódik: a szülők a
+// szülő-gyermek kapcsolatból (ld. szarmazas.ts), a keresztelés a keresztelési bejegyzésből következik - egy adat egy helyen.
 const KERESZTELES_MEZOK = [
-  "keresztszulok", "anyakonyviSzam", "lapszam", "torvenyes", "szuloApaNev", "szuloAnyaNev", "szuloApaVallasa", "szuloAnyaVallasa",
-  "szuloApaFoglalkozasa", "szuloAnyaFoglalkozasa", "szulokLakhelye", "allamiAnyakonyviSzam", "csaladkonyviSzam", "jegyzet",
+  "keresztszulok", "anyakonyviSzam", "lapszam", "torvenyes", "szulokLakhelye", "allamiAnyakonyviSzam", "csaladkonyviSzam", "jegyzet",
 ] as const;
-const KONFIRMACIO_MEZOK = [
-  "anyakonyviSzam", "lapszam", "szuloApaNev", "szuloAnyaNev", "szuloApaVallasa", "szuloAnyaVallasa",
-  "keresztelesHelyeIdeje", "iskolaiVegzettseg", "lakcim", "jegyzet",
-] as const;
+const KONFIRMACIO_MEZOK = ["anyakonyviSzam", "lapszam", "iskolaiVegzettseg", "lakcim", "jegyzet"] as const;
 const keresztelesSchema = sacramentSchema.merge(szovegesSema(KERESZTELES_MEZOK)).extend({ anyakonyviEv: z.number().int().optional().nullable() });
 const konfirmacioSchema = sacramentSchema.merge(szovegesSema(KONFIRMACIO_MEZOK));
 
@@ -46,6 +45,9 @@ const personCreateSchema = z.object({
   hatralekKezdete: z.number().int().min(1900).max(3000).optional().nullable(),
   gyulekezetId: z.string().min(1),
   foglalkozas: optStr,
+  /** A szülő neve, ha nincs az adatbázisban (vagy még nincs összekapcsolva): egyetlen helyen, a személyen tárolódik. */
+  szuloApaNeve: optStr,
+  szuloAnyaNeve: optStr,
   kereszteles: keresztelesSchema.optional().nullable(),
   konfirmacio: konfirmacioSchema.optional().nullable(),
   koltozottHonnan: z.string().optional().nullable(),
@@ -195,7 +197,11 @@ export async function personRoutes(app: FastifyInstance) {
 
     const csalad = await getFamilyOverview(id);
     const duesInfo = computeMemberDuesInfo(person, await loadDuesContext(person.gyulekezetId));
-    return { ...person, csalad, ...duesInfo };
+    // a szülők és a keresztelés adatai a családi kapcsolatokból/keresztelési bejegyzésből következnek (nem a bejegyzésben tároltak)
+    const [baptism] = person.baptism ? await bejegyzesekKiegeszitese("keresztelés", [person.baptism]) : [null];
+    const [confirmation] = person.confirmation ? await bejegyzesekKiegeszitese("konfirmáció", [person.confirmation]) : [null];
+    const [burial] = person.burial ? await bejegyzesekKiegeszitese("halotti", [person.burial]) : [null];
+    return { ...person, baptism, confirmation, burial, csalad, ...duesInfo };
   });
 
   app.post("/api/persons", async (req, reply) => {
@@ -246,8 +252,9 @@ export async function personRoutes(app: FastifyInstance) {
         },
       });
     }
-    // a keresztelési anyakönyv szülő-nevei alapján a szülő-gyermek kapcsolatok automatikusan létrejönnek
-    if (data.kereszteles) await szulokKeresztelesbol(person.id);
+    // a megadott szülő-nevek alapján a szülő-gyermek kapcsolatok automatikusan létrejönnek; ha a szülő nincs az adatbázisban,
+    // a neve a személyen marad
+    if (data.szuloApaNeve || data.szuloAnyaNeve) await szulokNevbolKapcsol(person.id, { apa: data.szuloApaNeve, anya: data.szuloAnyaNeve });
     if (data.koltozottHonnan) {
       await prisma.movingRequest.create({
         data: {
@@ -483,7 +490,13 @@ export async function personRoutes(app: FastifyInstance) {
         },
       });
     }
-    if (data.kereszteles) await szulokKeresztelesbol(id);
+    // A szülő neve (ha nincs az adatbázisban): üres = törlés; egyébként megpróbálja összekapcsolni a névhez illő személlyel
+    for (const [kulcs, mezo, nem] of [["szuloApaNeve", "szuloApaNeve", "FERFI"], ["szuloAnyaNeve", "szuloAnyaNeve", "NO"]] as const) {
+      const v = data[kulcs];
+      if (v === undefined) continue;
+      if (!v?.trim()) await prisma.person.update({ where: { id }, data: { [mezo]: null } });
+      else await szulokNevbolKapcsol(id, nem === "FERFI" ? { apa: v } : { anya: v });
+    }
 
     return person;
   });
@@ -506,7 +519,7 @@ export async function personRoutes(app: FastifyInstance) {
     if (fordito) return reply.code(400).send({ error: "Ez a kapcsolat ellentmond egy meglévőnek (fordított szülő-gyermek viszony)" });
     const letezo = await prisma.familyLink.findFirst({ where: parsed.data });
     if (letezo) return letezo;
-    const link = await prisma.familyLink.create({ data: parsed.data });
+    const link = await szuloKapcsolatLetrehoz(parsed.data.parentId, parsed.data.childId);
     // a szülő házastársa (ha a gyerekkel egy háztartásban él) automatikusan a másik szülő lesz
     await masikSzuloHazastarsbol(parsed.data.parentId, parsed.data.childId);
     return link;

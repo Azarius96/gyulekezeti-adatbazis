@@ -35,6 +35,8 @@ export async function endPositionsOnDeath(personId: string, deathDate: Date | nu
 type Nem = "FERFI" | "NO";
 
 export interface FamilyOverview {
+  /** A szülő neve, ha nincs az adatbázisban (nincs Person rekordja) - csak az az ág szerepel, amelyiknél nincs összekapcsolt szülő. */
+  kulsoSzulok: { apa: string | null; anya: string | null };
   szulok: { id: string; vezeteknev: string; keresztnev: string; nem: Nem; linkId: string }[];
   /** A szülők szülei (a szülő-gyermek kapcsolatokból számítva); `ag`: melyik szülőn keresztül (apai / anyai). */
   nagyszulok: { id: string; vezeteknev: string; keresztnev: string; nem: Nem; ag: "apai" | "anyai" }[];
@@ -165,7 +167,13 @@ export async function getFamilyOverview(personId: string): Promise<FamilyOvervie
   const testverMap = new Map(testverekRaw.map((l) => [l.child.id, l.child]));
   const testverek = Array.from(testverMap.values());
 
-  return { szulok: korrend(szulok), nagyszulok: korrend(nagyszulok), gyermekek: korrend(gyermekek), unokak: korrend(unokak), hazastarsak, testverek: korrend(testverek) };
+  const sajatNevek = await prisma.person.findUnique({ where: { id: personId }, select: { szuloApaNeve: true, szuloAnyaNeve: true } });
+  const kulsoSzulok = {
+    apa: szulok.some((s) => s.nem === "FERFI") ? null : sajatNevek?.szuloApaNeve ?? null,
+    anya: szulok.some((s) => s.nem === "NO") ? null : sajatNevek?.szuloAnyaNeve ?? null,
+  };
+
+  return { kulsoSzulok, szulok: korrend(szulok), nagyszulok: korrend(nagyszulok), gyermekek: korrend(gyermekek), unokak: korrend(unokak), hazastarsak, testverek: korrend(testverek) };
 }
 
 // ---------- Háztartási szerep automatikus felismerése ----------
@@ -259,9 +267,21 @@ const SZULO_MIN_KORKULONBSEG = 16;
 const ANYA_MAX_KORKULONBSEG = 47;
 const APA_MAX_KORKULONBSEG = 50;
 
-// ---------- Szülők a keresztelési anyakönyv neveiből ----------
+// ---------- Szülők a megadott (szöveges) nevekből ----------
 
-const nevTokenek = (s: string | null | undefined): string[] =>
+/**
+ * Szülő-gyerek kapcsolat létrehozása. Ha a gyereknél addig csak a szülő NEVE volt szövegesen rögzítve (Person.szuloApaNeve /
+ * szuloAnyaNeve, mert a szülő nem volt az adatbázisban), az innentől a kapcsolatból következik, ezért a szöveget töröljük:
+ * ugyanaz az adat nem szerepelhet két helyen.
+ */
+export async function szuloKapcsolatLetrehoz(parentId: string, childId: string) {
+  const link = await prisma.familyLink.create({ data: { parentId, childId } });
+  const szulo = await prisma.person.findUnique({ where: { id: parentId }, select: { nem: true } });
+  if (szulo) await prisma.person.update({ where: { id: childId }, data: szulo.nem === "FERFI" ? { szuloApaNeve: null } : { szuloAnyaNeve: null } });
+  return link;
+}
+
+export const nevTokenek = (s: string | null | undefined): string[] =>
   (s ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -271,7 +291,7 @@ const nevTokenek = (s: string | null | undefined): string[] =>
     .filter((t) => t.length > 1 && !["id", "ifj", "ozv"].includes(t));
 const tokenEgyezik = (a: string, b: string) => a === b || (a.length >= 4 && b.length >= 4 && a.slice(0, 4) === b.slice(0, 4));
 /** Az "egyik" lista minden eleme megvan a "masik" listában (ékezet nélkül, 4 betűs előtaggal is). */
-const mindenMegvan = (egyik: string[], masik: string[]) => egyik.length > 0 && egyik.every((t) => masik.some((m) => tokenEgyezik(t, m)));
+export const mindenMegvan = (egyik: string[], masik: string[]) => egyik.length > 0 && egyik.every((t) => masik.some((m) => tokenEgyezik(t, m)));
 
 type KapcsolatJelolt = { id: string; vezeteknev: string; keresztnev: string; leanykoriNev: string | null; nem: "FERFI" | "NO"; szuletesiDatum: Date | null };
 
@@ -281,22 +301,32 @@ function evKulonbseg(szulo: Date | null, gyerek: Date | null): number | null {
 }
 
 /**
- * A keresztelési anyakönyvben szereplő szülő-nevek (apa, anya) alapján összeköti a gyereket a szüleivel.
+ * A szülők nevei (apa, anya) alapján összeköti a gyereket a szüleivel. A nevek: a paraméterben megadottak (ezeket előbb a
+ * személyen rögzíti), különben a személyen már rögzítettek (szuloApaNeve / szuloAnyaNeve).
  * Elsősorban a gyerek háztartásának tagjai között keres; ha ott nincs, a gyülekezet többi tagja között csak akkor,
  * ha egyértelmű (egyetlen találat, és a korkülönbség ismert és elfogadható). Meglévő kapcsolatot nem módosít, és ha a gyereknek
  * már van azonos nemű szülője, azt nem bántja. Visszaadja a létrehozott kapcsolatok számát.
  */
-export async function szulokKeresztelesbol(childId: string, proba = false): Promise<number> {
+export async function szulokNevbolKapcsol(childId: string, nevek: { apa?: string | null; anya?: string | null } = {}, proba = false): Promise<number> {
   const child = await prisma.person.findUnique({
     where: { id: childId },
-    include: { baptism: true, parentLinks: { include: { parent: { select: { nem: true } } } }, householdMemberships: { where: { vege: null }, select: { householdId: true } } },
+    include: { parentLinks: { include: { parent: { select: { nem: true } } } }, householdMemberships: { where: { vege: null }, select: { householdId: true } } },
   });
-  if (!child || child.deletedAt || !child.baptism) return 0;
-  const apaNev = child.baptism.szuloApaNev?.trim();
-  const anyaNev = child.baptism.szuloAnyaNev?.trim();
-  if (!apaNev && !anyaNev) return 0;
+  if (!child || child.deletedAt) return 0;
   const vanApa = child.parentLinks.some((l) => l.parent.nem === "FERFI");
   const vanAnya = child.parentLinks.some((l) => l.parent.nem === "NO");
+  // a megadott név a személyen tárolódik (ha az adott szülő még nincs összekapcsolva)
+  const ujApa = nevek.apa?.trim();
+  const ujAnya = nevek.anya?.trim();
+  if (!proba && ((ujApa && !vanApa) || (ujAnya && !vanAnya))) {
+    await prisma.person.update({
+      where: { id: childId },
+      data: { ...(ujApa && !vanApa ? { szuloApaNeve: ujApa } : {}), ...(ujAnya && !vanAnya ? { szuloAnyaNeve: ujAnya } : {}) },
+    });
+  }
+  const apaNev = (ujApa && !vanApa ? ujApa : null) ?? (!vanApa ? child.szuloApaNeve?.trim() : null);
+  const anyaNev = (ujAnya && !vanAnya ? ujAnya : null) ?? (!vanAnya ? child.szuloAnyaNeve?.trim() : null);
+  if (!apaNev && !anyaNev) return 0;
   const select = { id: true, vezeteknev: true, keresztnev: true, leanykoriNev: true, nem: true, szuletesiDatum: true } as const;
 
   const haztartasIds = child.householdMemberships.map((m) => m.householdId);
@@ -341,8 +371,8 @@ export async function szulokKeresztelesbol(childId: string, proba = false): Prom
     const letezo = await prisma.familyLink.findFirst({ where: { parentId, childId } });
     const fordito = await prisma.familyLink.findFirst({ where: { parentId: childId, childId: parentId } });
     if (letezo || fordito) return;
-    if (proba) console.log(`[próba] ${child!.vezeteknev} ${child!.keresztnev} <- szülő ${parentId} (keresztelési anyakönyv: ${apaNev ?? ""} / ${anyaNev ?? ""})`);
-    else await prisma.familyLink.create({ data: { parentId, childId } });
+    if (proba) console.log(`[próba] ${child!.vezeteknev} ${child!.keresztnev} <- szülő ${parentId} (megadott nevek: ${apaNev ?? ""} / ${anyaNev ?? ""})`);
+    else await szuloKapcsolatLetrehoz(parentId, childId);
     letrehozva++;
   };
   let apa: KapcsolatJelolt | null = null;
@@ -384,7 +414,7 @@ export async function masikSzuloHazastarsbol(parentId: string, childId: string):
   const kozos = await prisma.householdMember.findFirst({ where: { personId: masikId, vege: null, householdId: { in: gyerekHaz.map((g) => g.householdId) } } });
   if (!kozos) return 0;
   if (await prisma.familyLink.findFirst({ where: { parentId: childId, childId: masikId } })) return 0;
-  await prisma.familyLink.create({ data: { parentId: masikId, childId } });
+  await szuloKapcsolatLetrehoz(masikId, childId);
   return 1;
 }
 
@@ -434,9 +464,9 @@ export async function kapcsolatokHaztartasbol(householdId: string): Promise<{ le
     include: { person: { select: { id: true, vezeteknev: true, leanykoriNev: true, keresztnev: true, nem: true, szuletesiDatum: true, elhunyt: true, elkoltozott: true } } },
   });
   const elok = tagok.filter((m) => !m.person.elkoltozott);
-  // 1) a keresztelési anyakönyv szülő-nevei (dátum nélkül is egyértelmű), 2) házasság a családfő + házastárs szerepből
+  // 1) a személyen rögzített szülő-nevek (dátum nélkül is egyértelmű), 2) házasság a családfő + házastárs szerepből
   let nevekbolLetrehozva = 0;
-  for (const t of elok) nevekbolLetrehozva += await szulokKeresztelesbol(t.personId);
+  for (const t of elok) nevekbolLetrehozva += await szulokNevbolKapcsol(t.personId);
   await hazassagokHaztartasbol(householdId);
   const szulok = elok.filter((m) => (m.szerep === "CSALADFO" || m.szerep === "HAZASTARS") && !m.person.elhunyt);
   const gyerekek = elok.filter((m) => m.szerep === "GYERMEK");
@@ -465,7 +495,7 @@ export async function kapcsolatokHaztartasbol(householdId: string): Promise<{ le
         kihagyva.push(`${nevPar} (${Math.round(kulonbseg)} év korkülönbség - valószínűleg nagyszülő vagy más rokon)`);
         continue;
       }
-      await prisma.familyLink.create({ data: { parentId: sz.personId, childId: gy.personId } });
+      await szuloKapcsolatLetrehoz(sz.personId, gy.personId);
       letrehozva++;
     }
   }

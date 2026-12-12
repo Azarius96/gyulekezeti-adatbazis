@@ -63,9 +63,9 @@ async function getGravePriceForYear(gyulekezetId: string, year: number) {
   return all[0] ?? null;
 }
 
-// A halottak anyakönyvének (papír) további mezői - mind nem kötelező
+// A halottak anyakönyvének (papír) további mezői - mind nem kötelező. A szülők neve nem itt tárolódik (ld. szarmazas.ts).
 const HALOTTI_MEZOK = [
-  "sorszam", "lapszam", "halalOka", "lakhely", "szuloApaNev", "szuloAnyaNev",
+  "sorszam", "lapszam", "halalOka", "lakhely",
   "hazastarsNeve", "hazastarsFoglalkozasa", "szuloHazastarsNeve", "lelkeszNeve", "csaladkonyviSzam", "jegyzet",
 ] as const;
 const halottiSzovegesSema = szovegesSema(HALOTTI_MEZOK);

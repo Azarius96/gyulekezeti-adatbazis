@@ -6,7 +6,7 @@ import { usePaymentSession } from "../context/PaymentSessionContext";
 import { CsaladBlokk, SzemelyCsempe } from "../components/CsaladBlokk";
 import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
 import { Csoport } from "../components/Csoport";
-import { MezoLista, AnyakonyviReszletek, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, ertekekBol, torzsBol, SzuloMezok, SZULO_MEZOK, szulokNelkul, szulokBol, szulokkal } from "../components/AnyakonyviMezok";
+import { MezoLista, AnyakonyviReszletek, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, ertekekBol, torzsBol } from "../components/AnyakonyviMezok";
 import { useCsaladSzerkeszto } from "../components/CsaladSzerkeszto";
 import { SzerepKerdes, type SzerepKerdesAdat, type HaztartasiSzerep } from "../components/SzerepKerdes";
 import { memberHighlight, KEDVEZMENY_FG, canEditGyulekezet, tartozasSzoveg, burialHelye, type PersonDetail as PersonDetailType } from "../lib/types";
@@ -73,8 +73,6 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
   // Anyakönyvi bejegyzések: a papír anyakönyv összes mezője (ld. components/AnyakonyviMezok.tsx)
   const [keresztelesErt, setKeresztelesErt] = useState(() => ertekekBol(KERESZTELES_MEZOK, person.baptism));
   const [konfirmacioErt, setKonfirmacioErt] = useState(() => ertekekBol(KONFIRMACIO_MEZOK, person.confirmation));
-  const [kezdoSzulok] = useState(() => szulokBol(SZULO_MEZOK, person.baptism, person.confirmation));
-  const [szulokErt, setSzulokErt] = useState(kezdoSzulok);
   const [foglalkozas, setFoglalkozas] = useState(person.foglalkozas ?? "");
 
   const csalad = useCsaladSzerkeszto(person, szuletesiDatum || null);
@@ -121,10 +119,10 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
         ...(person.gyulekezet?.hatralekAktualisDijon ? { hatralekKezdete: hatralekKezdete ? Number(hatralekKezdete) : null } : {}),
         foglalkozas: foglalkozas.trim() || null,
         ...(keresztelesErt.datuma
-          ? { kereszteles: torzsBol(KERESZTELES_MEZOK, szulokkal(keresztelesErt, szulokErt, kezdoSzulok, !!person.baptism)) }
+          ? { kereszteles: torzsBol(KERESZTELES_MEZOK, keresztelesErt) }
           : {}),
         ...(konfirmacioErt.datuma
-          ? { konfirmacio: torzsBol(KONFIRMACIO_MEZOK, szulokkal(konfirmacioErt, szulokErt, kezdoSzulok, !!person.confirmation)) }
+          ? { konfirmacio: torzsBol(KONFIRMACIO_MEZOK, konfirmacioErt) }
           : {}),
       });
       await csalad.alkalmaz();
@@ -287,19 +285,21 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
 
       <SzerkesztoSzekcio cim="Anyakönyvi adatok" leiras="Keresztelés és konfirmáció a papír anyakönyv szerint" szin="narancs" ikon={IconBook}>
       <h3 className="szekcio-alcim">Szülők</h3>
-      <SzuloMezok
-        ertekek={szulokErt}
-        kezdo={kezdoSzulok}
-        onChange={setSzulokErt}
-        keresztelesDatum={keresztelesErt.datuma}
-        konfirmacioDatum={konfirmacioErt.datuma}
-      />
+      <p style={{ margin: 0, color: "var(--color-text-muted)" }}>
+        {csalad.szulokSzoveg ? (
+          <>
+            {csalad.szulokSzoveg}
+            <br />
+          </>
+        ) : null}
+        <span style={{ fontSize: "var(--font-size-sm)" }}>A szülők neve a keresztelési és a konfirmációs bejegyzésnek is a Család résznél (feljebb) szerkeszthető - egy helyen tárolódik.</span>
+      </p>
 
       <h3 className="szekcio-alcim">Keresztelés (keresztelési anyakönyv)</h3>
-      <MezoLista defs={szulokNelkul(KERESZTELES_MEZOK)} ertekek={keresztelesErt} datumKell onChange={setKeresztelesErt} />
+      <MezoLista defs={KERESZTELES_MEZOK} ertekek={keresztelesErt} datumKell onChange={setKeresztelesErt} />
 
       <h3 className="szekcio-alcim">Konfirmáció (konfirmáltak anyakönyve)</h3>
-      <MezoLista defs={szulokNelkul(KONFIRMACIO_MEZOK)} ertekek={konfirmacioErt} datumKell onChange={setKonfirmacioErt} />
+      <MezoLista defs={KONFIRMACIO_MEZOK} ertekek={konfirmacioErt} datumKell onChange={setKonfirmacioErt} />
 
       </SzerkesztoSzekcio>
 
@@ -2307,7 +2307,12 @@ function CsaladKartya({ person, canEdit, szerkeszt, onChanged }: { person: Perso
     );
   const nagyszulok = [...cs.nagyszulok].sort((x, y) => (x.ag === y.ag ? 0 : x.ag === "apai" ? -1 : 1));
 
-  const osszes = cs.hazastarsak.length + cs.gyermekek.length + cs.szulok.length + nagyszulok.length + cs.testverek.length + cs.unokak.length;
+  // A szülő, aki nincs a nyilvántartásban: csak a neve ismert (a személyen tárolódik)
+  const kulsoSzulok = [
+    cs.kulsoSzulok?.apa ? { nev: cs.kulsoSzulok.apa, cimke: "apja" } : null,
+    cs.kulsoSzulok?.anya ? { nev: cs.kulsoSzulok.anya, cimke: "anyja" } : null,
+  ].filter((x): x is { nev: string; cimke: string } => !!x);
+  const osszes = cs.hazastarsak.length + cs.gyermekek.length + cs.szulok.length + kulsoSzulok.length + nagyszulok.length + cs.testverek.length + cs.unokak.length;
   if (!szerk && osszes === 0) return null;
   // Megtekintéskor csak a kitöltött csoportok látszanak; szerkesztéskor mind (hogy lehessen bennük hozzáadni)
   const latszik = (darab: number) => szerk || darab > 0;
@@ -2385,11 +2390,11 @@ function CsaladKartya({ person, canEdit, szerkeszt, onChanged }: { person: Perso
         </CsaladBlokk>
         )}
 
-        {latszik(cs.szulok.length) && (
+        {latszik(cs.szulok.length + kulsoSzulok.length) && (
         <CsaladBlokk
           cim="Szülők"
           szin="szulo"
-          darab={cs.szulok.length}
+          darab={cs.szulok.length + kulsoSzulok.length}
           ures="Nincs rögzített szülő."
           muvelet={
             <>
@@ -2405,6 +2410,12 @@ function CsaladKartya({ person, canEdit, szerkeszt, onChanged }: { person: Perso
               cimke={sz.nem === "FERFI" ? "apja" : "anyja"}
               muveletek={szerk && <DeleteFamilyLinkButton linkId={sz.linkId} onDone={onChanged} />}
             />
+          ))}
+          {kulsoSzulok.map((k) => (
+            <div key={k.cimke} className="csempe-kulso">
+              <span style={{ color: "var(--color-text-muted)" }}>{k.cimke}: </span>
+              {k.nev} <span style={{ color: "var(--color-text-muted)" }}>(nem szerepel a nyilvántartásban)</span>
+            </div>
           ))}
         </CsaladBlokk>
         )}

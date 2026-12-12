@@ -16,7 +16,7 @@ import { VallasTipusGomb } from "../components/CsaladVallas";
 import { SzerepKerdes, type SzerepKerdesAdat, type HaztartasiSzerep } from "../components/SzerepKerdes";
 import { Csoport } from "../components/Csoport";
 import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
-import { MezoLista, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, uresErtekek, torzsBol, SzuloMezok, SZULO_MEZOK, szulokNelkul, szulokkal } from "../components/AnyakonyviMezok";
+import { MezoLista, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, uresErtekek, torzsBol } from "../components/AnyakonyviMezok";
 import { szemelyNev, szuletesiSorrend } from "../lib/nev";
 import { RENDEZESEK, szurRendez, legidosebbTag, legfiatalabbTag, szemelyRangsor, type SzuroBeallitas, type Rendezes } from "../lib/haztartasSzuro";
 import { nyomtatDokumentum } from "../lib/nyomtatas";
@@ -651,7 +651,8 @@ function NewPersonForm({
   const [keresztelesErt, setKeresztelesErt] = useState(() => uresErtekek(KERESZTELES_MEZOK));
   const [vanKonfirmacio, setVanKonfirmacio] = useState(false);
   const [konfirmacioErt, setKonfirmacioErt] = useState(() => uresErtekek(KONFIRMACIO_MEZOK));
-  const [szulokErt, setSzulokErt] = useState(() => uresErtekek(SZULO_MEZOK));
+  const [szuloApaNeve, setSzuloApaNeve] = useState("");
+  const [szuloAnyaNeve, setSzuloAnyaNeve] = useState("");
 
   const [vanKoltozes, setVanKoltozes] = useState(false);
   const [koltozottHonnan, setKoltozottHonnan] = useState("");
@@ -711,12 +712,11 @@ function NewPersonForm({
         vallas: vallas || null,
         gyulekezetId,
         foglalkozas: foglalkozas.trim() || null,
-        ...(vanKereszteles && keresztelesErt.datuma
-          ? { kereszteles: torzsBol(KERESZTELES_MEZOK, szulokkal(keresztelesErt, szulokErt, {}, false)) }
-          : {}),
-        ...(vanKonfirmacio && konfirmacioErt.datuma
-          ? { konfirmacio: torzsBol(KONFIRMACIO_MEZOK, szulokkal(konfirmacioErt, szulokErt, {}, false)) }
-          : {}),
+        ...(vanKereszteles && keresztelesErt.datuma ? { kereszteles: torzsBol(KERESZTELES_MEZOK, keresztelesErt) } : {}),
+        ...(vanKonfirmacio && konfirmacioErt.datuma ? { konfirmacio: torzsBol(KONFIRMACIO_MEZOK, konfirmacioErt) } : {}),
+        // a szülők neve egyetlen helyen, a személyen tárolódik; ha már szerepelnek a nyilvántartásban, automatikusan összekapcsoljuk őket
+        szuloApaNeve: szuloApaNeve.trim() || null,
+        szuloAnyaNeve: szuloAnyaNeve.trim() || null,
         ...(vanKoltozes && koltozottHonnan ? { koltozottHonnan } : {}),
         ...(vanTisztseg ? { tisztseg } : {}),
       });
@@ -847,26 +847,28 @@ function NewPersonForm({
         <input type="checkbox" checked={vanKereszteles} onChange={(e) => setVanKereszteles(e.target.checked)} />
         Keresztelés rögzítése (keresztelési anyakönyv)
       </label>
-      {vanKereszteles && <MezoLista defs={szulokNelkul(KERESZTELES_MEZOK)} ertekek={keresztelesErt} datumKell onChange={setKeresztelesErt} />}
+      {vanKereszteles && <MezoLista defs={KERESZTELES_MEZOK} ertekek={keresztelesErt} datumKell onChange={setKeresztelesErt} />}
 
       <label className="row" style={{ fontWeight: 600 }}>
         <input type="checkbox" checked={vanKonfirmacio} onChange={(e) => setVanKonfirmacio(e.target.checked)} />
         Konfirmáció rögzítése (konfirmáltak anyakönyve)
       </label>
-      {vanKonfirmacio && <MezoLista defs={szulokNelkul(KONFIRMACIO_MEZOK)} ertekek={konfirmacioErt} datumKell onChange={setKonfirmacioErt} />}
+      {vanKonfirmacio && <MezoLista defs={KONFIRMACIO_MEZOK} ertekek={konfirmacioErt} datumKell onChange={setKonfirmacioErt} />}
 
-      {(vanKereszteles || vanKonfirmacio) && (
-        <>
-          <h3 className="szekcio-alcim">Szülők</h3>
-          <SzuloMezok
-            ertekek={szulokErt}
-            kezdo={{}}
-            onChange={setSzulokErt}
-            keresztelesDatum={vanKereszteles ? keresztelesErt.datuma : ""}
-            konfirmacioDatum={vanKonfirmacio ? konfirmacioErt.datuma : ""}
-          />
-        </>
-      )}
+      <h3 className="szekcio-alcim">Szülők</h3>
+      <div className="row">
+        <div className="field" style={{ flex: 1, minWidth: 220 }}>
+          <label>Apja neve</label>
+          <input value={szuloApaNeve} onChange={(e) => setSzuloApaNeve(e.target.value)} />
+        </div>
+        <div className="field" style={{ flex: 1, minWidth: 220 }}>
+          <label>Anyja neve</label>
+          <input value={szuloAnyaNeve} onChange={(e) => setSzuloAnyaNeve(e.target.value)} />
+        </div>
+      </div>
+      <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+        Ha a szülő már szerepel a nyilvántartásban, a rendszer automatikusan összekapcsolja; ha nem, a neve a személynél marad.
+      </span>
       </SzerkesztoSzekcio>
 
       <SzerkesztoSzekcio cim="Egyéb" leiras="Beköltözés, tisztség" szin="lila" ikon={IconWallet}>

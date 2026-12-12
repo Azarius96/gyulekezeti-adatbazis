@@ -275,6 +275,10 @@ model Person {
   vallas        String?
   // Foglalkozás (az anyakönyvekben minden személynél szerepel)
   foglalkozas   String?
+  // A szülők neve, HA a szülő nincs az adatbázisban (nincs Person rekordja, tehát nem lehet FamilyLink). Egyetlen helyen tároljuk
+  // (nem a keresztelési/konfirmációs/halotti bejegyzésben); amint a szülő bekerül és összekapcsoljuk, a név törlődik innen.
+  szuloApaNeve  String?
+  szuloAnyaNeve String?
   csaladiAllapot CsaladiAllapot?
   elhunyt       Boolean    @default(false)
   elhunytDatuma DateTime?

@@ -16,6 +16,8 @@ export interface MezoDef {
   /** Az azonos csoport mezői egy keretbe kerülnek; csoport nélkül teljes szélességű, önálló mező. */
   csoport?: { cim: string; fajta?: CsoportFajta };
   tipus?: "szoveg" | "datum" | "szam" | "hosszu";
+  /** Nem tárolt, a családi kapcsolatokból / a keresztelési bejegyzésből következő érték: csak megjelenik, az űrlap nem szerkeszti és nem menti. */
+  levezetett?: boolean;
   /** Régi, összevont mező: csak akkor jelenik meg, ha van benne adat, és a helyébe lépő mezők mind üresek. */
   regi?: string[];
   placeholder?: string;
@@ -36,63 +38,17 @@ const szulok = ({ vallas = false, foglalkozas = false }): MezoDef[] =>
 
 const SZULOK_LAKHELYE: MezoDef = { kulcs: "szulokLakhelye", felirat: "Szülők lakhelye (cím)", rovid: "Lakhelyük (cím)", csoport: { cim: "Mindkét szülő" } };
 
+const levezetett = (defs: MezoDef[]): MezoDef[] => defs.map((d) => ({ ...d, levezetett: true }));
 /**
- * A szülők mezői az űrlapokon. Egy embernek egy apja és egy anyja van, ezért a szerkesztő egyszer kéri be őket,
- * és a keresztelési és a konfirmációs bejegyzés is innen kapja (foglalkozás és lakhely csak a keresztelésnél).
+ * A szülők neve NEM az anyakönyvi bejegyzésben tárolódik: egy embernek egy apja és egy anyja van, ők a családi kapcsolatokból
+ * (Család) következnek. A bejegyzések olvasó nézetében megjelennek, az űrlapokon a Család résznél szerkeszthetők.
  */
-export const SZULO_MEZOK: MezoDef[] = [...szulok({ vallas: true, foglalkozas: true }), SZULOK_LAKHELYE];
-const SZULO_KULCSOK = new Set(SZULO_MEZOK.map((d) => d.kulcs));
-/** Egy anyakönyvi bejegyzés saját mezői, a szülők nélkül. */
-export const szulokNelkul = (defs: MezoDef[]) => defs.filter((d) => !SZULO_KULCSOK.has(d.kulcs));
+const SZULOK_NEVEI = levezetett(szulok({}));
 
-/** A szülők közös értékei: mezőnként a keresztelési bejegyzésből, ha ott üres, a következő rekordból. */
+/** A szülők közös értékei (az igazolás előtöltéséhez): mezőnként az első rekordból, amelyikben van érték. */
 export function szulokBol(defs: MezoDef[], ...rekordok: (Record<string, unknown> | null | undefined)[]): Ertekek {
   const sorban = rekordok.map((r) => ertekekBol(defs, r));
   return Object.fromEntries(defs.map((d) => [d.kulcs, sorban.map((e) => e[d.kulcs]).find(Boolean) ?? ""]));
-}
-
-/**
- * Egy bejegyzés mentendő értékei a közös szülő-mezőkkel. Meglévő bejegyzésnél csak a most módosított szülő-adat
- * íródik át (a rögzített anyakönyvi írásmód magától nem változik), új bejegyzés mindet megkapja.
- */
-export function szulokkal(bejegyzes: Ertekek, szulokErt: Ertekek, kezdo: Ertekek, vanRekord: boolean): Ertekek {
-  return { ...bejegyzes, ...Object.fromEntries(Object.entries(szulokErt).filter(([k, v]) => !vanRekord || v !== kezdo[k])) };
-}
-
-/** A szülők egyetlen blokkja a személy űrlapjain; jelez, ha dátum híján valami nem mentődne. */
-export function SzuloMezok({
-  ertekek,
-  kezdo,
-  onChange,
-  keresztelesDatum,
-  konfirmacioDatum,
-}: {
-  ertekek: Ertekek;
-  kezdo: Ertekek;
-  onChange: (kovetkezo: Ertekek) => void;
-  keresztelesDatum: string;
-  konfirmacioDatum: string;
-}) {
-  const modositott = SZULO_MEZOK.filter((d) => (ertekek[d.kulcs] ?? "") !== (kezdo[d.kulcs] ?? ""));
-  const csakKeresztelesbe = modositott.some((d) => !KONFIRMACIO_MEZOK.some((k) => k.kulcs === d.kulcs));
-  const figyelmeztetes =
-    keresztelesDatum || modositott.length === 0
-      ? null
-      : !konfirmacioDatum
-        ? "A szülők adatai a keresztelési vagy konfirmációs bejegyzéssel mentődnek: add meg valamelyik dátumát."
-        : csakKeresztelesbe
-          ? "A szülők foglalkozása és lakhelye a keresztelési bejegyzés része: a keresztelés dátuma nélkül nem mentődik."
-          : null;
-  return (
-    <>
-      {figyelmeztetes && (
-        <p role="alert" style={{ margin: 0, color: "var(--color-accent)", fontWeight: 600 }}>
-          {figyelmeztetes}
-        </p>
-      )}
-      <MezoLista defs={SZULO_MEZOK} ertekek={ertekek} onChange={onChange} />
-    </>
-  );
 }
 
 const KERESZTELES = { cim: "Keresztelés" };
@@ -106,7 +62,8 @@ export const KERESZTELES_MEZOK: MezoDef[] = [
   { kulcs: "lapszam", felirat: "Lapszám", csoport: BEJEGYZES },
   { kulcs: "allamiAnyakonyviSzam", felirat: "Állami anyakönyvi szám", csoport: BEJEGYZES },
   { kulcs: "csaladkonyviSzam", felirat: "Családkönyvi szám", csoport: BEJEGYZES },
-  ...SZULO_MEZOK,
+  ...SZULOK_NEVEI,
+  SZULOK_LAKHELYE,
   { kulcs: "keresztszulok", felirat: "Keresztszülők (neve, lakhelye, foglalkozása)", rovid: "Nevük, lakhelyük, foglalkozásuk", csoport: { cim: "Keresztszülők" }, tipus: "hosszu" },
   { kulcs: "jegyzet", felirat: "Jegyzet", tipus: "hosszu" },
 ];
@@ -119,8 +76,9 @@ export const KONFIRMACIO_MEZOK: MezoDef[] = [
   { kulcs: "lelkeszNeve", felirat: "Konfirmáló lelkész", csoport: KONFIRMALAS },
   { kulcs: "anyakonyviSzam", felirat: "Folyószám", csoport: BEJEGYZES },
   { kulcs: "lapszam", felirat: "Lapszám", csoport: BEJEGYZES },
-  ...szulok({ vallas: true }),
-  { kulcs: "keresztelesHelyeIdeje", felirat: "Keresztelés helye és ideje (ahogy az anyakönyvben áll)", rovid: "Keresztelés helye és ideje", csoport: KONFIRMALT },
+  ...SZULOK_NEVEI,
+  // a keresztelési bejegyzésből következik (nem tároljuk újra)
+  { kulcs: "keresztelesHelyeIdeje", felirat: "Keresztelés helye és ideje", rovid: "Keresztelés helye és ideje", csoport: KONFIRMALT, levezetett: true },
   { kulcs: "iskolaiVegzettseg", felirat: "Iskolai végzettség", csoport: KONFIRMALT },
   { kulcs: "lakcim", felirat: "Lakcíme", csoport: KONFIRMALT },
   { kulcs: "jegyzet", felirat: "Jegyzet", tipus: "hosszu" },
@@ -135,7 +93,7 @@ export const HALOTTI_MEZOK: MezoDef[] = [
   { kulcs: "halalOka", felirat: "A halál oka", csoport: ELHUNYT },
   { kulcs: "lakhely", felirat: "Lakása", csoport: ELHUNYT },
   { kulcs: "lelkeszNeve", felirat: "Eltemető lelkész", csoport: ELHUNYT },
-  ...szulok({}),
+  ...SZULOK_NEVEI,
   { kulcs: "hazastarsNeve", felirat: "Házastárs neve", rovid: "Neve", csoport: HAZASTARS },
   { kulcs: "hazastarsFoglalkozasa", felirat: "Házastárs foglalkozása", rovid: "Foglalkozása", csoport: HAZASTARS },
   {
@@ -146,6 +104,16 @@ export const HALOTTI_MEZOK: MezoDef[] = [
   },
   { kulcs: "jegyzet", felirat: "Jegyzet", tipus: "hosszu" },
 ];
+
+/**
+ * A hivatalos igazolás szülői (a temetésnél házastársi) mezői: egyszeri, szerkeszthető értékek az igazoláson. Előtöltésük a
+ * nyilvántartásból történik (szulokBol), de az igazolás szövegén ott módosíthatók - nem kerülnek vissza az adatbázisba.
+ */
+export const IGAZOLAS_SZEMELY_MEZOK = {
+  kereszteles: szulok({ vallas: true, foglalkozas: true }),
+  konfirmacio: szulok({ vallas: true }),
+  temetes: [...szulok({}), ...HALOTTI_MEZOK.filter((d) => d.csoport?.fajta === "hazastars")],
+};
 
 const kitoltve = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== "";
 
@@ -217,6 +185,7 @@ export function ertekekBol(defs: MezoDef[], rekord: Record<string, unknown> | nu
 export function torzsBol(defs: MezoDef[], ertekek: Ertekek): Record<string, string | number | null> {
   const out: Record<string, string | number | null> = {};
   for (const d of defs) {
+    if (d.levezetett) continue;
     const v = (ertekek[d.kulcs] ?? "").trim();
     out[d.kulcs] = v === "" ? null : d.tipus === "szam" ? Number(v) : v;
   }
@@ -239,7 +208,8 @@ export function MezoLista({
   // A régi mező láthatósága a megnyitáskori állapottól függ, hogy törlés közben ne tűnjön el a kurzor alól.
   const [regiek] = useState(() => new Set(defs.filter((d) => d.regi && lathato(d, ertekek)).map((d) => d.kulcs)));
   const beallit = (kulcs: string, v: string) => onChange({ ...ertekek, [kulcs]: v });
-  const hianyzoDatum = datumKell && !ertekek.datuma && defs.some((d) => (ertekek[d.kulcs] ?? "").trim() !== "");
+  const szerkesztheto = defs.filter((d) => !d.levezetett);
+  const hianyzoDatum = datumKell && !ertekek.datuma && szerkesztheto.some((d) => (ertekek[d.kulcs] ?? "").trim() !== "");
 
   return (
     <>
@@ -249,7 +219,7 @@ export function MezoLista({
         </p>
       )}
       <Elrendezes
-        defs={defs.filter((d) => !d.regi || regiek.has(d.kulcs))}
+        defs={szerkesztheto.filter((d) => !d.regi || regiek.has(d.kulcs))}
         mezo={(d) => (
           <div key={d.kulcs} className={`field${d.tipus === "hosszu" ? " field-teljes" : ""}`}>
             <label title={d.felirat}>{d.rovid ?? d.felirat}</label>
