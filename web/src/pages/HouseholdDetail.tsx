@@ -61,50 +61,6 @@ interface HouseholdView {
  * frissíti automatikusan a másikat, ezért ez a kis szerkesztő közvetlenül itt teszi
  * lehetővé az utólagos javítást (pl. tömeges felvétel után, amikor a pontos rokoni
  * kapcsolat még nem volt ismert). */
-/** A családkönyv (papír) adatai: a család folyószáma és a hivatkozás a korábbi bejegyzésre (pl. "L. 100b (2)"). */
-function CsaladkonyvSzerkeszto({ household, canEdit, onSaved }: { household: HouseholdView; canEdit: boolean; onSaved: () => void }) {
-  const [szam, setSzam] = useState(household.csaladkonyviSzam ?? "");
-  const [hivatkozas, setHivatkozas] = useState(household.csaladkonyviHivatkozas ?? "");
-  const [saving, setSaving] = useState(false);
-  const [mentve, setMentve] = useState(false);
-  const valtozott = szam !== (household.csaladkonyviSzam ?? "") || hivatkozas !== (household.csaladkonyviHivatkozas ?? "");
-
-  if (!canEdit) {
-    if (!household.csaladkonyviSzam && !household.csaladkonyviHivatkozas) return null;
-    return (
-      <div style={{ color: "var(--color-text-muted)" }}>
-        Családkönyvi folyószám: <strong>{household.csaladkonyviSzam ?? "—"}</strong>
-        {household.csaladkonyviHivatkozas ? ` · hivatkozás: ${household.csaladkonyviHivatkozas}` : ""}
-      </div>
-    );
-  }
-  async function mentes() {
-    setSaving(true);
-    try {
-      await api.put(`/api/households/${household.id}`, { csaladkonyviSzam: szam.trim() || null, csaladkonyviHivatkozas: hivatkozas.trim() || null });
-      setMentve(true);
-      onSaved();
-    } finally {
-      setSaving(false);
-    }
-  }
-  return (
-    <div className="row" style={{ alignItems: "flex-end" }}>
-      <div className="field" style={{ width: 200 }}>
-        <label>Családkönyvi folyószám</label>
-        <input value={szam} onChange={(e) => { setSzam(e.target.value); setMentve(false); }} />
-      </div>
-      <div className="field" style={{ width: 260 }}>
-        <label>Hivatkozás a korábbi bejegyzésre</label>
-        <input value={hivatkozas} onChange={(e) => { setHivatkozas(e.target.value); setMentve(false); }} placeholder="pl. L. 100b (2)" />
-      </div>
-      <button className="btn btn-secondary" disabled={saving || !valtozott} onClick={mentes}>
-        {mentve && !valtozott ? "Mentve ✓" : "Mentés"}
-      </button>
-    </div>
-  );
-}
-
 /** A tag családi állapota (nőtlen/hajadon, házas, özvegy, elvált) - ugyanaz a mező, mint a személy adatlapján. */
 function CsaladiAllapotEditor({ personId, allapot, onChanged }: { personId: string; allapot: CsaladiAllapot | null | undefined; onChanged: () => void }) {
   const [saving, setSaving] = useState(false);
@@ -275,21 +231,13 @@ export function HouseholdDetail() {
         })}
       </div>
 
-      {(canEdit || household.csaladkonyviSzam || household.csaladkonyviHivatkozas) && (
-        <details className="card">
-          <summary style={{ cursor: "pointer", fontWeight: 600 }}>Családkönyv és kapcsolatok</summary>
-          <div className="stack" style={{ marginTop: 12 }}>
-            <CsaladkonyvSzerkeszto household={household} canEdit={canEdit} onSaved={load} />
-            {canEdit && (
-              <div className="row" style={{ alignItems: "center" }}>
-                <button className="btn btn-secondary btn-sm" disabled={szinkronBusy} onClick={kapcsolatokSzinkron}>
-                  {szinkronBusy ? "Felismerés..." : "Rokoni kapcsolatok felismerése a szerepekből"}
-                </button>
-                {szinkronUzenet && <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{szinkronUzenet}</span>}
-              </div>
-            )}
-          </div>
-        </details>
+      {canEdit && (
+        <div className="row" style={{ alignItems: "center" }}>
+          <button className="btn btn-secondary btn-sm" disabled={szinkronBusy} onClick={kapcsolatokSzinkron}>
+            {szinkronBusy ? "Felismerés..." : "Rokoni kapcsolatok felismerése a szerepekből"}
+          </button>
+          {szinkronUzenet && <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{szinkronUzenet}</span>}
+        </div>
       )}
     </div>
   );

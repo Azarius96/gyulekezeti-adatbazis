@@ -1096,28 +1096,3 @@ button.temeto-sor { cursor: pointer; }
   .temeto-sor--nev { grid-template-columns: minmax(0, 1fr) auto; }
   .temeto-sor--nev > :nth-child(3) { grid-column: 1 / -1; }
 }
-
-/* Háztartások áttekintése: egy kártya = egy család; a tagok egy rácsban, oszlopokba rendezve (név | díj/állapot | művelet) */
-.hz-kartya { display: flex; flex-direction: column; gap: 10px; }
-.hz-fej { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px 16px; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--color-border); }
-.hz-cim { display: flex; flex-direction: column; min-width: 0; text-decoration: none; color: inherit; }
-.hz-cim-fo { font-size: var(--font-size-lg); font-weight: 700; overflow-wrap: anywhere; }
-.hz-cim-al { color: var(--color-text-muted); font-size: var(--font-size-sm); }
-.hz-jelzesek { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.hz-darab { color: var(--color-text-muted); font-size: var(--font-size-sm); }
-.hz-megnyit { font-size: var(--font-size-sm); font-weight: 600; white-space: nowrap; }
-.hz-tagok { display: flex; flex-direction: column; }
-.hz-sor { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; align-items: center; gap: 2px 16px; padding: 7px 8px; border-radius: var(--radius-sm); }
-.hz-sor + .hz-sor { border-top: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent); }
-.hz-szemely { display: flex; flex-direction: column; min-width: 0; }
-.hz-nev { font-weight: 600; text-decoration: none; color: var(--color-text); overflow-wrap: anywhere; }
-.hz-meta { color: var(--color-text-muted); font-size: 12px; }
-.hz-dij { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; font-size: var(--font-size-sm); }
-.hz-dij > span:empty { display: none; }
-.hz-dij .hz-ures { color: var(--color-text-muted); }
-.hz-muvelet { display: flex; justify-content: flex-end; min-width: 0; }
-.hz-elhunyt .hz-nev { color: var(--color-text-muted); font-weight: 500; }
-@media (max-width: 720px) {
-  .hz-sor { grid-template-columns: minmax(0, 1fr) auto; }
-  .hz-dij { grid-column: 1 / -1; order: 3; }
-}
