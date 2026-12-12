@@ -47,7 +47,6 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
   const [nem, setNem] = useState(person.nem);
   const [szuletesiDatum, setSzuletesiDatum] = useState(toDateInput(person.szuletesiDatum));
   const [szuletesiHely, setSzuletesiHely] = useState(person.szuletesiHely ?? "");
-  const [vallas, setVallas] = useState(person.vallas ?? "");
   const [csaladiAllapot, setCsaladiAllapot] = useState(person.csaladiAllapot ?? "");
   const [megjegyzes, setMegjegyzes] = useState(person.megjegyzes ?? "");
   const [nyitoTartozas, setNyitoTartozas] = useState(String(Number(person.nyitoTartozas) || 0));
@@ -116,7 +115,6 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
         nem,
         szuletesiDatum: szuletesiDatum || null,
         szuletesiHely: szuletesiHely || null,
-        vallas: vallas || null,
         csaladiAllapot: csaladiAllapot || null,
         megjegyzes: megjegyzes || null,
         nyitoTartozas: Number(nyitoTartozas) || 0,
@@ -204,11 +202,7 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
             <input value={szuletesiHely} onChange={(e) => setSzuletesiHely(e.target.value)} />
           </div>
         </Csoport>
-        <Csoport cim="Vallás, foglalkozás, családi állapot">
-          <div className="field">
-            <label>Vallás</label>
-            <input value={vallas} onChange={(e) => setVallas(e.target.value)} />
-          </div>
+        <Csoport cim="Foglalkozás, családi állapot">
           <div className="field">
             <label>Foglalkozás</label>
             <input value={foglalkozas} onChange={(e) => setFoglalkozas(e.target.value)} />
@@ -1907,8 +1901,8 @@ export function PersonDetail() {
         <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>
           {szemelyNev(person)}
           {person.elhunyt && (
-            <span style={{ fontSize: "var(--font-size-sm)", color: "var(--color-danger)", marginLeft: 12 }}>
-              elhunyt
+            <span style={{ fontSize: "var(--font-size-base)", fontWeight: 600, color: "var(--color-danger)", marginLeft: 12, whiteSpace: "nowrap" }}>
+              † {person.elhunytDatuma ? `elhunyt: ${new Date(person.elhunytDatuma).toLocaleDateString("hu-HU")}` : "elhunyt (a dátum nincs rögzítve)"}
             </span>
           )}
         </h1>
@@ -2000,9 +1994,6 @@ export function PersonDetail() {
               <strong>Születési hely:</strong> {person.szuletesiHely ?? "—"}
             </div>
             <div>
-              <strong>Vallás:</strong> {person.vallas ?? "—"}
-            </div>
-            <div>
               <strong>Családi állapot:</strong>{" "}
               {person.csaladiAllapot ? csaladiAllapotLabels[person.csaladiAllapot] : "—"}
             </div>
@@ -2010,7 +2001,7 @@ export function PersonDetail() {
         </div>
       )}
 
-      {!editing && <CsaladKartya person={person} canEdit={canEdit} onChanged={load} />}
+      <CsaladKartya person={person} canEdit={canEdit} szerkeszt={editing} onChanged={load} />
 
       {!editing && (
           <div
@@ -2295,7 +2286,12 @@ export function PersonDetail() {
  * A személy családja egy helyen, négy külön színű csoportban: házastárs, gyermekek, szülők, nagyszülők
  * (alattuk a testvérek és az unokák). Mindegyik csoportban látszik, ki kicsoda, és ott van a hozzáadás is.
  */
-function CsaladKartya({ person, canEdit, onChanged }: { person: PersonDetailType; canEdit: boolean; onChanged: () => void }) {
+/**
+ * A személy családja. Megtekintéskor csak olvasható és a lehető legkompaktabb (üres csoportok nélkül); a családi kapcsolatok
+ * felvétele, törlése és a házasságok kezelése csak a "Szerkesztés" módban érhető el (`szerkeszt`).
+ */
+function CsaladKartya({ person, canEdit, szerkeszt, onChanged }: { person: PersonDetailType; canEdit: boolean; szerkeszt: boolean; onChanged: () => void }) {
+  const szerk = canEdit && szerkeszt;
   const [urlap, setUrlap] = useState<null | "hazassag" | "szulo" | "gyermek">(null);
   const cs = person.csalad;
   const kesz = () => {
@@ -2303,7 +2299,7 @@ function CsaladKartya({ person, canEdit, onChanged }: { person: PersonDetailType
     onChanged();
   };
   const hozzaad = (fajta: "hazassag" | "szulo" | "gyermek", felirat: string) =>
-    canEdit &&
+    szerk &&
     urlap !== fajta && (
       <button className="btn btn-secondary btn-sm" onClick={() => setUrlap(fajta)}>
         + {felirat}
@@ -2311,10 +2307,21 @@ function CsaladKartya({ person, canEdit, onChanged }: { person: PersonDetailType
     );
   const nagyszulok = [...cs.nagyszulok].sort((x, y) => (x.ag === y.ag ? 0 : x.ag === "apai" ? -1 : 1));
 
+  const osszes = cs.hazastarsak.length + cs.gyermekek.length + cs.szulok.length + nagyszulok.length + cs.testverek.length + cs.unokak.length;
+  if (!szerk && osszes === 0) return null;
+  // Megtekintéskor csak a kitöltött csoportok látszanak; szerkesztéskor mind (hogy lehessen bennük hozzáadni)
+  const latszik = (darab: number) => szerk || darab > 0;
+
   return (
-    <div className="card stack">
+    <div className={`card stack csalad-kartya${szerk ? "" : " csalad-kompakt"}`}>
       <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Család</h2>
+      {szerk && (
+        <p style={{ margin: 0, color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+          A családi kapcsolatok és a házasságok módosítása itt azonnal mentődik.
+        </p>
+      )}
       <div className="csalad-racs">
+        {latszik(cs.hazastarsak.length) && (
         <CsaladBlokk
           cim="Házastárs"
           szin="hazastars"
@@ -2322,7 +2329,7 @@ function CsaladKartya({ person, canEdit, onChanged }: { person: PersonDetailType
           ures="Nincs rögzített házastárs."
           muvelet={
             <>
-              {urlap === "hazassag" && canEdit && <AddMarriageForm personId={person.id} onAdded={kesz} />}
+              {urlap === "hazassag" && szerk && <AddMarriageForm personId={person.id} onAdded={kesz} />}
               {hozzaad("hazassag", "Házasság hozzáadása")}
             </>
           }
@@ -2338,12 +2345,12 @@ function CsaladKartya({ person, canEdit, onChanged }: { person: PersonDetailType
               {h.vege && <div className="csalad-reszlet">Lezárva: {new Date(h.vege).toLocaleDateString("hu-HU")}</div>}
               {h.haztartasbol ? (
                 <div className="csalad-reszlet">
-                  A háztartás szerepei alapján. A házasság adatai (dátum, anyakönyvi szám) a „Házasság hozzáadása" gombbal rögzíthetők.
+                  A háztartás szerepei alapján. A házasság adatai a Szerkesztés módban a „Házasság hozzáadása" gombbal rögzíthetők.
                 </div>
               ) : (
-                <HazassagSzerkeszto h={h} canEdit={canEdit} onChanged={onChanged} />
+                <HazassagSzerkeszto h={h} canEdit={szerk} onChanged={onChanged} />
               )}
-              {canEdit && !h.haztartasbol && (
+              {szerk && !h.haztartasbol && (
                 <div className="csalad-reszlet">
                   {!h.vege && <EndMarriageButton marriageId={h.marriageId} onDone={onChanged} />}
                   <DeleteMarriageButton marriageId={h.marriageId} onDone={onChanged} />
@@ -2352,7 +2359,9 @@ function CsaladKartya({ person, canEdit, onChanged }: { person: PersonDetailType
             </SzemelyCsempe>
           ))}
         </CsaladBlokk>
+        )}
 
+        {latszik(cs.gyermekek.length) && (
         <CsaladBlokk
           cim="Gyermekek"
           szin="gyermek"
@@ -2360,7 +2369,7 @@ function CsaladKartya({ person, canEdit, onChanged }: { person: PersonDetailType
           ures="Nincs rögzített gyermek."
           muvelet={
             <>
-              {urlap === "gyermek" && canEdit && <AddChildForm personId={person.id} gyulekezetId={person.gyulekezetId} onAdded={kesz} />}
+              {urlap === "gyermek" && szerk && <AddChildForm personId={person.id} gyulekezetId={person.gyulekezetId} onAdded={kesz} />}
               {hozzaad("gyermek", "Gyermek hozzáadása")}
             </>
           }
@@ -2370,11 +2379,13 @@ function CsaladKartya({ person, canEdit, onChanged }: { person: PersonDetailType
               key={g.id}
               szemely={g}
               cimke={g.nem === "FERFI" ? "fia" : "lánya"}
-              muveletek={canEdit && <DeleteFamilyLinkButton linkId={g.linkId} onDone={onChanged} />}
+              muveletek={szerk && <DeleteFamilyLinkButton linkId={g.linkId} onDone={onChanged} />}
             />
           ))}
         </CsaladBlokk>
+        )}
 
+        {latszik(cs.szulok.length) && (
         <CsaladBlokk
           cim="Szülők"
           szin="szulo"
@@ -2382,7 +2393,7 @@ function CsaladKartya({ person, canEdit, onChanged }: { person: PersonDetailType
           ures="Nincs rögzített szülő."
           muvelet={
             <>
-              {urlap === "szulo" && canEdit && <AddParentForm personId={person.id} gyulekezetId={person.gyulekezetId} onAdded={kesz} />}
+              {urlap === "szulo" && szerk && <AddParentForm personId={person.id} gyulekezetId={person.gyulekezetId} onAdded={kesz} />}
               {hozzaad("szulo", "Szülő hozzáadása")}
             </>
           }
@@ -2392,11 +2403,13 @@ function CsaladKartya({ person, canEdit, onChanged }: { person: PersonDetailType
               key={sz.id}
               szemely={sz}
               cimke={sz.nem === "FERFI" ? "apja" : "anyja"}
-              muveletek={canEdit && <DeleteFamilyLinkButton linkId={sz.linkId} onDone={onChanged} />}
+              muveletek={szerk && <DeleteFamilyLinkButton linkId={sz.linkId} onDone={onChanged} />}
             />
           ))}
         </CsaladBlokk>
+        )}
 
+        {latszik(nagyszulok.length) && (
         <CsaladBlokk
           cim="Nagyszülők"
           szin="nagyszulo"
@@ -2411,6 +2424,7 @@ function CsaladKartya({ person, canEdit, onChanged }: { person: PersonDetailType
             <SzemelyCsempe key={n.id} szemely={n} cimke={`${n.ag ?? ""} ${n.nem === "FERFI" ? "nagyapa" : "nagyanya"}`.trim()} />
           ))}
         </CsaladBlokk>
+        )}
       </div>
 
       {(cs.testverek.length > 0 || cs.unokak.length > 0) && (

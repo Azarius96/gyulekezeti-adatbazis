@@ -1096,3 +1096,16 @@ button.temeto-sor { cursor: pointer; }
   .temeto-sor--nev { grid-template-columns: minmax(0, 1fr) auto; }
   .temeto-sor--nev > :nth-child(3) { grid-column: 1 / -1; }
 }
+
+/* Család kártya megtekintéskor: a lehető legkompaktabb (csoportonként egy fejléc, tagonként egy sor, keret nélkül) */
+.csalad-kartya.csalad-kompakt { padding: 10px 14px; gap: 6px; }
+.csalad-kompakt > h2 { font-size: var(--font-size-base) !important; }
+.csalad-kompakt .csalad-racs { grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 8px; }
+.csalad-kompakt .csalad-blokk { padding: 4px 8px 6px; gap: 2px; border-top-width: 2px; }
+.csalad-kompakt .csalad-fej h3 { font-size: 11px; }
+.csalad-kompakt .csalad-darab { font-size: 11px; min-width: 16px; padding: 0 5px; }
+.csalad-kompakt .csalad-lista { gap: 0; }
+.csalad-kompakt .csalad-csempe { padding: 2px 0; border: 0; background: none; gap: 0; }
+.csalad-kompakt .csalad-csempe + .csalad-csempe { border-top: 1px solid color-mix(in srgb, var(--sz) 18%, transparent); }
+.csalad-kompakt .csalad-reszlet { font-size: 12px; color: var(--color-text-muted); }
+.csalad-kompakt .csalad-tovabbi { margin: 2px 0 -2px; font-size: 11px; }

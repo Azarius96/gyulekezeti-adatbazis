@@ -25,13 +25,15 @@ function korkulonbseg(szulo: Jelolt | undefined, szuletesiDatum: string | null):
  * A hook `alkalmaz()` függvénye a mentéskor végrehajtja a változásokat (kapcsolatok létrehozása/törlése, szerep).
  */
 export function useCsaladSzerkeszto(person: PersonDetail, szuletesiDatum: string | null) {
-  const eredetiApa = person.csalad.szulok.find((s) => s.nem === "FERFI") ?? null;
-  const eredetiAnya = person.csalad.szulok.find((s) => s.nem === "NO") ?? null;
+  // A szerkesztés kezdetekor érvényes állapot: a Család kártyán közben azonnal mentett változtatások ne íródjanak felül mentéskor
+  const [kezdo] = useState(() => person.csalad);
+  const eredetiApa = kezdo.szulok.find((s) => s.nem === "FERFI") ?? null;
+  const eredetiAnya = kezdo.szulok.find((s) => s.nem === "NO") ?? null;
 
   const hazi = useHaztartasTagjai(person.id);
   const [apaId, setApaId] = useState(eredetiApa?.id ?? "");
   const [anyaId, setAnyaId] = useState(eredetiAnya?.id ?? "");
-  const [gyerekIds, setGyerekIds] = useState<string[]>(person.csalad.gyermekek.map((g) => g.id));
+  const [gyerekIds, setGyerekIds] = useState<string[]>(kezdo.gyermekek.map((g) => g.id));
   const [jeloltek, setJeloltek] = useState<Jelolt[]>([]);
   // Házastárs hozzáadása: meglévő személy a listából, vagy külső (nem gyülekezeti tag) neve
   const [hazastarsId, setHazastarsId] = useState("");
@@ -79,7 +81,7 @@ export function useCsaladSzerkeszto(person: PersonDetail, szuletesiDatum: string
       });
     }
     // Gyerekei
-    const eredetiGyerekek = person.csalad.gyermekek;
+    const eredetiGyerekek = kezdo.gyermekek;
     for (const g of eredetiGyerekek) if (!gyerekIds.includes(g.id)) await api.delete(`/api/family-links/${g.linkId}`);
     for (const id of gyerekIds) if (!eredetiGyerekek.some((g) => g.id === id)) await api.post("/api/family-links", { parentId: person.id, childId: id });
   }
