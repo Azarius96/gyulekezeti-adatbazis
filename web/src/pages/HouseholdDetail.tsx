@@ -7,7 +7,6 @@ import { useReloadOnPayment } from "../context/PaymentSessionContext";
 import { memberHighlight, KEDVEZMENY_FG, reszfizetesSzoveg, CSALADI_ALLAPOT_NEVEK, canEditGyulekezet, tartozasSzoveg, type CsaladiAllapot, type TartozasEv, type DuesResult } from "../lib/types";
 import { age as calcAge } from "../lib/age";
 import { useAuth } from "../context/AuthContext";
-import { CsaladVallasValaszto } from "../components/CsaladVallas";
 import { SzerepRokonok, type RokonRef } from "../components/Rokonok";
 import { szemelyNev, szuletesiSorrend } from "../lib/nev";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
@@ -16,6 +15,7 @@ import { lakcimSzoveg } from "../lib/gyulekezetCim";
 interface HouseholdMemberView {
   id: string;
   szerep: string;
+  hazastarsak?: RokonRef[];
   szulok: RokonRef[];
   gyermekek: RokonRef[];
   nagyszulok: RokonRef[];
@@ -178,29 +178,10 @@ export function HouseholdDetail() {
       <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>
         {household.nev ?? cimSzoveg}
       </h1>
-      <CsaladVallasValaszto
-        householdId={household.id}
-        kezi={household.vallasTipusManualis}
-        tipus={household.vallasTipus}
-        indok={household.vallasIndok}
-        canEdit={canEdit}
-        onSaved={load}
-      />
       {household.nev && (
         <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
           {cimSzoveg}
         </p>
-      )}
-
-      <CsaladkonyvSzerkeszto household={household} canEdit={canEdit} onSaved={load} />
-
-      {canEdit && (
-        <div className="row" style={{ alignItems: "center" }}>
-          <button className="btn btn-secondary btn-sm" disabled={szinkronBusy} onClick={kapcsolatokSzinkron}>
-            {szinkronBusy ? "Felismerés..." : "Rokoni kapcsolatok felismerése a szerepekből"}
-          </button>
-          {szinkronUzenet && <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{szinkronUzenet}</span>}
-        </div>
       )}
 
       <div className="card" style={{ padding: 0 }}>
@@ -234,7 +215,7 @@ export function HouseholdDetail() {
                   )}
                   {age !== null && <span style={{ fontWeight: 400, color: "var(--color-text-muted)" }}> ({age} év)</span>}
                   {m.person.elhunyt && <span style={{ color: "var(--color-danger)" }}> (elhunyt)</span>}
-                  {m.person.vallas && <span style={{ color: "var(--color-text-muted)", fontWeight: 400 }}> — {m.person.vallas}</span>}
+                  {m.person.vallas && m.person.vallas.toLowerCase() !== "református" && <span style={{ color: "var(--color-text-muted)", fontWeight: 400 }}> — {m.person.vallas}</span>}
                 </span>{" "}
                 <span style={{ color: m.egyhazfenntarto.korsav && m.egyhazfenntarto.kedvezmenyes && !m.egyhazfenntarto.mentes ? KEDVEZMENY_FG : "var(--color-text-muted)" }}>
                   {m.egyhazfenntarto.felmentve
@@ -261,7 +242,7 @@ export function HouseholdDetail() {
                   </span>
                 )}
               </Link>
-                <SzerepRokonok fiatal={age !== null && age < 18} szulok={m.szulok} gyermekek={m.gyermekek} nagyszulok={m.nagyszulok} testverek={m.testverek} unokak={m.unokak} />
+                <SzerepRokonok fiatal={age !== null && age < 18} nem={m.person.nem} hazastarsak={m.hazastarsak} szulok={m.szulok} gyermekek={m.gyermekek} nagyszulok={m.nagyszulok} testverek={m.testverek} unokak={m.unokak} />
               </div>
               {canEdit ? (
                 <CsaladiAllapotEditor personId={m.person.id} allapot={m.person.csaladiAllapot} onChanged={load} />
@@ -293,6 +274,23 @@ export function HouseholdDetail() {
           );
         })}
       </div>
+
+      {(canEdit || household.csaladkonyviSzam || household.csaladkonyviHivatkozas) && (
+        <details className="card">
+          <summary style={{ cursor: "pointer", fontWeight: 600 }}>Családkönyv és kapcsolatok</summary>
+          <div className="stack" style={{ marginTop: 12 }}>
+            <CsaladkonyvSzerkeszto household={household} canEdit={canEdit} onSaved={load} />
+            {canEdit && (
+              <div className="row" style={{ alignItems: "center" }}>
+                <button className="btn btn-secondary btn-sm" disabled={szinkronBusy} onClick={kapcsolatokSzinkron}>
+                  {szinkronBusy ? "Felismerés..." : "Rokoni kapcsolatok felismerése a szerepekből"}
+                </button>
+                {szinkronUzenet && <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{szinkronUzenet}</span>}
+              </div>
+            )}
+          </div>
+        </details>
+      )}
     </div>
   );
 }

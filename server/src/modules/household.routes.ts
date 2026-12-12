@@ -107,6 +107,26 @@ export async function householdRoutes(app: FastifyInstance) {
     });
     const egyedi = <T extends { id: string }>(lista: T[]) => Array.from(new Map(lista.map((x) => [x.id, x])).values());
 
+    // Házastársak: a rögzített (le nem zárt) házasságokból; ennek hiányában a háztartásban egyetlen családfő + egyetlen
+    // házastárs szerepű tag egymás házastársa (ugyanaz a szabály, mint a személy adatlapján)
+    const hazassagok = await prisma.marriage.findMany({
+      where: { vege: null, OR: [{ spouseAId: { in: tagIds } }, { spouseBId: { in: tagIds } }] },
+      include: { spouseA: { select: rokonSelect }, spouseB: { select: rokonSelect } },
+    });
+    const hazastarsak = (personId: string) => {
+      const lista = hazassagok
+        .filter((h) => h.spouseAId === personId || h.spouseBId === personId)
+        .map((h) => (h.spouseAId === personId ? h.spouseB : h.spouseA))
+        .filter((x): x is NonNullable<typeof x> => !!x);
+      if (lista.length > 0) return egyedi(lista);
+      const sajat = household.members.find((m) => m.personId === personId);
+      if (sajat && (sajat.szerep === "CSALADFO" || sajat.szerep === "HAZASTARS")) {
+        const masik = household.members.filter((m) => m.szerep === (sajat.szerep === "CSALADFO" ? "HAZASTARS" : "CSALADFO") && m.personId !== personId);
+        if (masik.length === 1) return [{ id: masik[0].person.id, vezeteknev: masik[0].person.vezeteknev, leanykoriNev: masik[0].person.leanykoriNev, keresztnev: masik[0].person.keresztnev, nem: masik[0].person.nem }];
+      }
+      return [];
+    };
+
     return {
       ...household,
       vallasTipus: vallasBesorolas.tipus,
@@ -115,6 +135,7 @@ export async function householdRoutes(app: FastifyInstance) {
       members: household.members.map((m) => ({
         ...m,
         ...computeMemberDuesInfo(m.person, duesContext),
+        hazastarsak: hazastarsak(m.personId),
         szulok: szuloLinkek.filter((l) => l.childId === m.personId).map((l) => l.parent),
         gyermekek: gyerekLinkek.filter((l) => l.parentId === m.personId).map((l) => l.child),
         nagyszulok: egyedi(

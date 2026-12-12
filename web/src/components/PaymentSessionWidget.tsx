@@ -17,16 +17,17 @@ export function PaymentSessionWidget() {
       className="card no-print"
       style={{
         position: "fixed",
-        right: 16,
-        bottom: 16,
+        right: 10,
+        bottom: 10,
         zIndex: 50,
-        width: open ? 340 : "auto",
-        maxWidth: "calc(100vw - 32px)",
-        padding: "10px 14px",
-        gap: 8,
-        boxShadow: "0 8px 28px rgba(0, 0, 0, 0.35)",
+        width: open ? 260 : "auto",
+        maxWidth: "calc(100vw - 20px)",
+        padding: "5px 10px",
+        gap: 4,
+        borderRadius: 10,
+        boxShadow: "0 4px 16px rgba(0, 0, 0, 0.3)",
         background: "var(--glass-bg)",
-        border: "1.5px solid var(--color-border-strong)",
+        border: "1px solid var(--color-border-strong)",
       }}
     >
       <button
@@ -37,7 +38,7 @@ export function PaymentSessionWidget() {
           display: "flex",
           alignItems: "baseline",
           justifyContent: "space-between",
-          gap: 14,
+          gap: 10,
           background: "none",
           border: "none",
           padding: 0,
@@ -47,19 +48,19 @@ export function PaymentSessionWidget() {
           textAlign: "left",
         }}
       >
-        <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+        <span style={{ color: "var(--color-text-muted)", fontSize: 12 }}>
           Befizetések ({entries.length}) {open ? "▾" : "▴"}
         </span>
-        <strong style={{ fontFamily: "var(--font-display)", fontSize: "var(--font-size-lg)" }}>{fmtLej(total)}</strong>
+        <strong style={{ fontFamily: "var(--font-display)", fontSize: "var(--font-size-base)" }}>{fmtLej(total)}</strong>
       </button>
       {open && (
-        <div className="stack" style={{ gap: 6 }}>
-          <div style={{ maxHeight: 240, overflowY: "auto" }} className="stack">
+        <div className="stack" style={{ gap: 4 }}>
+          <div style={{ maxHeight: 150, overflowY: "auto" }} className="stack">
             {entries.map((e) => (
               <div
                 key={e.key}
                 className="row"
-                style={{ justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: "var(--font-size-sm)", flexWrap: "nowrap" }}
+                style={{ justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12, flexWrap: "nowrap" }}
               >
                 <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {e.nev}
@@ -83,7 +84,7 @@ export function PaymentSessionWidget() {
             ))}
           </div>
           {donation > 0 && dues > 0 && (
-            <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+            <div style={{ color: "var(--color-text-muted)", fontSize: 12 }}>
               egyházfenntartó {fmtLej(dues)} · adomány {fmtLej(donation)}
             </div>
           )}
