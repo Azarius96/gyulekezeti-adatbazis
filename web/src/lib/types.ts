@@ -94,6 +94,9 @@ export interface FamilyPersonRef {
   leanykoriNev?: string | null;
   keresztnev: string;
   nem?: "FERFI" | "NO";
+  szuletesiDatum?: string | null;
+  elhunyt?: boolean;
+  elhunytDatuma?: string | null;
 }
 
 export interface FamilyOverview {
@@ -217,7 +220,7 @@ export interface PersonDetail extends PersonListItem {
   baptism: ({ datuma: string; helye: string | null; lelkeszNeve: string | null } & Record<string, unknown>) | null;
   confirmation: ({ datuma: string; helye: string | null; lelkeszNeve: string | null } & Record<string, unknown>) | null;
   foglalkozas?: string | null;
-  positions: { id: string; tisztseg: string; kezdete: string; vege: string | null }[];
+  positions: { id: string; tisztseg: string; kezdete: string; mandatumVege?: string | null; vege: string | null }[];
   duesPayments: { id: string; ev: number; osszeg: string; megjegyzes: string | null; createdAt: string; updatedAt: string }[];
   donations: { id: string; ev: number; osszeg: string; celja: string | null; createdAt: string; updatedAt: string }[];
   egyhazfenntarto: DuesResult;

@@ -3,72 +3,22 @@ import { PageLoader } from "../components/Loading";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { usePaymentSession } from "../context/PaymentSessionContext";
-import { SzerepRokonok } from "../components/Rokonok";
+import { CsaladBlokk, SzemelyCsempe } from "../components/CsaladBlokk";
 import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
 import { Csoport } from "../components/Csoport";
 import { MezoLista, AnyakonyviReszletek, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, ertekekBol, torzsBol, SzuloMezok, SZULO_MEZOK, szulokNelkul, szulokBol, szulokkal } from "../components/AnyakonyviMezok";
 import { useCsaladSzerkeszto } from "../components/CsaladSzerkeszto";
 import { SzerepKerdes, type SzerepKerdesAdat, type HaztartasiSzerep } from "../components/SzerepKerdes";
-import { memberHighlight, KEDVEZMENY_FG, canEditGyulekezet, tartozasSzoveg, burialHelye, type FamilyPersonRef, type PersonDetail as PersonDetailType } from "../lib/types";
+import { memberHighlight, KEDVEZMENY_FG, canEditGyulekezet, tartozasSzoveg, burialHelye, type PersonDetail as PersonDetailType } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { IconTrash, IconCross, IconMapPin, IconUsers, IconHeart, IconBook, IconWallet } from "../components/icons";
 import { DateInput } from "../components/DateInput";
+import { TISZTSEG_EV, TORVENY_HIVATKOZAS, datumSzoveg, lejarat, maIso, torvenyesLejarat } from "../lib/tisztseg";
 import { age as calcAge } from "../lib/age";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
 import { AddBurialForm, useCemeteries } from "../components/AddBurialForm";
 import { szemelyNev } from "../lib/nev";
 import { cimkeEv, useHaztartasTagjai } from "../components/SzemelyValaszto";
-
-function RelativeGroup({ title, people, felirat }: { title: string; people: FamilyPersonRef[]; felirat?: (p: FamilyPersonRef) => string }) {
-  if (people.length === 0) return null;
-  return (
-    <div>
-      <h3 style={{ margin: "0 0 8px", fontSize: "var(--font-size-sm)", color: "var(--color-text-muted)" }}>
-        {title}
-      </h3>
-      <div className="row">
-        {people.map((p) => (
-          <Link key={p.id} to={`/szemelyek/${p.id}`} className="btn btn-secondary btn-sm">
-            {szemelyNev(p)}
-            {felirat && <span style={{ fontWeight: 400, color: "var(--color-text-muted)" }}> · {felirat(p)}</span>}
-          </Link>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** Szülők/gyermekek megjelenítése - egyenes (közvetlen FamilyLink) kapcsolat, ezért törölhető is. */
-function RelativeGroupEditable({
-  title,
-  people,
-  canEdit,
-  onDeleted,
-}: {
-  title: string;
-  people: (FamilyPersonRef & { linkId: string })[];
-  canEdit: boolean;
-  onDeleted: () => void;
-}) {
-  if (people.length === 0) return null;
-  return (
-    <div>
-      <h3 style={{ margin: "0 0 8px", fontSize: "var(--font-size-sm)", color: "var(--color-text-muted)" }}>
-        {title}
-      </h3>
-      <div className="stack">
-        {people.map((p) => (
-          <div key={p.id} className="row" style={{ alignItems: "center" }}>
-            <Link to={`/szemelyek/${p.id}`} className="btn btn-secondary btn-sm">
-              {szemelyNev(p)}
-            </Link>
-            {canEdit && <DeleteFamilyLinkButton linkId={p.linkId} onDone={onDeleted} />}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 const tisztsegLabels: Record<string, string> = {
   PRESBITER: "Presbiter",
@@ -394,49 +344,151 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
 
 function AddPositionForm({ personId, onAdded }: { personId: string; onAdded: () => void }) {
   const [tisztseg, setTisztseg] = useState("PRESBITER");
-  const [kezdete, setKezdete] = useState(new Date().toISOString().slice(0, 10));
+  const [kezdete, setKezdete] = useState(maIso());
+  // Ha a lejáratot nem írta át kézzel, mindig a törvényi javaslat látszik (a tisztség és a kezdet szerint)
+  const [kezzel, setKezzel] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const javasolt = torvenyesLejarat(tisztseg, kezdete);
+  const mandatumVege = kezzel ?? javasolt ?? "";
+  const ev = TISZTSEG_EV[tisztseg];
 
   async function handleAdd() {
     setSaving(true);
+    setError(null);
     try {
-      await api.post("/api/positions", { personId, tisztseg, kezdete });
+      await api.post("/api/positions", { personId, tisztseg, kezdete, mandatumVege: mandatumVege || null });
       onAdded();
+    } catch {
+      setError("Nem sikerült menteni - a lejáratnak a kezdet után kell lennie");
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <div className="row" style={{ alignItems: "flex-end" }}>
-      <div className="field" style={{ margin: 0 }}>
-        <label>Tisztség</label>
-        <select value={tisztseg} onChange={(e) => setTisztseg(e.target.value)}>
-          {Object.entries(tisztsegLabels).map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
-        </select>
+    <div className="stack" style={{ gap: 8 }}>
+      <div className="row" style={{ alignItems: "flex-end" }}>
+        <div className="field" style={{ margin: 0 }}>
+          <label>Tisztség</label>
+          <select
+            value={tisztseg}
+            onChange={(e) => {
+              setTisztseg(e.target.value);
+              setKezzel(null);
+            }}
+          >
+            {Object.entries(tisztsegLabels).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field" style={{ margin: 0 }}>
+          <label>Kezdete</label>
+          <DateInput value={kezdete} onChange={(e) => setKezdete(e.target.value)} />
+        </div>
+        <div className="field" style={{ margin: 0 }}>
+          <label>Lejár</label>
+          <DateInput value={mandatumVege} onChange={(e) => setKezzel(e.target.value)} />
+        </div>
+        <button className="btn btn-secondary" type="button" disabled={saving} onClick={handleAdd}>
+          Tisztség hozzáadása
+        </button>
       </div>
-      <div className="field" style={{ margin: 0 }}>
-        <label>Kezdete</label>
-        <DateInput value={kezdete} onChange={(e) => setKezdete(e.target.value)} />
-      </div>
-      <button className="btn btn-secondary" type="button" disabled={saving} onClick={handleAdd}>
-        Tisztség hozzáadása
-      </button>
+      <p style={{ color: "var(--color-text-muted)", margin: 0, fontSize: "var(--font-size-sm)" }}>
+        {ev
+          ? `Törvény szerint a megbízatás ${ev} évre szól (${TORVENY_HIVATKOZAS}), ezért a javasolt lejárat (átírható): ${javasolt ? datumSzoveg(javasolt) : "-"}`
+          : "Ennél a tisztségnél nincs törvényi időtartam; a lejárat megadása nem kötelező."}
+        {kezzel !== null && javasolt && kezzel !== javasolt && (
+          <>
+            {" "}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setKezzel(null)}>
+              Törvényi javaslat visszaállítása
+            </button>
+          </>
+        )}
+      </p>
+      {error && <div className="error">{error}</div>}
     </div>
   );
 }
 
-const TISZTSEG_CIKLUS_EV = 3;
+type Tisztseg = PersonDetailType["positions"][number];
 
-function isPositionExpired(kezdete: string, vege: string | null): boolean {
-  if (vege) return false;
-  const expiry = new Date(kezdete);
-  expiry.setFullYear(expiry.getFullYear() + TISZTSEG_CIKLUS_EV);
-  return expiry <= new Date();
+function isPositionExpired(pos: Tisztseg): boolean {
+  if (pos.vege) return false;
+  const l = lejarat(pos).datum;
+  return !!l && l <= maIso();
+}
+
+/** Egy tisztség sora: időszak (kezdet - lejárat), lejárati jelzés, időszak szerkesztése, lezárás. */
+function TisztsegSor({ pos, canEdit, onChanged }: { pos: Tisztseg; canEdit: boolean; onChanged: () => void }) {
+  const [szerkeszt, setSzerkeszt] = useState(false);
+  const [kezdete, setKezdete] = useState(pos.kezdete.slice(0, 10));
+  const [mandatumVege, setMandatumVege] = useState(lejarat(pos).datum ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const l = lejarat(pos);
+  const lejart = isPositionExpired(pos);
+
+  async function mentes() {
+    setSaving(true);
+    setError(null);
+    try {
+      await api.put(`/api/positions/${pos.id}`, { kezdete, mandatumVege: mandatumVege || null });
+      setSzerkeszt(false);
+      onChanged();
+    } catch {
+      setError("Nem sikerült menteni - a lejáratnak a kezdet után kell lennie");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <span>
+          <strong>{tisztsegLabels[pos.tisztseg] ?? pos.tisztseg}</strong>
+          {" "}
+          {pos.vege
+            ? `(${datumSzoveg(pos.kezdete)} – ${datumSzoveg(pos.vege)}, lezárva)`
+            : l.datum
+              ? `(${datumSzoveg(pos.kezdete)} – ${datumSzoveg(l.datum)}${l.torvenyes ? ", a törvény szerint" : ""})`
+              : `(${datumSzoveg(pos.kezdete)}-tól)`}
+          {lejart && <span style={{ color: "var(--color-danger)", fontWeight: 700 }}> · ⚠ lejárt, megújítás vagy lezárás szükséges</span>}
+        </span>
+        {canEdit && !pos.vege && (
+          <span className="row" style={{ gap: 6 }}>
+            <button className="btn btn-secondary btn-sm" type="button" onClick={() => setSzerkeszt((v) => !v)}>
+              {szerkeszt ? "Mégse" : "Időszak szerkesztése"}
+            </button>
+            <EndPositionButton positionId={pos.id} danger={lejart} onEnded={onChanged} />
+          </span>
+        )}
+      </div>
+      {szerkeszt && (
+        <div className="row" style={{ alignItems: "flex-end" }}>
+          <div className="field" style={{ margin: 0 }}>
+            <label>Kezdete</label>
+            <DateInput value={kezdete} onChange={(e) => setKezdete(e.target.value)} />
+          </div>
+          <div className="field" style={{ margin: 0 }}>
+            <label>Lejár</label>
+            <DateInput value={mandatumVege} onChange={(e) => setMandatumVege(e.target.value)} />
+          </div>
+          <button className="btn btn-secondary" type="button" disabled={saving} onClick={mentes}>
+            Mentés
+          </button>
+        </div>
+      )}
+      {error && <div className="error">{error}</div>}
+    </div>
+  );
 }
 
 function EndPositionButton({ positionId, danger, onEnded }: { positionId: string; danger: boolean; onEnded: () => void }) {
@@ -1747,9 +1799,6 @@ export function PersonDetail() {
   const [person, setPerson] = useState<PersonDetailType | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
-  const [showMarriageForm, setShowMarriageForm] = useState(false);
-  const [showChildForm, setShowChildForm] = useState(false);
-  const [showParentForm, setShowParentForm] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [showMoveForm, setShowMoveForm] = useState(false);
@@ -1929,16 +1978,6 @@ export function PersonDetail() {
               <strong>Lakcím:</strong> nincs háztartáshoz rendelve
             </div>
           )}
-          <SzerepRokonok
-            nem={person.nem}
-            hazastarsak={person.csalad.hazastarsak.filter((h) => h.id && !h.vege).map((h) => ({ id: h.id as string, vezeteknev: h.vezeteknev, keresztnev: h.keresztnev, nem: h.nem }))}
-            fiatal={!!person.szuletesiDatum && (Date.now() - new Date(person.szuletesiDatum).getTime()) / (365.25 * 24 * 3600 * 1000) < 18}
-            szulok={person.csalad.szulok}
-            gyermekek={person.csalad.gyermekek}
-            nagyszulok={person.csalad.nagyszulok}
-            testverek={person.csalad.testverek}
-            unokak={person.csalad.unokak}
-          />
           <div className="row">
             {person.foglalkozas && (
               <div>
@@ -1970,6 +2009,8 @@ export function PersonDetail() {
           </div>
         </div>
       )}
+
+      {!editing && <CsaladKartya person={person} canEdit={canEdit} onChanged={load} />}
 
       {!editing && (
           <div
@@ -2166,7 +2207,7 @@ export function PersonDetail() {
 
           <details className="card" style={{ padding: 0 }}>
             <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: "var(--font-size-lg)", padding: "12px 16px" }}>
-              Anyakönyvi adatok, család, tisztségek
+              Anyakönyvi adatok, tisztségek
             </summary>
             <div className="stack" style={{ padding: "0 16px 16px", gap: 20 }}>
           <div className="stack">
@@ -2182,139 +2223,10 @@ export function PersonDetail() {
           </div>
 
           <div className="stack" style={{ borderTop: "1px solid var(--color-border)", paddingTop: 16 }}>
-            <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Család</h2>
-            <RelativeGroupEditable title="Szülők" people={person.csalad.szulok} canEdit={canEdit} onDeleted={load} />
-            <RelativeGroup
-              title="Nagyszülők (a szülők szülei)"
-              people={person.csalad.nagyszulok}
-              felirat={(p) => `${(p as (typeof person.csalad.nagyszulok)[number]).ag ?? ""} ${p.nem === "FERFI" ? "nagyapa" : "nagyanya"}`.trim()}
-            />
-            {person.csalad.szulok.length > 0 && person.csalad.nagyszulok.length === 0 && (
-              <p style={{ margin: 0, color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-                Nagyszülők: nincs rögzítve - a szülő lapján a „Szülő hozzáadása" gombbal rögzítve megjelennek itt (apai/anyai nagyszülőként).
-              </p>
-            )}
-            {person.csalad.hazastarsak.length > 0 && (
-              <div>
-                <h3 style={{ margin: "0 0 8px", fontSize: "var(--font-size-sm)", color: "var(--color-text-muted)" }}>
-                  Házastárs
-                </h3>
-                <div className="stack">
-                  {person.csalad.hazastarsak.map((h, i) => (
-                    <div key={i} className="row" style={{ alignItems: "center" }}>
-                      {h.kulso || !h.id ? (
-                        <span className="badge">
-                          {szemelyNev(h)}
-                        </span>
-                      ) : (
-                        <Link to={`/szemelyek/${h.id}`} className="btn btn-secondary btn-sm">
-                          {szemelyNev(h)}
-                        </Link>
-                      )}
-                      {h.vege && (
-                        <span style={{ color: "var(--color-text-muted)" }}>
-                          (lezárva: {new Date(h.vege).toLocaleDateString("hu-HU")})
-                        </span>
-                      )}
-                      {h.haztartasbol ? (
-                        <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-                          (a háztartás alapján - a házasság adatai (dátum, anyakönyvi szám) a „Házasság hozzáadása" gombbal rögzíthetők)
-                        </span>
-                      ) : (
-                        <>
-                          <HazassagSzerkeszto h={h} canEdit={canEdit} onChanged={load} />
-                          {canEdit && !h.vege && <EndMarriageButton marriageId={h.marriageId} onDone={load} />}
-                          {canEdit && <DeleteMarriageButton marriageId={h.marriageId} onDone={load} />}
-                        </>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            <RelativeGroup title="Testvérek" people={person.csalad.testverek} />
-            <RelativeGroupEditable title="Gyermekek" people={person.csalad.gyermekek} canEdit={canEdit} onDeleted={load} />
-            <RelativeGroup
-              title="Unokák (a gyermekek gyermekei)"
-              people={person.csalad.unokak}
-              felirat={(p) => ((p as (typeof person.csalad.unokak)[number]).szuloje ? `${(p as (typeof person.csalad.unokak)[number]).szuloje} gyermeke` : "unoka")}
-            />
-            {Object.values(person.csalad).every((arr) => arr.length === 0) && (
-              <p style={{ color: "var(--color-text-muted)" }}>Nincs rögzített rokoni kapcsolat.</p>
-            )}
-            {canEdit && !showMarriageForm && !showChildForm && !showParentForm && (
-              <div className="row">
-                <button className="btn btn-secondary" onClick={() => setShowMarriageForm(true)}>
-                  Házasság hozzáadása
-                </button>
-                <button className="btn btn-secondary" onClick={() => setShowParentForm(true)}>
-                  Szülő hozzáadása
-                </button>
-                <button className="btn btn-secondary" onClick={() => setShowChildForm(true)}>
-                  Gyermek hozzáadása
-                </button>
-              </div>
-            )}
-            {canEdit && showMarriageForm && (
-              <AddMarriageForm
-                personId={person.id}
-                onAdded={() => {
-                  setShowMarriageForm(false);
-                  load();
-                }}
-              />
-            )}
-            {canEdit && showParentForm && (
-              <AddParentForm
-                personId={person.id}
-                gyulekezetId={person.gyulekezetId}
-                onAdded={() => {
-                  setShowParentForm(false);
-                  load();
-                }}
-              />
-            )}
-            {canEdit && showChildForm && (
-              <AddChildForm
-                personId={person.id}
-                gyulekezetId={person.gyulekezetId}
-                onAdded={() => {
-                  setShowChildForm(false);
-                  load();
-                }}
-              />
-            )}
-          </div>
-
-          <div className="stack" style={{ borderTop: "1px solid var(--color-border)", paddingTop: 16 }}>
             <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Tisztségek</h2>
-            <p style={{ color: "var(--color-text-muted)", margin: 0, fontSize: "var(--font-size-sm)" }}>
-              Egy tisztség {TISZTSEG_CIKLUS_EV} év után lejár - ha addig nincs lezárva, a rendszer jelzi, hogy
-              megújításra vagy lezárásra szorul.
-            </p>
-            {person.positions.map((pos) => {
-              const expired = isPositionExpired(pos.kezdete, pos.vege);
-              return (
-                <div key={pos.id} className="row" style={{ justifyContent: "space-between" }}>
-                  <span>
-                    {tisztsegLabels[pos.tisztseg] ?? pos.tisztseg}
-                    {pos.vege
-                      ? ` (${new Date(pos.kezdete).getFullYear()}–${new Date(pos.vege).getFullYear()})`
-                      : ` (${new Date(pos.kezdete).getFullYear()}-tól)`}
-                    {expired && (
-                      <span style={{ color: "var(--color-danger)", fontWeight: 700 }}> · ⚠ lejárt, megújítás szükséges</span>
-                    )}
-                  </span>
-                  {!pos.vege && canEdit && (
-                    <EndPositionButton
-                      positionId={pos.id}
-                      danger={expired}
-                      onEnded={load}
-                    />
-                  )}
-                </div>
-              );
-            })}
+            {person.positions.map((pos) => (
+              <TisztsegSor key={pos.id} pos={pos} canEdit={canEdit} onChanged={load} />
+            ))}
             {canEdit && !person.elhunyt && <AddPositionForm personId={person.id} onAdded={load} />}
           </div>
             </div>
@@ -2375,6 +2287,153 @@ export function PersonDetail() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * A személy családja egy helyen, négy külön színű csoportban: házastárs, gyermekek, szülők, nagyszülők
+ * (alattuk a testvérek és az unokák). Mindegyik csoportban látszik, ki kicsoda, és ott van a hozzáadás is.
+ */
+function CsaladKartya({ person, canEdit, onChanged }: { person: PersonDetailType; canEdit: boolean; onChanged: () => void }) {
+  const [urlap, setUrlap] = useState<null | "hazassag" | "szulo" | "gyermek">(null);
+  const cs = person.csalad;
+  const kesz = () => {
+    setUrlap(null);
+    onChanged();
+  };
+  const hozzaad = (fajta: "hazassag" | "szulo" | "gyermek", felirat: string) =>
+    canEdit &&
+    urlap !== fajta && (
+      <button className="btn btn-secondary btn-sm" onClick={() => setUrlap(fajta)}>
+        + {felirat}
+      </button>
+    );
+  const nagyszulok = [...cs.nagyszulok].sort((x, y) => (x.ag === y.ag ? 0 : x.ag === "apai" ? -1 : 1));
+
+  return (
+    <div className="card stack">
+      <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Család</h2>
+      <div className="csalad-racs">
+        <CsaladBlokk
+          cim="Házastárs"
+          szin="hazastars"
+          darab={cs.hazastarsak.length}
+          ures="Nincs rögzített házastárs."
+          muvelet={
+            <>
+              {urlap === "hazassag" && canEdit && <AddMarriageForm personId={person.id} onAdded={kesz} />}
+              {hozzaad("hazassag", "Házasság hozzáadása")}
+            </>
+          }
+        >
+          {cs.hazastarsak.map((h) => (
+            <SzemelyCsempe
+              key={h.marriageId || h.id}
+              szemely={h}
+              kulso={h.kulso || !h.id}
+              halvany={!!h.vege}
+              cimke={(h.nem ?? (person.nem === "FERFI" ? "NO" : "FERFI")) === "FERFI" ? "férje" : "felesége"}
+            >
+              {h.vege && <div className="csalad-reszlet">Lezárva: {new Date(h.vege).toLocaleDateString("hu-HU")}</div>}
+              {h.haztartasbol ? (
+                <div className="csalad-reszlet">
+                  A háztartás szerepei alapján. A házasság adatai (dátum, anyakönyvi szám) a „Házasság hozzáadása" gombbal rögzíthetők.
+                </div>
+              ) : (
+                <HazassagSzerkeszto h={h} canEdit={canEdit} onChanged={onChanged} />
+              )}
+              {canEdit && !h.haztartasbol && (
+                <div className="csalad-reszlet">
+                  {!h.vege && <EndMarriageButton marriageId={h.marriageId} onDone={onChanged} />}
+                  <DeleteMarriageButton marriageId={h.marriageId} onDone={onChanged} />
+                </div>
+              )}
+            </SzemelyCsempe>
+          ))}
+        </CsaladBlokk>
+
+        <CsaladBlokk
+          cim="Gyermekek"
+          szin="gyermek"
+          darab={cs.gyermekek.length}
+          ures="Nincs rögzített gyermek."
+          muvelet={
+            <>
+              {urlap === "gyermek" && canEdit && <AddChildForm personId={person.id} gyulekezetId={person.gyulekezetId} onAdded={kesz} />}
+              {hozzaad("gyermek", "Gyermek hozzáadása")}
+            </>
+          }
+        >
+          {cs.gyermekek.map((g) => (
+            <SzemelyCsempe
+              key={g.id}
+              szemely={g}
+              cimke={g.nem === "FERFI" ? "fia" : "lánya"}
+              muveletek={canEdit && <DeleteFamilyLinkButton linkId={g.linkId} onDone={onChanged} />}
+            />
+          ))}
+        </CsaladBlokk>
+
+        <CsaladBlokk
+          cim="Szülők"
+          szin="szulo"
+          darab={cs.szulok.length}
+          ures="Nincs rögzített szülő."
+          muvelet={
+            <>
+              {urlap === "szulo" && canEdit && <AddParentForm personId={person.id} gyulekezetId={person.gyulekezetId} onAdded={kesz} />}
+              {hozzaad("szulo", "Szülő hozzáadása")}
+            </>
+          }
+        >
+          {cs.szulok.map((sz) => (
+            <SzemelyCsempe
+              key={sz.id}
+              szemely={sz}
+              cimke={sz.nem === "FERFI" ? "apja" : "anyja"}
+              muveletek={canEdit && <DeleteFamilyLinkButton linkId={sz.linkId} onDone={onChanged} />}
+            />
+          ))}
+        </CsaladBlokk>
+
+        <CsaladBlokk
+          cim="Nagyszülők"
+          szin="nagyszulo"
+          darab={nagyszulok.length}
+          ures={
+            cs.szulok.length > 0
+              ? "Nincs rögzítve. A szülő lapján a „Szülő hozzáadása” gombbal rögzítve megjelennek itt (apai és anyai ágon)."
+              : "A szülők rögzítése után jelennek meg itt (apai és anyai ágon)."
+          }
+        >
+          {nagyszulok.map((n) => (
+            <SzemelyCsempe key={n.id} szemely={n} cimke={`${n.ag ?? ""} ${n.nem === "FERFI" ? "nagyapa" : "nagyanya"}`.trim()} />
+          ))}
+        </CsaladBlokk>
+      </div>
+
+      {(cs.testverek.length > 0 || cs.unokak.length > 0) && (
+        <>
+          <div className="csalad-tovabbi">További rokonok</div>
+          <div className="csalad-racs">
+            {cs.testverek.length > 0 && (
+              <CsaladBlokk cim="Testvérek" szin="semleges" darab={cs.testverek.length} ures="">
+                {cs.testverek.map((t) => (
+                  <SzemelyCsempe key={t.id} szemely={t} cimke={t.nem === "FERFI" ? "fivére" : "nővére / húga"} />
+                ))}
+              </CsaladBlokk>
+            )}
+            {cs.unokak.length > 0 && (
+              <CsaladBlokk cim="Unokák" szin="semleges" darab={cs.unokak.length} ures="">
+                {cs.unokak.map((u) => (
+                  <SzemelyCsempe key={u.id} szemely={u} cimke={u.szuloje ? `unokája · ${u.szuloje} gyermeke` : "unokája"} />
+                ))}
+              </CsaladBlokk>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

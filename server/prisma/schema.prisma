@@ -543,6 +543,9 @@ model Position {
   personId     String
   tisztseg     String // pl. "PRESBITER", "POTPRESBITER", "GONDNOK", "FOGONDNOK", "NOSZOVETSEGI_TAG"
   kezdete      DateTime   @default(now())
+  // A megbízatás lejárata (a törvény szerint: presbiter 6 év, pótpresbiter / gondnok / főgondnok 3 év); üres: a
+  // törvényi időtartam a kezdettől. A "vege" a tisztség tényleges lezárása (az aktív tisztségek vege = null).
+  mandatumVege DateTime?
   vege         DateTime?
   publikus     Boolean    @default(true)
 }

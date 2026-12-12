@@ -59,7 +59,7 @@ export interface FamilyOverview {
   testverek: { id: string; vezeteknev: string; keresztnev: string; nem: Nem }[];
 }
 
-const personSelect = { id: true, vezeteknev: true, leanykoriNev: true, keresztnev: true, nem: true, szuletesiDatum: true } as const;
+const personSelect = { id: true, vezeteknev: true, leanykoriNev: true, keresztnev: true, nem: true, szuletesiDatum: true, elhunyt: true, elhunytDatuma: true } as const;
 
 /** Születési sorrend: a legidősebb elöl, a legfiatalabb a végén; akinek nincs dátuma, a sor végére kerül. */
 function korrend<T>(lista: T[]): T[] {
