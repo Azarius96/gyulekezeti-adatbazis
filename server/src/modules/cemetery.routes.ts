@@ -393,16 +393,19 @@ export async function cemeteryRoutes(app: FastifyInstance) {
 
     const datuma = new Date(parsed.data.datuma);
     const elhunytDatuma = new Date(parsed.data.elhunytDatuma);
-    const burial = await prisma.burial.create({
-      data: {
-        personId: person.id,
-        sirhelyId,
-        cemeteryId: sirhelyId ? null : parsed.data.cemeteryId,
-        datuma,
-        halottiAnyakonyviSzam: parsed.data.halottiAnyakonyviSzam || null,
-        ...halottiMezok(parsed.data),
-      },
-    });
+    const burialAdat = {
+      sirhelyId,
+      cemeteryId: sirhelyId ? null : parsed.data.cemeteryId,
+      datuma,
+      halottiAnyakonyviSzam: parsed.data.halottiAnyakonyviSzam || null,
+      ...halottiMezok(parsed.data),
+    };
+    // Ha a személy temetését korábban törölték (pl. tévedésből lett elhunytként jelölve, majd visszaállították), a személyhez
+    // tartozó egyetlen temetési sor újra életre kel - új sort a személyenkénti egyediség miatt nem lehet felvenni.
+    const torolt = await prisma.burial.findFirst({ where: { personId: person.id, deletedAt: { not: null } } });
+    const burial = torolt
+      ? await prisma.burial.update({ where: { id: torolt.id }, data: { ...burialAdat, deletedAt: null } })
+      : await prisma.burial.create({ data: { personId: person.id, ...burialAdat } });
 
     // A halál dátuma (elhunytDatuma) és a temetés dátuma (Burial.datuma) külön adat - a temetés
     // jellemzően napokkal a halál után történik. Ha a személy még nincs elhunytként jelölve,

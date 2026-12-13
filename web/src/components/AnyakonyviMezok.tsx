@@ -80,7 +80,6 @@ export const KERESZTELES_MEZOK: MezoDef[] = [
  */
 export const KERESZTELES_ALAP: MezoDef[] = [
   { kulcs: "anyakonyviSzam", felirat: "Keresztelés anyakönyvi száma", rovid: "Anyakönyvi szám", csoport: KERESZTELES },
-  { kulcs: "anyakonyviEv", felirat: "Anyakönyv éve", rovid: "Év", csoport: KERESZTELES, tipus: "szam" },
   { kulcs: "lapszam", felirat: "Lapszám", csoport: KERESZTELES },
   { kulcs: "allamiAnyakonyviSzam", felirat: "Állami anyakönyvi szám", csoport: KERESZTELES },
   { kulcs: "csaladkonyviSzam", felirat: "Családkönyvi szám", csoport: KERESZTELES },

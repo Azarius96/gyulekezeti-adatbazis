@@ -201,7 +201,8 @@ export async function personRoutes(app: FastifyInstance) {
     // a szülők és a keresztelés adatai a családi kapcsolatokból/keresztelési bejegyzésből következnek (nem a bejegyzésben tároltak)
     const [baptism] = person.baptism ? await bejegyzesekKiegeszitese("keresztelés", [person.baptism]) : [null];
     const [confirmation] = person.confirmation ? await bejegyzesekKiegeszitese("konfirmáció", [person.confirmation]) : [null];
-    const [burial] = person.burial ? await bejegyzesekKiegeszitese("halotti", [person.burial]) : [null];
+    // a visszaállított (törölt) temetés nem látszik: a beágyazott lekérdezés a papírkosárba tett sort is visszaadná
+    const [burial] = person.burial && !person.burial.deletedAt ? await bejegyzesekKiegeszitese("halotti", [person.burial]) : [null];
     return { ...person, baptism, confirmation, burial, csalad, ...duesInfo };
   });
 

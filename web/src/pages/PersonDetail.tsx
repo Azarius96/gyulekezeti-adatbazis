@@ -148,7 +148,7 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
         telefon: telefon.trim() || null,
         ...(person.elhunyt ? { elhunytDatuma: halottiErt.elhunytDatuma || null } : {}),
         ...(keresztelesErt.datuma
-          ? { kereszteles: torzsBol(KERESZTELES_ALAP, keresztelesErt) }
+          ? { kereszteles: { ...torzsBol(KERESZTELES_ALAP, keresztelesErt), anyakonyviEv: Number(keresztelesErt.datuma.slice(0, 4)) || null } }
           : {}),
         ...(konfirmacioErt.datuma
           ? { konfirmacio: torzsBol(KONFIRMACIO_ALAP, konfirmacioErt) }
@@ -424,7 +424,7 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
         })
       )}
 
-      {(person.elhunyt || person.burial) && (
+      {person.elhunyt && (
         <>
           <h3 className="szekcio-alcim">Elhalálozás és temetés</h3>
           <MezoLista defs={person.burial ? HALOTTI_ALAP : HALOTTI_ALAP.filter((d) => d.kulcs === "elhunytDatuma")} ertekek={halottiErt} onChange={setHalottiErt} />
@@ -646,75 +646,24 @@ function EndPositionButton({ positionId, danger, onEnded }: { positionId: string
   );
 }
 
-/** Egy házasság anyakönyvi adatai: esketés ideje, helye, sorszám, tanúk - megjelenítés és szerkesztés. */
+/** A házasság adatai (ideje, helye, szám, tanúk) az Anyakönyvi adatok között vannak; a Család résznél csak a vegyes vallás jelölése marad. */
 function HazassagSzerkeszto({ h, canEdit, onChanged }: { h: PersonDetailType["csalad"]["hazastarsak"][number]; canEdit: boolean; onChanged: () => void }) {
-  const [szerkeszt, setSzerkeszt] = useState(false);
-  const [datuma, setDatuma] = useState(h.datuma ? h.datuma.slice(0, 10) : "");
-  const [helye, setHelye] = useState(h.helye ?? "");
-  const [szam, setSzam] = useState(h.anyakonyviSzam ?? "");
-  const [tanuk, setTanuk] = useState(h.tanuk ?? "");
-  const [masVallasu, setMasVallasu] = useState(!!h.masVallasu);
   const [saving, setSaving] = useState(false);
-
-  async function mentes() {
+  async function valt(masVallasu: boolean) {
     setSaving(true);
     try {
-      await api.put(`/api/marriages/${h.marriageId}`, { datuma: datuma || null, helye: helye || null, anyakonyviSzam: szam || null, tanuk: tanuk || null, masVallasu });
-      setSzerkeszt(false);
+      await api.put(`/api/marriages/${h.marriageId}`, { masVallasu });
       onChanged();
     } finally {
       setSaving(false);
     }
   }
-
-  if (!szerkeszt) {
-    const sorok = [
-      h.datuma ? `esküvő: ${new Date(h.datuma).toLocaleDateString("hu-HU")}` : null,
-      h.helye ? `helye: ${h.helye}` : null,
-      h.anyakonyviSzam ? `sorszám: ${h.anyakonyviSzam}` : null,
-      h.tanuk ? `tanúk: ${h.tanuk}` : null,
-      h.masVallasu ? "más vallású házastárs" : null,
-    ].filter(Boolean);
-    return (
-      <span className="row" style={{ alignItems: "center", fontSize: "var(--font-size-sm)", color: "var(--color-text-muted)" }}>
-        {sorok.join(" · ")}
-        {canEdit && (
-          <button className="btn btn-secondary btn-sm" onClick={() => setSzerkeszt(true)}>
-            Házassági adatok
-          </button>
-        )}
-      </span>
-    );
-  }
+  if (!canEdit) return h.masVallasu ? <div className="csalad-reszlet">Más vallású házastárs</div> : null;
   return (
-    <div className="row" style={{ alignItems: "flex-end", flexBasis: "100%", padding: "10px 12px", borderRadius: "var(--radius-sm)", background: "var(--color-surface-alt)" }}>
-      <label className="row" style={{ flexBasis: "100%", alignItems: "center", gap: 10, cursor: "pointer" }}>
-        <input type="checkbox" style={{ width: 18, height: 18 }} checked={masVallasu} onChange={(e) => setMasVallasu(e.target.checked)} />
-        <span>A házastárs más vallású (vegyes vallású család)</span>
-      </label>
-      <div className="field" style={{ width: 170 }}>
-        <label>Esketés ideje</label>
-        <DateInput value={datuma} onChange={(e) => setDatuma(e.target.value)} />
-      </div>
-      <div className="field" style={{ flex: 1, minWidth: 140 }}>
-        <label>Helye</label>
-        <input value={helye} onChange={(e) => setHelye(e.target.value)} />
-      </div>
-      <div className="field" style={{ width: 130 }}>
-        <label>Sorszám</label>
-        <input value={szam} onChange={(e) => setSzam(e.target.value)} />
-      </div>
-      <div className="field" style={{ flex: 2, minWidth: 220 }}>
-        <label>Tanúk</label>
-        <input value={tanuk} onChange={(e) => setTanuk(e.target.value)} />
-      </div>
-      <button className="btn" disabled={saving} onClick={mentes}>
-        {saving ? "Mentés..." : "Mentés"}
-      </button>
-      <button className="btn btn-secondary" onClick={() => setSzerkeszt(false)}>
-        Mégse
-      </button>
-    </div>
+    <label className="row" style={{ alignItems: "center", gap: 10, cursor: "pointer" }}>
+      <input type="checkbox" style={{ width: 18, height: 18 }} checked={!!h.masVallasu} disabled={saving} onChange={(e) => valt(e.target.checked)} />
+      <span>A házastárs más vallású (vegyes vallású család)</span>
+    </label>
   );
 }
 
@@ -1696,7 +1645,7 @@ function AnyakonyviOsszefoglalo({ person }: { person: PersonDetailType }) {
     <div className="stack" style={{ gap: 0 }}>
       {szuloSor("Apa", apa, ids.apa, person.csalad.kulsoSzulok?.apa, person.baptism?.szuloApaNev ?? person.confirmation?.szuloApaNev)}
       {szuloSor("Anya", anya, ids.anya, person.csalad.kulsoSzulok?.anya, person.baptism?.szuloAnyaNev ?? person.confirmation?.szuloAnyaNev)}
-      <RekordSor cim="Keresztelés" defs={KERESZTELES_ALAP} rekord={person.baptism} mindig={["anyakonyviSzam", "anyakonyviEv", "datuma", "helye"]} />
+      <RekordSor cim="Keresztelés" defs={KERESZTELES_ALAP} rekord={person.baptism} mindig={["anyakonyviSzam", "datuma", "helye"]} />
       <RekordSor cim="Konfirmáció" defs={KONFIRMACIO_ALAP} rekord={person.confirmation} mindig={["anyakonyviSzam", "datuma", "helye"]} />
       {person.csalad.hazastarsak.length === 0 ? (
         <Sor cim="Házasságkötés">
@@ -1712,11 +1661,10 @@ function AnyakonyviOsszefoglalo({ person }: { person: PersonDetailType }) {
             <Adat felirat="Helye">{h.helye}</Adat>
             {h.lelkeszNeve && <Adat felirat="Esketőlelkész">{h.lelkeszNeve}</Adat>}
             {h.tanuk && <Adat felirat="Tanúk" teljes>{h.tanuk}</Adat>}
-            {h.masVallasu && <Adat felirat="Más vallású házastárs">igen</Adat>}
           </Sor>
         ))
       )}
-      {(person.elhunyt || person.burial) && (
+      {person.elhunyt && (
         <>
           <RekordSor
             cim="Elhalálozás"
@@ -1802,20 +1750,6 @@ function RekordSor({ cim, defs, rekord, mindig, extra }: { cim: string; defs: Me
   );
 }
 
-/** Ha a személy egy elfogadott, rendszeren belüli költözéssel került a jelenlegi gyülekezetébe,
- * itt jelenik meg, honnan és mikor - hogy ez az adat sose vesszen el a folyamat után sem. */
-function MovingHistoryNotice({ person }: { person: PersonDetailType }) {
-  const incoming = person.movingHistory.find(
-    (m) => m.status === "ELFOGADVA" && m.forrasGyulekezet && m.celGyulekezet
-  );
-  if (!incoming) return null;
-  return (
-    <p style={{ color: "var(--color-text-muted)", margin: 0, fontSize: "var(--font-size-sm)" }}>
-      Ide költözött: {incoming.forrasGyulekezet!.nev} gyülekezetből, {fmtMoveDate(incoming.elbiralva ?? incoming.kezdemenyezve)}.
-    </p>
-  );
-}
-
 /** Kiköltözött (elköltözött) tag jelzése az adatlapon, a költözés adataival és a visszaállítás lehetőségével. */
 function MovedAwayBanner({ person, canEdit, onChanged }: { person: PersonDetailType; canEdit: boolean; onChanged: () => void }) {
   const [saving, setSaving] = useState(false);
@@ -1842,15 +1776,7 @@ function MovedAwayBanner({ person, canEdit, onChanged }: { person: PersonDetailT
       style={{ gap: 6, background: "rgba(255, 159, 10, 0.14)", border: "1px solid rgba(255, 159, 10, 0.5)" }}
     >
       <strong style={{ color: "#ffb340" }}>{KILEPES_FELIRAT[move?.fajta ?? "ELKOLTOZES"]} tag</strong>
-      <div style={{ fontSize: "var(--font-size-sm)" }}>
-        {move && <>{move.fajta === "ATIRATKOZAS" ? "Átiratkozás" : move.fajta === "KIIRATKOZAS" ? "Kiiratkozás" : "Költözés"}: {fmtMoveDate(move.kezdemenyezve)}</>}
-        {move?.celGyulekezet?.nev && <> · ide: {move.celGyulekezet.nev}</>}
-        {move?.celEgyhaz && <> · {move.fajta === "ATIRATKOZAS" ? "átiratkozott ide" : "ide"}: {move.celEgyhaz}</>}
-        {move?.regiCim && <> · {move.fajta === "ELKOLTOZES" || (move.ujCim && move.ujCim !== "ismeretlen") ? "korábbi cím" : "lakcím"}: {move.regiCim}</>}
-        {move?.ujCim && move.ujCim !== "ismeretlen" && <> · új cím: {move.ujCim}</>}
-        {move?.indoklas && <> · {move.indoklas}</>}
-        . Nem szerepel a statisztikában és a tartozók között.
-      </div>
+      <div style={{ fontSize: "var(--font-size-sm)" }}>A költözés adatai az Anyakönyvi adatok között, a Költözések sorban láthatók. Nem szerepel a statisztikában és a tartozók között.</div>
       {canEdit && (
         <div>
           <button className="btn btn-secondary btn-sm" disabled={saving} onClick={restore}>
@@ -2372,7 +2298,6 @@ export function PersonDetail() {
       )}
 
 
-      <MovingHistoryNotice person={person} />
       <MovedAwayBanner person={person} canEdit={canEdit} onChanged={load} />
 
       {editing ? (
@@ -2389,18 +2314,7 @@ export function PersonDetail() {
           {person.elhunyt ? (
             <div className="card stack">
               <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Temető</h2>
-              <div>
-                <strong>Elhalálozás dátuma:</strong>{" "}
-                {person.elhunytDatuma ? new Date(person.elhunytDatuma).toLocaleDateString("hu-HU") : "nincs rögzítve"}
-              </div>
-              {person.burial ? (
-                <>
-                  <div>
-                    <strong>Eltemetve:</strong> {person.burial.datuma ? new Date(person.burial.datuma).toLocaleDateString("hu-HU") : "dátum nem ismert"} —{" "}
-                    {burialHelye(person.burial).szoveg}
-                  </div>
-                </>
-              ) : showBurialForm ? (
+              {person.burial ? null : showBurialForm ? (
                 <AddBurialForm
                   personId={person.id}
                   gyulekezetId={person.gyulekezetId}
