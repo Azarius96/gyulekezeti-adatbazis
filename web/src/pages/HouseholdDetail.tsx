@@ -11,6 +11,7 @@ import { SzerepRokonok, type RokonRef } from "../components/Rokonok";
 import { szemelyNev, szuletesiSorrend } from "../lib/nev";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
 import { lakcimSzoveg } from "../lib/gyulekezetCim";
+import { NewPersonForm } from "./Households";
 
 interface HouseholdMemberView {
   id: string;
@@ -106,6 +107,7 @@ export function HouseholdDetail() {
   // A szerepekből (apa/anya/gyerek) a hiányzó szülő-gyermek kapcsolatok létrehozása
   const [szinkronBusy, setSzinkronBusy] = useState(false);
   const [szinkronUzenet, setSzinkronUzenet] = useState<string | null>(null);
+  const [ujTag, setUjTag] = useState(false);
   async function kapcsolatokSzinkron() {
     setSzinkronBusy(true);
     setSzinkronUzenet(null);
@@ -233,11 +235,26 @@ export function HouseholdDetail() {
 
       {canEdit && (
         <div className="row" style={{ alignItems: "center" }}>
+          <button className="btn btn-sm" onClick={() => setUjTag((v) => !v)}>
+            {ujTag ? "Mégse" : "Új tag felvétele ebbe a háztartásba"}
+          </button>
           <button className="btn btn-secondary btn-sm" disabled={szinkronBusy} onClick={kapcsolatokSzinkron}>
             {szinkronBusy ? "Felismerés..." : "Rokoni kapcsolatok felismerése a szerepekből"}
           </button>
           {szinkronUzenet && <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{szinkronUzenet}</span>}
         </div>
+      )}
+      {canEdit && ujTag && (
+        <NewPersonForm
+          gyulekezetek={gyulekezetek.filter((g) => g.id === household.gyulekezetId)}
+          defaultGyulekezetId={household.gyulekezetId}
+          cimJavaslatok={{ telepulesek: [], utcak: [] }}
+          haztartas={{ id: household.id, address: household.address }}
+          onCreated={() => {
+            setUjTag(false);
+            load();
+          }}
+        />
       )}
     </div>
   );

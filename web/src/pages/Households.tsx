@@ -625,14 +625,17 @@ export function Households() {
   );
 }
 
-function NewPersonForm({
+export function NewPersonForm({
   gyulekezetek,
   defaultGyulekezetId,
   cimJavaslatok,
+  haztartas,
   onCreated,
 }: {
   gyulekezetek: Gyulekezet[];
   defaultGyulekezetId: string;
+  /** Ha egy adott háztartás oldaláról vesszük fel: az új tag ebbe a háztartásba kerül, a címe a háztartás címe (nem módosítható). */
+  haztartas?: { id: string; address: { telepules: string; utca: string; hazszam: string; emeletAjto: string | null } };
   /** A már ismert települések és utcák - az űrlap ezeket ajánlja fel a lakcím beírásakor. */
   cimJavaslatok: { telepulesek: string[]; utcak: string[] };
   onCreated: () => void;
@@ -662,10 +665,10 @@ function NewPersonForm({
   const [tisztseg, setTisztseg] = useState("PRESBITER");
 
   // Lakcím: ha megadod, a személy rögtön a címhez tartozó családba kerül, a szerepét (apa/anya/gyermek...) a rendszer próbálja felismerni
-  const [telepules, setTelepules] = useState(cimJavaslatok.telepulesek.length === 1 ? cimJavaslatok.telepulesek[0] : "");
-  const [utca, setUtca] = useState("");
-  const [hazszam, setHazszam] = useState("");
-  const [emeletAjto, setEmeletAjto] = useState("");
+  const [telepules, setTelepules] = useState(haztartas?.address.telepules ?? (cimJavaslatok.telepulesek.length === 1 ? cimJavaslatok.telepulesek[0] : ""));
+  const [utca, setUtca] = useState(haztartas?.address.utca ?? "");
+  const [hazszam, setHazszam] = useState(haztartas?.address.hazszam ?? "");
+  const [emeletAjto, setEmeletAjto] = useState(haztartas?.address.emeletAjto ?? "");
 
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -697,7 +700,7 @@ function NewPersonForm({
     e.preventDefault();
     setError(null);
     const teljesCim = telepules.trim() && utca.trim() && hazszam.trim();
-    const cimBody = { telepules: telepules.trim(), utca: utca.trim(), hazszam: hazszam.trim(), emeletAjto: emeletAjto.trim() || null, koltozott: false };
+    const cimBody = { telepules: telepules.trim(), utca: utca.trim(), hazszam: hazszam.trim(), emeletAjto: emeletAjto.trim() || null, koltozott: false, ...(haztartas ? { householdId: haztartas.id } : {}) };
     if (letrehozottId) {
       if (teljesCim) await cimRogzites(letrehozottId, cimBody);
       return;
@@ -802,7 +805,7 @@ function NewPersonForm({
           </div>
           <div className="field">
             <label>Gyülekezet</label>
-            <select value={gyulekezetId} onChange={(e) => setGyulekezetId(e.target.value)}>
+            <select value={gyulekezetId} onChange={(e) => setGyulekezetId(e.target.value)} disabled={!!haztartas}>
               {gyulekezetek.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.nev}
@@ -818,6 +821,11 @@ function NewPersonForm({
       <p style={{ color: "var(--color-text-muted)", margin: 0, fontSize: "var(--font-size-sm)" }}>
         A rendszer felismeri, hogy apa, anya vagy gyerek (ha nem tudja, megkérdezi).
       </p>
+      {haztartas ? (
+        <p style={{ margin: 0 }}>
+          Ebbe a háztartásba kerül: <strong>{utca} {hazszam}{emeletAjto ? `, ${emeletAjto}` : ""}, {telepules}</strong>
+        </p>
+      ) : (
       <div className="row">
         <div className="field" style={{ flex: 1, minWidth: 160 }}>
           <label>Település</label>
@@ -846,6 +854,7 @@ function NewPersonForm({
           <input value={emeletAjto} onChange={(e) => setEmeletAjto(e.target.value)} />
         </div>
       </div>
+      )}
       </SzerkesztoSzekcio>
 
       <SzerkesztoSzekcio cim="Anyakönyvi adatok" leiras="Jelöld be, amit rögzíteni szeretnél" szin="narancs" ikon={IconBook}>

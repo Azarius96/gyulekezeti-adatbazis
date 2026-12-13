@@ -298,6 +298,8 @@ export async function personRoutes(app: FastifyInstance) {
       datum: z.string().optional().nullable(),
       indoklas: z.string().optional().nullable(),
       egeszHaztartas: z.boolean().optional(),
+      // Egy konkrét, már meglévő háztartásba kerüljön (pl. a háztartás oldaláról felvett új tag); a cím ekkor a háztartás címe
+      householdId: z.string().optional().nullable(),
       // A háztartásbeli szerep (apa/anya = családfő, házastárs, gyermek, egyéb); ha nincs megadva, a rendszer próbálja megállapítani,
       // és ha nem tudja, "szerepKerdes" választ ad (módosítás nélkül) - ilyenkor a felhasználó válaszával kell újra hívni.
       szerep: z.enum(["CSALADFO", "HAZASTARS", "GYERMEK", "EGYEB"]).optional().nullable(),
@@ -367,7 +369,10 @@ export async function personRoutes(app: FastifyInstance) {
       create: { telepules: data.telepules!, utca: data.utca!, hazszam: data.hazszam!, emeletAjto: data.emeletAjto ?? "" },
       update: {},
     });
-    let target = await prisma.household.findFirst({ where: { addressId: address.id, gyulekezetId: person.gyulekezetId } });
+    let target = data.householdId
+      ? await prisma.household.findFirst({ where: { id: data.householdId, gyulekezetId: person.gyulekezetId } })
+      : await prisma.household.findFirst({ where: { addressId: address.id, gyulekezetId: person.gyulekezetId } });
+    if (data.householdId && !target) return reply.code(400).send({ error: "A háztartás nem található ebben a gyülekezetben" });
     const own = await prisma.householdMember.findFirst({ where: { personId: id, vege: null }, include: { household: true } });
     if (own && target && own.householdId === target.id) return { ok: true, valtozott: false };
 
