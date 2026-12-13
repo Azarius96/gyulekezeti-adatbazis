@@ -1657,7 +1657,7 @@ function MovedAwayBanner({ person, canEdit, onChanged }: { person: PersonDetailT
         {move?.celGyulekezet?.nev && <> · ide: {move.celGyulekezet.nev}</>}
         {move?.celEgyhaz && <> · {move.fajta === "ATIRATKOZAS" ? "átiratkozott ide" : "ide"}: {move.celEgyhaz}</>}
         {move?.regiCim && <> · {move.fajta === "ELKOLTOZES" ? "korábbi cím" : "lakcím"}: {move.regiCim}</>}
-        {move?.fajta === "ELKOLTOZES" && move?.ujCim && move.ujCim !== "ismeretlen" && <> · új cím: {move.ujCim}</>}
+        {move?.ujCim && move.ujCim !== "ismeretlen" && <> · {move.fajta === "ELKOLTOZES" ? "új cím" : "megjegyzett hely"}: {move.ujCim}</>}
         {move?.indoklas && <> · {move.indoklas}</>}
         . Nem szerepel a statisztikában és a tartozók között.
       </div>

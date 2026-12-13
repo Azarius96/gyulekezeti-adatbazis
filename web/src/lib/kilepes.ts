@@ -15,11 +15,8 @@ export const KILEPES_MAGYARAZAT: Record<KilepesFajta, string> = {
 
 /** A kilépés összefoglalója egy sorban (adatlap, lista): fajta, hová, mikor. */
 export function kilepesCelja(m: { fajta?: KilepesFajta; celEgyhaz?: string | null; ujCim?: string | null; celGyulekezet?: { nev: string } | null }): string {
-  const fajta = m.fajta ?? "ELKOLTOZES";
   const hely = m.celGyulekezet?.nev || m.celEgyhaz?.trim() || "";
-  if (fajta === "ELKOLTOZES") {
-    const cim = m.ujCim && m.ujCim !== "ismeretlen" ? m.ujCim : "";
-    return [hely, cim].filter(Boolean).join(" · ");
-  }
-  return hely;
+  // az új cím / megjegyzett hely átiratkozásnál, kiiratkozásnál is látszik, ha van (pl. régi bejegyzésből)
+  const cim = m.ujCim && m.ujCim !== "ismeretlen" ? m.ujCim : "";
+  return [hely, cim].filter(Boolean).join(" · ");
 }
