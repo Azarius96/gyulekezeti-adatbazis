@@ -646,6 +646,7 @@ function NewPersonForm({
   const [gyulekezetId, setGyulekezetId] = useState(defaultGyulekezetId);
 
   const [foglalkozas, setFoglalkozas] = useState("");
+  const [telefon, setTelefon] = useState("");
   // Anyakönyvi bejegyzések: a papír anyakönyv összes mezője (ld. components/AnyakonyviMezok.tsx)
   const [vanKereszteles, setVanKereszteles] = useState(false);
   const [keresztelesErt, setKeresztelesErt] = useState(() => uresErtekek(KERESZTELES_MEZOK));
@@ -712,6 +713,7 @@ function NewPersonForm({
         vallas: vallas || null,
         gyulekezetId,
         foglalkozas: foglalkozas.trim() || null,
+        telefon: telefon.trim() || null,
         ...(vanKereszteles && keresztelesErt.datuma ? { kereszteles: torzsBol(KERESZTELES_MEZOK, keresztelesErt) } : {}),
         ...(vanKonfirmacio && konfirmacioErt.datuma ? { konfirmacio: torzsBol(KONFIRMACIO_MEZOK, konfirmacioErt) } : {}),
         // a szülők neve egyetlen helyen, a személyen tárolódik; ha már szerepelnek a nyilvántartásban, automatikusan összekapcsoljuk őket
@@ -793,6 +795,10 @@ function NewPersonForm({
           <div className="field">
             <label>Foglalkozás</label>
             <input value={foglalkozas} onChange={(e) => setFoglalkozas(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Telefonszám</label>
+            <input type="tel" value={telefon} onChange={(e) => setTelefon(e.target.value)} placeholder="pl. 0740 123 456" />
           </div>
           <div className="field">
             <label>Gyülekezet</label>

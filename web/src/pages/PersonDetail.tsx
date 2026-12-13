@@ -9,6 +9,8 @@ import { Csoport } from "../components/Csoport";
 import { MezoLista, AnyakonyviReszletek, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, ertekekBol, torzsBol } from "../components/AnyakonyviMezok";
 import { useCsaladSzerkeszto } from "../components/CsaladSzerkeszto";
 import { SzerepKerdes, type SzerepKerdesAdat, type HaztartasiSzerep } from "../components/SzerepKerdes";
+import { KilepesMezok } from "../components/KilepesMezok";
+import { KILEPES_FELIRAT, KILEPES_MAGYARAZAT, type KilepesFajta } from "../lib/kilepes";
 import { memberHighlight, KEDVEZMENY_FG, canEditGyulekezet, tartozasSzoveg, burialHelye, type PersonDetail as PersonDetailType } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { IconTrash, IconCross, IconMapPin, IconUsers, IconHeart, IconBook, IconWallet } from "../components/icons";
@@ -61,6 +63,8 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
   const [hazszam, setHazszam] = useState(regiCim?.hazszam ?? "");
   const [emeletAjto, setEmeletAjto] = useState(regiCim?.emeletAjto ?? "");
   const [koltozott, setKoltozott] = useState(false);
+  const [kilepesFajta, setKilepesFajta] = useState<KilepesFajta>("ELKOLTOZES");
+  const [celEgyhaz, setCelEgyhaz] = useState("");
   const [koltozesDatum, setKoltozesDatum] = useState(new Date().toISOString().slice(0, 10));
   const tobbiTag = Math.max(0, (aktivTagsag?.household._count?.members ?? 1) - 1);
   const [egeszHaztartas, setEgeszHaztartas] = useState(true);
@@ -74,6 +78,7 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
   const [keresztelesErt, setKeresztelesErt] = useState(() => ertekekBol(KERESZTELES_MEZOK, person.baptism));
   const [konfirmacioErt, setKonfirmacioErt] = useState(() => ertekekBol(KONFIRMACIO_MEZOK, person.confirmation));
   const [foglalkozas, setFoglalkozas] = useState(person.foglalkozas ?? "");
+  const [telefon, setTelefon] = useState(person.telefon ?? "");
 
   const csalad = useCsaladSzerkeszto(person, szuletesiDatum || null);
   const [saving, setSaving] = useState(false);
@@ -118,6 +123,7 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
         nyitoTartozas: Number(nyitoTartozas) || 0,
         ...(person.gyulekezet?.hatralekAktualisDijon ? { hatralekKezdete: hatralekKezdete ? Number(hatralekKezdete) : null } : {}),
         foglalkozas: foglalkozas.trim() || null,
+        telefon: telefon.trim() || null,
         ...(keresztelesErt.datuma
           ? { kereszteles: torzsBol(KERESZTELES_MEZOK, keresztelesErt) }
           : {}),
@@ -130,9 +136,10 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
       if (koltozott || teljesCim) {
         setSaving(false);
         await cimMentes({
-          // Elköltözésnél az (átírt) cím az ÚJ cím - ha nem módosítottad, az új cím ismeretlen
-          ...(teljesCim ? { telepules: telepules.trim(), utca: utca.trim(), hazszam: hazszam.trim(), emeletAjto: emeletAjto.trim() || null } : {}),
+          // Elköltözésnél az (átírt) cím az ÚJ cím - ha nem módosítottad, az új cím ismeretlen; átiratkozásnál/kiiratkozásnál a cím nem változik
+          ...(teljesCim && (!koltozott || kilepesFajta === "ELKOLTOZES") ? { telepules: telepules.trim(), utca: utca.trim(), hazszam: hazszam.trim(), emeletAjto: emeletAjto.trim() || null } : {}),
           koltozott,
+          ...(koltozott ? { fajta: kilepesFajta, celEgyhaz: celEgyhaz.trim() || null } : {}),
           datum: koltozott ? koltozesDatum : null,
           egeszHaztartas: tobbiTag > 0 ? egeszHaztartas : false,
         });
@@ -206,6 +213,10 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
             <input value={foglalkozas} onChange={(e) => setFoglalkozas(e.target.value)} />
           </div>
           <div className="field">
+            <label>Telefonszám</label>
+            <input type="tel" value={telefon} onChange={(e) => setTelefon(e.target.value)} placeholder="pl. 0740 123 456" />
+          </div>
+          <div className="field">
             <label>Családi állapot</label>
             <select value={csaladiAllapot} onChange={(e) => setCsaladiAllapot(e.target.value)}>
               <option value="">— nincs megadva —</option>
@@ -246,18 +257,25 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
             <label className="row" style={{ alignItems: "center", gap: 10, cursor: "pointer" }}>
               <input type="checkbox" style={{ width: 18, height: 18 }} checked={koltozott} onChange={(e) => setKoltozott(e.target.checked)} />
               <span>
-                <strong>Elköltözött</strong> - kikerül a családból és a statisztikából, az elköltözöttek nyilvántartásába kerül
+                <strong>Kilépett a gyülekezetből</strong> (elköltözött, átiratkozott vagy kiiratkozott) - kikerül a családból és a statisztikából, a kilépettek nyilvántartásába kerül
               </span>
             </label>
             {koltozott ? (
               <>
+                <KilepesMezok fajta={kilepesFajta} onFajta={setKilepesFajta} celEgyhaz={celEgyhaz} onCelEgyhaz={setCelEgyhaz} />
                 <div className="field" style={{ width: 180 }}>
-                  <label>Költözés dátuma</label>
+                  <label>{kilepesFajta === "ELKOLTOZES" ? "Költözés dátuma" : kilepesFajta === "ATIRATKOZAS" ? "Átiratkozás dátuma" : "Kiiratkozás dátuma"}</label>
                   <DateInput value={koltozesDatum} onChange={(e) => setKoltozesDatum(e.target.value)} />
                 </div>
                 <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-                  Régi cím: a jelenlegi cím ({regiCim?.utca} {regiCim?.hazszam}).{" "}
-                  {cimValtozott ? "A fenti módosított cím az új cím lesz." : "Új címet nem adtál meg (ismeretlen) - ha tudod, írd át fent a címet."}
+                  {kilepesFajta === "ELKOLTOZES" ? (
+                    <>
+                      Régi cím: a jelenlegi cím ({regiCim?.utca} {regiCim?.hazszam}).{" "}
+                      {cimValtozott ? "A fenti módosított cím az új cím lesz." : "Új címet nem adtál meg (ismeretlen) - ha tudod, írd át fent a címet."}
+                    </>
+                  ) : (
+                    <>A lakcím ({regiCim?.utca} {regiCim?.hazszam}) nem változik, a korábbi címe megmarad a nyilvántartásban.</>
+                  )}
                 </span>
               </>
             ) : (
@@ -1633,18 +1651,20 @@ function MovedAwayBanner({ person, canEdit, onChanged }: { person: PersonDetailT
       className="card stack"
       style={{ gap: 6, background: "rgba(255, 159, 10, 0.14)", border: "1px solid rgba(255, 159, 10, 0.5)" }}
     >
-      <strong style={{ color: "#ffb340" }}>Kiköltözött tag</strong>
+      <strong style={{ color: "#ffb340" }}>{KILEPES_FELIRAT[move?.fajta ?? "ELKOLTOZES"]} tag</strong>
       <div style={{ fontSize: "var(--font-size-sm)" }}>
-        {move && <>Költözés: {fmtMoveDate(move.kezdemenyezve)}</>}
-        {move?.regiCim && <> · korábbi cím: {move.regiCim}</>}
-        {move?.ujCim && move.ujCim !== "ismeretlen" && <> · új cím: {move.ujCim}</>}
+        {move && <>{move.fajta === "ATIRATKOZAS" ? "Átiratkozás" : move.fajta === "KIIRATKOZAS" ? "Kiiratkozás" : "Költözés"}: {fmtMoveDate(move.kezdemenyezve)}</>}
+        {move?.celGyulekezet?.nev && <> · ide: {move.celGyulekezet.nev}</>}
+        {move?.celEgyhaz && <> · {move.fajta === "ATIRATKOZAS" ? "átiratkozott ide" : "ide"}: {move.celEgyhaz}</>}
+        {move?.regiCim && <> · {move.fajta === "ELKOLTOZES" ? "korábbi cím" : "lakcím"}: {move.regiCim}</>}
+        {move?.fajta === "ELKOLTOZES" && move?.ujCim && move.ujCim !== "ismeretlen" && <> · új cím: {move.ujCim}</>}
         {move?.indoklas && <> · {move.indoklas}</>}
         . Nem szerepel a statisztikában és a tartozók között.
       </div>
       {canEdit && (
         <div>
           <button className="btn btn-secondary btn-sm" disabled={saving} onClick={restore}>
-            {saving ? "Visszaállítás..." : "Visszaköltözött / tévedés - újra aktív tag"}
+            {saving ? "Visszaállítás..." : "Visszaköltözött / visszairatkozott / tévedés - újra aktív tag"}
           </button>
         </div>
       )}
@@ -1663,6 +1683,8 @@ function MoveAwayForm({
   onCancel: () => void;
 }) {
   const gyulekezetek = useGyulekezetek();
+  const [fajta, setFajta] = useState<KilepesFajta>("ELKOLTOZES");
+  const [celEgyhaz, setCelEgyhaz] = useState("");
   const [celGyulekezetId, setCelGyulekezetId] = useState("");
   const [ujCim, setUjCim] = useState("");
   const [indoklas, setIndoklas] = useState("");
@@ -1679,15 +1701,17 @@ function MoveAwayForm({
     try {
       await api.post("/api/moving-requests", {
         personId: person.id,
-        celGyulekezetId: celGyulekezetId || null,
-        ujCim: ujCim || null,
+        fajta,
+        celGyulekezetId: fajta === "KIIRATKOZAS" ? null : celGyulekezetId || null,
+        celEgyhaz: fajta === "KIIRATKOZAS" || celGyulekezetId ? null : celEgyhaz.trim() || null,
+        ujCim: fajta === "ELKOLTOZES" ? ujCim || null : null,
         indoklas: indoklas || null,
         kezdemenyezve,
       });
       setDone(
         celGyulekezetId
           ? "Rögzítve - az új gyülekezet lelkésze a rendszeren belül értesítést kap, és elfogadhatja/elutasíthatja."
-          : "Rögzítve - a személy a Kiköltözöttek közé került, és kikerül a statisztikából és a tartozók közül."
+          : "Rögzítve - a személy a kilépettek közé került, és kikerül a statisztikából és a tartozók közül."
       );
     } catch {
       setError("Nem sikerült rögzíteni a költözést");
@@ -1714,26 +1738,43 @@ function MoveAwayForm({
 
   return (
     <div className="card stack" style={{ gap: 10 }}>
-      <strong>Elköltözés rögzítése</strong>
-      <div className="field">
-        <label>Új gyülekezet (ha ezt a rendszert használja)</label>
-        <select value={celGyulekezetId} onChange={(e) => setCelGyulekezetId(e.target.value)}>
-          <option value="">Nem ismert / nem ezt a rendszert használja</option>
-          {masikGyulekezetek.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.nev}
-            </option>
+      <strong>Kilépés rögzítése (elköltözés, átiratkozás, kiiratkozás)</strong>
+      <div className="field" style={{ maxWidth: 360 }}>
+        <label>A kilépés módja</label>
+        <select value={fajta} onChange={(e) => setFajta(e.target.value as KilepesFajta)}>
+          {(Object.keys(KILEPES_FELIRAT) as KilepesFajta[]).map((f) => (
+            <option key={f} value={f}>{KILEPES_FELIRAT[f]}</option>
           ))}
         </select>
+        <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>Vagyis: {KILEPES_MAGYARAZAT[fajta]}.</span>
       </div>
-      {!celGyulekezetId && (
+      {fajta !== "KIIRATKOZAS" && (
         <div className="field">
-          <label>Új cím / cél (szövegesen, ha ismert)</label>
+          <label>Új gyülekezet (ha ezt a rendszert használja)</label>
+          <select value={celGyulekezetId} onChange={(e) => setCelGyulekezetId(e.target.value)}>
+            <option value="">Nem ismert / nem ezt a rendszert használja</option>
+            {masikGyulekezetek.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.nev}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {fajta !== "KIIRATKOZAS" && !celGyulekezetId && (
+        <div className="field">
+          <label>{fajta === "ATIRATKOZAS" ? "Melyik egyházhoz / gyülekezethez / templomhoz iratkozott át?" : "Másik egyház / gyülekezet / templom, ahová elment (ha ismert)"}</label>
+          <input value={celEgyhaz} onChange={(e) => setCelEgyhaz(e.target.value)} placeholder="pl. Ortodox egyház, Alsókarácsonyfalva" />
+        </div>
+      )}
+      {fajta === "ELKOLTOZES" && !celGyulekezetId && (
+        <div className="field">
+          <label>Új cím (szövegesen, ha ismert)</label>
           <input value={ujCim} onChange={(e) => setUjCim(e.target.value)} placeholder="pl. Németország, vagy egy másik település" />
         </div>
       )}
       <div className="field">
-        <label>Költözés/indulás dátuma</label>
+        <label>{fajta === "ELKOLTOZES" ? "Költözés/indulás dátuma" : fajta === "ATIRATKOZAS" ? "Átiratkozás dátuma" : "Kiiratkozás dátuma"}</label>
         <DateInput value={kezdemenyezve} onChange={(e) => setKezdemenyezve(e.target.value)} />
       </div>
       <div className="field">
@@ -1743,7 +1784,7 @@ function MoveAwayForm({
       {error && <span style={{ color: "var(--color-danger)" }}>{error}</span>}
       <div className="row" style={{ gap: 8 }}>
         <button className="btn" disabled={saving} onClick={handleSave}>
-          {saving ? "Mentés..." : "Elköltözés rögzítése"}
+          {saving ? "Mentés..." : "Rögzítés"}
         </button>
         <button className="btn btn-secondary" onClick={onCancel}>
           Mégse
@@ -1976,6 +2017,12 @@ export function PersonDetail() {
             {person.foglalkozas && (
               <div>
                 <strong>Foglalkozás:</strong> {person.foglalkozas}
+              </div>
+            )}
+            {person.telefon && (
+              <div>
+                <strong>Telefon:</strong>{" "}
+                <a href={`tel:${person.telefon.split(/[,;]/)[0].replace(/[^\d+]/g, "")}`}>{person.telefon}</a>
               </div>
             )}
             <div>
@@ -2245,7 +2292,7 @@ export function PersonDetail() {
             </Link>
             {canEdit && !person.elhunyt && (
               <button className="btn btn-secondary" onClick={() => setShowMoveForm(true)}>
-                Elköltözés jelölése
+                Elköltözés / átiratkozás / kiiratkozás
               </button>
             )}
             {canEdit && (

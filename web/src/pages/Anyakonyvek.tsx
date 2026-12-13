@@ -1,3 +1,4 @@
+import { kilepesCelja, type KilepesFajta } from "../lib/kilepes";
 import { useEffect, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
 import { AnyakonyviReszletek, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, type MezoDef } from "../components/AnyakonyviMezok";
 import { PageLoader } from "../components/Loading";
@@ -21,7 +22,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "konfirmaciok", label: "Konfirmációk" },
   { id: "hazassagok", label: "Házasságkötések" },
   { id: "temetesek", label: "Temetések" },
-  { id: "koltozesek", label: "Elköltözések" },
+  { id: "koltozesek", label: "Elköltözés, átiratkozás" },
 ];
 
 interface PersonRef {
@@ -413,6 +414,8 @@ interface KoltozesData {
   ujCim: string;
   indoklas: string | null;
   status: "FUGGOBEN" | "ELFOGADVA" | "ELUTASITVA" | "ISMERETLEN_CELBA";
+  fajta: KilepesFajta;
+  celEgyhaz: string | null;
   kezdemenyezve: string;
   person: { id: string; vezeteknev: string; keresztnev: string; gyulekezet: { nev: string } };
   celGyulekezet: { nev: string } | null;
@@ -422,8 +425,10 @@ const koltozesStatusLabel: Record<KoltozesData["status"], string> = {
   FUGGOBEN: "Függőben (célgyülekezet elbírálására vár)",
   ELFOGADVA: "Elfogadva",
   ELUTASITVA: "Elutasítva",
-  ISMERETLEN_CELBA: "Kiköltözött (ismeretlen/külső célba)",
+  ISMERETLEN_CELBA: "Kilépett (másik egyházba / ismeretlen célba)",
 };
+
+const koltozesHatterek: Record<KilepesFajta, string> = { ELKOLTOZES: "Elköltözés", ATIRATKOZAS: "Átiratkozás", KIIRATKOZAS: "Kiiratkozás" };
 
 function Koltozesek({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string; showGyulekezetNev: boolean }) {
   const [items, setItems] = useState<KoltozesData[]>([]);
@@ -451,14 +456,14 @@ function Koltozesek({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string;
           <div className="icon-tile icon-tile--indigo">
             <IconMapPin style={{ width: 22, height: 22 }} />
           </div>
-          <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Elköltözések</h2>
+          <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Elköltözések, átiratkozások, kiiratkozások</h2>
         </div>
         <span className="badge">{items.length === 0 ? "Nincs bejegyzés" : `${items.length} bejegyzés összesen`}</span>
       </div>
       <p style={{ color: "var(--color-text-muted)", margin: 0, fontSize: "var(--font-size-sm)" }}>
-        Új elköltözés rögzítése a személy saját adatlapjáról indítható ("Elköltözés jelölése" gomb). Az ismeretlen célba
-        elköltözött (kiköltözött) tagok itt találhatók - nem a papírkosárban -, és nem szerepelnek a statisztikában, sem a
-        tartozók között. A bejegyzés törlése visszaállítja őket aktív tagnak.
+        Új bejegyzés a személy saját adatlapjáról indítható ("Elköltözés / átiratkozás / kiiratkozás" gomb). Aki elköltözött,
+        átiratkozott másik egyházhoz vagy kiiratkozott, itt található - nem a papírkosárban -, és nem szerepel a statisztikában,
+        sem a tartozók között. A bejegyzés törlése visszaállítja őket aktív tagnak.
       </p>
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
       {loading && <PageLoader compact />}
@@ -466,7 +471,7 @@ function Koltozesek({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string;
         {items.map((k) => (
           <KoltozesRow key={k.id} item={k} showGyulekezetNev={showGyulekezetNev} onChanged={load} />
         ))}
-        {!loading && items.length === 0 && <p style={{ color: "var(--color-text-muted)" }}>Nincs rögzített elköltözés.</p>}
+        {!loading && items.length === 0 && <p style={{ color: "var(--color-text-muted)" }}>Nincs rögzített bejegyzés.</p>}
       </div>
     </div>
   );
@@ -483,6 +488,8 @@ function KoltozesRow({
 }) {
   const [editing, setEditing] = useState(false);
   const [ujCim, setUjCim] = useState(item.ujCim);
+  const [fajta, setFajta] = useState<KilepesFajta>(item.fajta ?? "ELKOLTOZES");
+  const [celEgyhaz, setCelEgyhaz] = useState(item.celEgyhaz ?? "");
   const [indoklas, setIndoklas] = useState(item.indoklas ?? "");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -492,7 +499,7 @@ function KoltozesRow({
     setSaving(true);
     setError(null);
     try {
-      await api.put(`/api/moving-requests/${item.id}`, { ujCim, indoklas: indoklas || null });
+      await api.put(`/api/moving-requests/${item.id}`, { fajta, celEgyhaz: celEgyhaz.trim() || null, ujCim, indoklas: indoklas || null });
       setEditing(false);
       onChanged();
     } catch (err) {
@@ -507,7 +514,7 @@ function KoltozesRow({
     onChanged();
   }
 
-  const cel = item.celGyulekezet ? item.celGyulekezet.nev : item.ujCim;
+  const cel = kilepesCelja(item) || "ismeretlen";
 
   return (
     <div className="stack" style={{ gap: 6, padding: "12px 16px", borderRadius: "var(--radius-sm)", background: "var(--color-surface-alt)" }}>
@@ -518,7 +525,7 @@ function KoltozesRow({
           </Link>
           {showGyulekezetNev && <span style={{ color: "var(--color-text-muted)" }}> — {item.person.gyulekezet.nev}</span>}
           <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)", marginTop: 4 }}>
-            {item.regiCim || "ismeretlen cím"} → {cel} · {item.kezdemenyezve.slice(0, 10)}
+            <strong>{koltozesHatterek[item.fajta ?? "ELKOLTOZES"]}</strong> · {item.regiCim || "ismeretlen cím"} → {cel} · {item.kezdemenyezve.slice(0, 10)}
             {item.indoklas ? ` · ${item.indoklas}` : ""}
           </div>
           <span className="badge-sm" style={{ marginTop: 6, display: "inline-block" }}>
@@ -548,8 +555,14 @@ function KoltozesRow({
         )}
       </div>
       {editing && (
-        <div className="row" style={{ alignItems: "center", gap: 8 }}>
-          <input value={ujCim} onChange={(e) => setUjCim(e.target.value)} placeholder="Új cím / cél" style={{ flex: 1 }} />
+        <div className="row" style={{ alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <select value={fajta} onChange={(e) => setFajta(e.target.value as KilepesFajta)}>
+            {(Object.keys(koltozesHatterek) as KilepesFajta[]).map((f) => (
+              <option key={f} value={f}>{koltozesHatterek[f]}</option>
+            ))}
+          </select>
+          {fajta !== "KIIRATKOZAS" && <input value={celEgyhaz} onChange={(e) => setCelEgyhaz(e.target.value)} placeholder="Másik egyház / gyülekezet / templom" style={{ flex: 1 }} />}
+          {fajta === "ELKOLTOZES" && <input value={ujCim} onChange={(e) => setUjCim(e.target.value)} placeholder="Új cím" style={{ flex: 1 }} />}
           <input value={indoklas} onChange={(e) => setIndoklas(e.target.value)} placeholder="Oka" style={{ flex: 1 }} />
           <button className="btn btn-secondary btn-sm" disabled={saving} onClick={handleSave}>
             Mentés

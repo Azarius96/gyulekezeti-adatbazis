@@ -1,3 +1,4 @@
+import type { KilepesFajta } from "./kilepes";
 export type SzerepKor = "ADMIN" | "PUSPOK" | "ESPERES" | "LELKESZ" | "DELEGALT";
 
 export interface UserRoleEntry {
@@ -222,6 +223,7 @@ export interface PersonDetail extends PersonListItem {
   baptism: ({ datuma: string; helye: string | null; lelkeszNeve: string | null } & Record<string, unknown>) | null;
   confirmation: ({ datuma: string; helye: string | null; lelkeszNeve: string | null } & Record<string, unknown>) | null;
   foglalkozas?: string | null;
+  telefon?: string | null;
   positions: { id: string; tisztseg: string; kezdete: string; mandatumVege?: string | null; vege: string | null }[];
   duesPayments: { id: string; ev: number; osszeg: string; megjegyzes: string | null; createdAt: string; updatedAt: string }[];
   donations: { id: string; ev: number; osszeg: string; celja: string | null; createdAt: string; updatedAt: string }[];
@@ -262,6 +264,8 @@ export interface PersonDetail extends PersonListItem {
     id: string;
     regiCim: string;
     ujCim: string;
+    fajta: KilepesFajta;
+    celEgyhaz: string | null;
     indoklas: string | null;
     status: "FUGGOBEN" | "ELFOGADVA" | "ELUTASITVA" | "ISMERETLEN_CELBA";
     kezdemenyezve: string;
@@ -285,7 +289,7 @@ export interface Gyulekezet {
 export interface DashboardStats {
   osszlétszám: number;
   elhunytakIdenre: number;
-  /** Az idén elköltözött (a gyülekezetből kikerült) tagok száma. */
+  /** Az idén elköltözött, átiratkozott vagy kiiratkozott (a gyülekezetből kikerült) tagok száma. */
   elkoltoztekIdenre: number;
   ferfiak: number;
   nok: number;

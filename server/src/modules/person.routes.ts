@@ -45,6 +45,7 @@ const personCreateSchema = z.object({
   hatralekKezdete: z.number().int().min(1900).max(3000).optional().nullable(),
   gyulekezetId: z.string().min(1),
   foglalkozas: optStr,
+  telefon: optStr,
   /** A szülő neve, ha nincs az adatbázisban (vagy még nincs összekapcsolva): egyetlen helyen, a személyen tárolódik. */
   szuloApaNeve: optStr,
   szuloAnyaNeve: optStr,
@@ -226,6 +227,7 @@ export async function personRoutes(app: FastifyInstance) {
         hatralekKezdete: data.hatralekKezdete ?? null,
         gyulekezetId: data.gyulekezetId,
         foglalkozas: data.foglalkozas?.trim() || null,
+        telefon: data.telefon?.trim() || null,
       },
     });
 
@@ -290,6 +292,9 @@ export async function personRoutes(app: FastifyInstance) {
       hazszam: z.string().trim().optional().nullable(),
       emeletAjto: z.string().trim().optional().nullable(),
       koltozott: z.boolean(),
+      // Kilépés fajtája (koltozott = true esetén): elköltözés (alap), átiratkozás (másik egyházhoz, a cím maradhat), kiiratkozás
+      fajta: z.enum(["ELKOLTOZES", "ATIRATKOZAS", "KIIRATKOZAS"]).optional(),
+      celEgyhaz: z.string().trim().optional().nullable(),
       datum: z.string().optional().nullable(),
       indoklas: z.string().optional().nullable(),
       egeszHaztartas: z.boolean().optional(),
@@ -301,6 +306,7 @@ export async function personRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const data = parsed.data;
     const vanCim = !!(data.telepules && data.utca && data.hazszam);
+    const fajta = data.fajta ?? "ELKOLTOZES";
     if (!data.koltozott && !vanCim) return reply.code(400).send({ error: "Hibás adatok - a település, az utca és a házszám kötelező" });
 
     const person = await prisma.person.findUnique({ where: { id } });
@@ -319,7 +325,8 @@ export async function personRoutes(app: FastifyInstance) {
           ? await prisma.householdMember.findMany({ where: { householdId: own.householdId, vege: null, person: { deletedAt: null } }, include: { person: true, household: { include: { address: true } } } })
           : await prisma.householdMember.findMany({ where: { id: own.id }, include: { person: true, household: { include: { address: true } } } })
         : [];
-      const ujCim = vanCim ? [data.telepules, `${data.utca} ${data.hazszam}${data.emeletAjto ? `, ${data.emeletAjto}` : ""}`].join(", ") : "ismeretlen";
+      // átiratkozásnál / kiiratkozásnál a lakcím nem változik: nincs "új cím"
+      const ujCim = fajta !== "ELKOLTOZES" ? "" : vanCim ? [data.telepules, `${data.utca} ${data.hazszam}${data.emeletAjto ? `, ${data.emeletAjto}` : ""}`].join(", ") : "ismeretlen";
       const koltozok = tagsagok.length > 0 ? tagsagok.filter((m) => !m.person.elhunyt) : [{ person, id: null as string | null, household: null as null | { address: { telepules: string; utca: string; hazszam: string } }, kezdete: mikor }];
       for (const m of koltozok) {
         const a = m.household?.address;
@@ -333,6 +340,8 @@ export async function personRoutes(app: FastifyInstance) {
               regiCim,
               ujCim,
               indoklas: data.indoklas?.trim() || null,
+              fajta,
+              celEgyhaz: data.celEgyhaz?.trim() || null,
               forrasGyulekezetId: person.gyulekezetId,
               celGyulekezetId: null,
               status: "ISMERETLEN_CELBA",
@@ -444,6 +453,7 @@ export async function personRoutes(app: FastifyInstance) {
         ...(data.nyitoTartozas !== undefined ? { nyitoTartozas: data.nyitoTartozas } : {}),
         ...(data.hatralekKezdete !== undefined ? { hatralekKezdete: data.hatralekKezdete } : {}),
         ...(data.foglalkozas !== undefined ? { foglalkozas: data.foglalkozas?.trim() || null } : {}),
+        ...(data.telefon !== undefined ? { telefon: data.telefon?.trim() || null } : {}),
       },
     });
 

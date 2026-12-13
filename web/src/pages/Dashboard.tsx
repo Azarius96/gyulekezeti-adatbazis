@@ -216,7 +216,7 @@ export function Dashboard() {
               tone="muted"
             />
             <StatCard
-              label={`Elköltözöttek (${currentYear})`}
+              label={`Elköltözött, átiratkozott (${currentYear})`}
               value={stats.elkoltoztekIdenre}
               to={linkTo("/anyakonyvek?ful=koltozesek")}
               icon={IconMapPin}

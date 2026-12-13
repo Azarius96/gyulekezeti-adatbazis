@@ -101,7 +101,9 @@ export async function movingRoutes(app: FastifyInstance) {
 
   const createSchema = z.object({
     personId: z.string(),
+    fajta: z.enum(["ELKOLTOZES", "ATIRATKOZAS", "KIIRATKOZAS"]).optional(),
     celGyulekezetId: z.string().optional().nullable(),
+    celEgyhaz: z.string().trim().optional().nullable(),
     ujCim: z.string().optional().nullable(),
     indoklas: z.string().optional().nullable(),
     kezdemenyezve: z.string().optional(),
@@ -111,6 +113,11 @@ export async function movingRoutes(app: FastifyInstance) {
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const user = req.currentUser!;
+
+    const fajta = parsed.data.fajta ?? "ELKOLTOZES";
+    // Kiiratkozásnál nincs célgyülekezet; átiratkozásnál / elköltözésnél lehet (ebben a rendszerben), vagy csak szöveges egyház neve
+    if (fajta === "KIIRATKOZAS") parsed.data.celGyulekezetId = null;
+    const celEgyhaz = parsed.data.celEgyhaz?.trim() || null;
 
     const person = await prisma.person.findUnique({ where: { id: parsed.data.personId } });
     if (!person) return reply.code(404).send({ error: "Nem található személy" });
@@ -136,6 +143,8 @@ export async function movingRoutes(app: FastifyInstance) {
           regiCim,
           ujCim: parsed.data.ujCim ?? "",
           indoklas: parsed.data.indoklas ?? null,
+          fajta,
+          celEgyhaz,
           forrasGyulekezetId: person.gyulekezetId,
           celGyulekezetId: parsed.data.celGyulekezetId,
           status: "FUGGOBEN",
@@ -154,8 +163,11 @@ export async function movingRoutes(app: FastifyInstance) {
         data: {
           personId: person.id,
           regiCim,
-          ujCim: parsed.data.ujCim ?? "ismeretlen",
+          // átiratkozásnál / kiiratkozásnál a lakcím általában nem változik: nincs "új cím"
+          ujCim: parsed.data.ujCim ?? (fajta === "ELKOLTOZES" ? "ismeretlen" : ""),
           indoklas: parsed.data.indoklas ?? null,
+          fajta,
+          celEgyhaz,
           forrasGyulekezetId: person.gyulekezetId,
           celGyulekezetId: null,
           status: "ISMERETLEN_CELBA",
@@ -183,6 +195,8 @@ export async function movingRoutes(app: FastifyInstance) {
   });
 
   const editSchema = z.object({
+    fajta: z.enum(["ELKOLTOZES", "ATIRATKOZAS", "KIIRATKOZAS"]).optional(),
+    celEgyhaz: z.string().trim().optional().nullable(),
     ujCim: z.string().optional(),
     indoklas: z.string().optional().nullable(),
     kezdemenyezve: z.string().optional(),
@@ -201,6 +215,8 @@ export async function movingRoutes(app: FastifyInstance) {
     const updated = await prisma.movingRequest.update({
       where: { id },
       data: {
+        ...(parsed.data.fajta !== undefined ? { fajta: parsed.data.fajta } : {}),
+        ...(parsed.data.celEgyhaz !== undefined ? { celEgyhaz: parsed.data.celEgyhaz || null } : {}),
         ...(parsed.data.ujCim !== undefined ? { ujCim: parsed.data.ujCim } : {}),
         ...(parsed.data.indoklas !== undefined ? { indoklas: parsed.data.indoklas } : {}),
         ...(parsed.data.kezdemenyezve !== undefined ? { kezdemenyezve: new Date(parsed.data.kezdemenyezve) } : {}),

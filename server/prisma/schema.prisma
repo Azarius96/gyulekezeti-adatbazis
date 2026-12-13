@@ -275,6 +275,8 @@ model Person {
   vallas        String?
   // Foglalkozás (az anyakönyvekben minden személynél szerepel)
   foglalkozas   String?
+  // Telefonszám (szabad szöveg: több szám is írható, pl. "0740 123 456, 0264 987 654")
+  telefon       String?
   // A szülők neve, HA a szülő nincs az adatbázisban (nincs Person rekordja, tehát nem lehet FamilyLink). Egyetlen helyen tároljuk
   // (nem a keresztelési/konfirmációs/halotti bejegyzésben); amint a szülő bekerül és összekapcsoljuk, a név törlődik innen.
   szuloApaNeve  String?
@@ -667,6 +669,14 @@ model GravePurchase {
 
 // ---------- Költözés ----------
 
+// Hogyan került ki a tag a gyülekezetből: elköltözött (a lakcíme változik), átiratkozott (másik egyházhoz/gyülekezethez,
+// a lakcím maradhat) vagy kiiratkozott (nem tartozik egyik egyházhoz sem / nincs megadva).
+enum KilepesFajta {
+  ELKOLTOZES
+  ATIRATKOZAS
+  KIIRATKOZAS
+}
+
 enum MovingStatus {
   FUGGOBEN
   ELFOGADVA
@@ -689,6 +699,9 @@ model MovingRequest {
   celGyulekezet      Gyulekezet?  @relation("MovingRequestTargetGyulekezet", fields: [celGyulekezetId], references: [id], onDelete: SetNull)
   celGyulekezetId    String?
   status             MovingStatus @default(FUGGOBEN)
+  fajta              KilepesFajta @default(ELKOLTOZES)
+  // A másik egyház / gyülekezet / templom neve szövegesen, ha nem ebben a rendszerben van (pl. "Ortodox egyház, Alsókarácsonyfalva").
+  celEgyhaz          String?
   kezdemenyezve      DateTime     @default(now())
   elbiralva          DateTime?
 }
