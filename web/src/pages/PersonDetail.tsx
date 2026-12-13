@@ -136,8 +136,8 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
       if (koltozott || teljesCim) {
         setSaving(false);
         await cimMentes({
-          // Elköltözésnél az (átírt) cím az ÚJ cím - ha nem módosítottad, az új cím ismeretlen; átiratkozásnál/kiiratkozásnál a cím nem változik
-          ...(teljesCim && (!koltozott || kilepesFajta === "ELKOLTOZES") ? { telepules: telepules.trim(), utca: utca.trim(), hazszam: hazszam.trim(), emeletAjto: emeletAjto.trim() || null } : {}),
+          // Kilépésnél az (átírt) cím az ÚJ cím - ha nem módosítottad, elköltözésnél az új cím ismeretlen, átiratkozásnál/kiiratkozásnál a régi cím marad
+          ...(teljesCim ? { telepules: telepules.trim(), utca: utca.trim(), hazszam: hazszam.trim(), emeletAjto: emeletAjto.trim() || null } : {}),
           koltozott,
           ...(koltozott ? { fajta: kilepesFajta, celEgyhaz: celEgyhaz.trim() || null } : {}),
           datum: koltozott ? koltozesDatum : null,
@@ -274,7 +274,10 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
                       {cimValtozott ? "A fenti módosított cím az új cím lesz." : "Új címet nem adtál meg (ismeretlen) - ha tudod, írd át fent a címet."}
                     </>
                   ) : (
-                    <>A lakcím ({regiCim?.utca} {regiCim?.hazszam}) nem változik, a korábbi címe megmarad a nyilvántartásban.</>
+                    <>
+                      Régi cím: {regiCim?.utca} {regiCim?.hazszam}.{" "}
+                      {cimValtozott ? "A fenti módosított cím az új cím lesz." : "Ha a lakcíme is megváltozott, írd át fent a címet; ha nem, a régi cím marad."}
+                    </>
                   )}
                 </span>
               </>
@@ -1656,8 +1659,8 @@ function MovedAwayBanner({ person, canEdit, onChanged }: { person: PersonDetailT
         {move && <>{move.fajta === "ATIRATKOZAS" ? "Átiratkozás" : move.fajta === "KIIRATKOZAS" ? "Kiiratkozás" : "Költözés"}: {fmtMoveDate(move.kezdemenyezve)}</>}
         {move?.celGyulekezet?.nev && <> · ide: {move.celGyulekezet.nev}</>}
         {move?.celEgyhaz && <> · {move.fajta === "ATIRATKOZAS" ? "átiratkozott ide" : "ide"}: {move.celEgyhaz}</>}
-        {move?.regiCim && <> · {move.fajta === "ELKOLTOZES" ? "korábbi cím" : "lakcím"}: {move.regiCim}</>}
-        {move?.ujCim && move.ujCim !== "ismeretlen" && <> · {move.fajta === "ELKOLTOZES" ? "új cím" : "megjegyzett hely"}: {move.ujCim}</>}
+        {move?.regiCim && <> · {move.fajta === "ELKOLTOZES" || (move.ujCim && move.ujCim !== "ismeretlen") ? "korábbi cím" : "lakcím"}: {move.regiCim}</>}
+        {move?.ujCim && move.ujCim !== "ismeretlen" && <> · új cím: {move.ujCim}</>}
         {move?.indoklas && <> · {move.indoklas}</>}
         . Nem szerepel a statisztikában és a tartozók között.
       </div>
@@ -1704,7 +1707,7 @@ function MoveAwayForm({
         fajta,
         celGyulekezetId: fajta === "KIIRATKOZAS" ? null : celGyulekezetId || null,
         celEgyhaz: fajta === "KIIRATKOZAS" || celGyulekezetId ? null : celEgyhaz.trim() || null,
-        ujCim: fajta === "ELKOLTOZES" ? ujCim || null : null,
+        ujCim: ujCim.trim() || null,
         indoklas: indoklas || null,
         kezdemenyezve,
       });
@@ -1767,9 +1770,9 @@ function MoveAwayForm({
           <input value={celEgyhaz} onChange={(e) => setCelEgyhaz(e.target.value)} placeholder="pl. Ortodox egyház, Alsókarácsonyfalva" />
         </div>
       )}
-      {fajta === "ELKOLTOZES" && !celGyulekezetId && (
+      {!celGyulekezetId && (
         <div className="field">
-          <label>Új cím (szövegesen, ha ismert)</label>
+          <label>{fajta === "ELKOLTOZES" ? "Új cím (szövegesen, ha ismert)" : "Új cím (ha a lakcíme is megváltozott; ha üres, a régi cím marad)"}</label>
           <input value={ujCim} onChange={(e) => setUjCim(e.target.value)} placeholder="pl. Németország, vagy egy másik település" />
         </div>
       )}

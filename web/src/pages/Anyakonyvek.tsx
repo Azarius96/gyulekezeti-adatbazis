@@ -562,7 +562,7 @@ function KoltozesRow({
             ))}
           </select>
           {fajta !== "KIIRATKOZAS" && <input value={celEgyhaz} onChange={(e) => setCelEgyhaz(e.target.value)} placeholder="Másik egyház / gyülekezet / templom" style={{ flex: 1 }} />}
-          {fajta === "ELKOLTOZES" && <input value={ujCim} onChange={(e) => setUjCim(e.target.value)} placeholder="Új cím" style={{ flex: 1 }} />}
+          <input value={ujCim} onChange={(e) => setUjCim(e.target.value)} placeholder={fajta === "ELKOLTOZES" ? "Új cím" : "Új cím (ha üres, a régi marad)"} style={{ flex: 1 }} />
           <input value={indoklas} onChange={(e) => setIndoklas(e.target.value)} placeholder="Oka" style={{ flex: 1 }} />
           <button className="btn btn-secondary btn-sm" disabled={saving} onClick={handleSave}>
             Mentés

@@ -327,8 +327,8 @@ export async function personRoutes(app: FastifyInstance) {
           ? await prisma.householdMember.findMany({ where: { householdId: own.householdId, vege: null, person: { deletedAt: null } }, include: { person: true, household: { include: { address: true } } } })
           : await prisma.householdMember.findMany({ where: { id: own.id }, include: { person: true, household: { include: { address: true } } } })
         : [];
-      // átiratkozásnál / kiiratkozásnál a lakcím nem változik: nincs "új cím"
-      const ujCim = fajta !== "ELKOLTOZES" ? "" : vanCim ? [data.telepules, `${data.utca} ${data.hazszam}${data.emeletAjto ? `, ${data.emeletAjto}` : ""}`].join(", ") : "ismeretlen";
+      // átiratkozásnál / kiiratkozásnál a lakcím maradhat: új cím csak akkor van, ha megadták (különben a régi marad); elköltözésnél a hiányzó új cím "ismeretlen"
+      const ujCim = vanCim ? [data.telepules, `${data.utca} ${data.hazszam}${data.emeletAjto ? `, ${data.emeletAjto}` : ""}`].join(", ") : fajta === "ELKOLTOZES" ? "ismeretlen" : "";
       const koltozok = tagsagok.length > 0 ? tagsagok.filter((m) => !m.person.elhunyt) : [{ person, id: null as string | null, household: null as null | { address: { telepules: string; utca: string; hazszam: string } }, kezdete: mikor }];
       for (const m of koltozok) {
         const a = m.household?.address;
