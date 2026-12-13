@@ -65,7 +65,6 @@ export const KERESZTELES_MEZOK: MezoDef[] = [
   ...SZULOK_NEVEI,
   SZULOK_LAKHELYE,
   { kulcs: "keresztszulok", felirat: "Keresztszülők (neve, lakhelye, foglalkozása)", rovid: "Nevük, lakhelyük, foglalkozásuk", csoport: { cim: "Keresztszülők" }, tipus: "hosszu" },
-  { kulcs: "jegyzet", felirat: "Jegyzet", tipus: "hosszu" },
 ];
 
 const KONFIRMALAS = { cim: "Konfirmálás" };
@@ -81,7 +80,6 @@ export const KONFIRMACIO_MEZOK: MezoDef[] = [
   { kulcs: "keresztelesHelyeIdeje", felirat: "Keresztelés helye és ideje", rovid: "Keresztelés helye és ideje", csoport: KONFIRMALT, levezetett: true },
   { kulcs: "iskolaiVegzettseg", felirat: "Iskolai végzettség", csoport: KONFIRMALT },
   { kulcs: "lakcim", felirat: "Lakcíme", csoport: KONFIRMALT },
-  { kulcs: "jegyzet", felirat: "Jegyzet", tipus: "hosszu" },
 ];
 
 /** A temetési (halotti) anyakönyv mezői - a halál és a temetés ideje a temetés-rögzítő űrlap saját mezői. */
@@ -102,7 +100,6 @@ export const HALOTTI_MEZOK: MezoDef[] = [
     tipus: "hosszu",
     regi: ["szuloApaNev", "szuloAnyaNev", "hazastarsNeve", "hazastarsFoglalkozasa"],
   },
-  { kulcs: "jegyzet", felirat: "Jegyzet", tipus: "hosszu" },
 ];
 
 /**

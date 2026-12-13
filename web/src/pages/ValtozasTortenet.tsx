@@ -19,6 +19,7 @@ interface AuditItem {
   targetPersons: string[];
   targetPersonId: string | null;
   targetHousehold: string | null;
+  targetAlkalom: string | null;
 }
 
 const FIELD_LABELS: Record<string, string> = {
@@ -32,7 +33,30 @@ const FIELD_LABELS: Record<string, string> = {
   telepules: "Település", utca: "Utca", hazszam: "Házszám", status: "Állapot", indoklas: "Indoklás",
   regiCim: "Régi cím", ujCim: "Új cím", kulsoHazastarsNeve: "Külső házastárs neve",
   vallasTipusManualis: "Vallástípus (kézi)", kertSzint: "Kért szint",
+  celja: "Célja", fizetett: "Fizetett", fizetettOsszeg: "Befizetett összeg", igenyelt: "Igényelt", onresz: "Önrész",
+  fajta: "Kilépés módja", celEgyhaz: "Másik egyház", telefon: "Telefonszám", foglalkozas: "Foglalkozás",
 };
+
+/** A pénzösszeg a rekordból (befizetés, adomány, ajándék befizetése, sírhelymegváltás, sírhelyár): ha van, a sor fejlécében is látszik. */
+function osszegInfo(item: AuditItem): string | null {
+  const snap = (item.after ?? item.before ?? {}) as Record<string, unknown>;
+  const szam = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
+  const lej = (n: number) => `${Math.round(n * 100) / 100} lej`;
+  const reszek: string[] = [];
+  if (item.entity === "GiftRecipient") {
+    const fizetve = szam(snap.fizetettOsszeg);
+    if (snap.fizetett && fizetve !== null) reszek.push(`befizetve: ${lej(fizetve)}`);
+    else if (snap.fizetett) reszek.push("fizetett");
+    else if (snap.igenyelt) reszek.push("igényelte");
+  } else {
+    const osszeg = szam(snap.osszeg);
+    if (osszeg !== null) reszek.push(lej(osszeg));
+  }
+  if (reszek.length === 0) return null;
+  if (item.targetAlkalom) reszek.push(item.targetAlkalom);
+  if (typeof snap.ev === "number") reszek.push(String(snap.ev));
+  if (typeof snap.celja === "string" && snap.celja) reszek.push(snap.celja);
+  return reszek.join(" · ");};
 
 // Technikai mezők, amiket sosem mutatunk a változás-listában.
 const HIDDEN_FIELDS = new Set(["id", "createdAt", "updatedAt", "deletedAt", "passwordHash"]);
@@ -60,6 +84,10 @@ const ENTITY_LABELS: Record<string, string> = {
   ChurchDuesConfig: "Egyházfenntartói korsáv",
   DuesPayment: "Egyházfenntartó befizetés",
   Donation: "Adomány",
+  GiftOccasion: "Ajándékozási alkalom",
+  GiftRecipient: "Ajándék",
+  DuesEvStatusz: "Egyházfenntartói év-állapot",
+  Tovabbkepzes: "Továbbképzés",
   Position: "Tisztség",
   Cemetery: "Temető",
   Parcella: "Parcella",
@@ -115,6 +143,7 @@ function AuditRow({ item }: { item: AuditItem }) {
     item.targetPersons.length > 0
       ? item.targetPersons.join(" és ")
       : item.targetHousehold ?? null;
+  const osszeg = osszegInfo(item);
   const preview = isUpdate
     ? changes.slice(0, 3).map((c) => `${fieldLabel(c.key)}: ${fmtValue(c.before)} → ${fmtValue(c.after)}`).join(" · ") +
       (changes.length > 3 ? ` · +${changes.length - 3} további` : "")
@@ -131,6 +160,7 @@ function AuditRow({ item }: { item: AuditItem }) {
           <div className="row" style={{ alignItems: "center", gap: 10 }}>
             <span style={{ fontWeight: 700, color: actionInfo.color, fontSize: "var(--font-size-sm)" }}>{actionInfo.label}</span>
             <span style={{ color: "var(--color-text-muted)" }}>{ENTITY_LABELS[item.entity] ?? item.entity}</span>
+            {osszeg && <strong style={{ color: "var(--color-primary-dark, inherit)" }}>{osszeg}</strong>}
             {subject && (
               <strong onClick={(e) => e.stopPropagation()}>
                 {item.targetPersonId && item.targetPersons.length > 0 ? (
@@ -174,6 +204,7 @@ function AuditRow({ item }: { item: AuditItem }) {
 export function ValtozasTortenet() {
   const [searchParams] = useSearchParams();
   const entityIdFilter = searchParams.get("entityId") ?? "";
+  const personIdFilter = searchParams.get("personId") ?? "";
   const [gyulekezetId] = useSelectedGyulekezet();
   const [entity, setEntity] = useState(searchParams.get("entity") ?? "");
   const [action, setAction] = useState("");
@@ -194,6 +225,7 @@ export function ValtozasTortenet() {
     if (entity) params.set("entity", entity);
     if (action) params.set("action", action);
     if (entityIdFilter) params.set("entityId", entityIdFilter);
+    if (personIdFilter) params.set("personId", personIdFilter);
     api
       .get<{ items: AuditItem[]; total: number }>(`/api/audit-log?${params.toString()}`)
       .then((res) => {
@@ -201,7 +233,7 @@ export function ValtozasTortenet() {
         setTotal(res.total);
       })
       .finally(() => setLoading(false));
-  }, [gyulekezetId, entity, action, page, entityIdFilter]);
+  }, [gyulekezetId, entity, action, page, entityIdFilter, personIdFilter]);
 
   const totalPages = Math.max(1, Math.ceil(total / limit));
   // Gyülekezetenkénti bontás (a lista időrendje gyülekezeten belül megmarad).
@@ -220,6 +252,11 @@ export function ValtozasTortenet() {
         <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
           Minden rögzített módosítás - kin, mit, ki és mikor változtatott. A lista a kiválasztott gyülekezet változásait mutatja (a bal oldali gyülekezet-választó szerint), gyülekezetenként csoportosítva.
         </p>
+        {personIdFilter && (
+          <p style={{ margin: "6px 0 0" }}>
+            Csak ennek az egy személynek a története látszik (adatai, befizetései, ajándékai, anyakönyvi bejegyzései). <Link to="/valtozas-tortenet">Összes változás megtekintése →</Link>
+          </p>
+        )}
         {entityIdFilter && (
           <p style={{ margin: "6px 0 0" }}>
             Csak ennek az egy rekordnak a története látszik. <Link to="/valtozas-tortenet">Összes változás megtekintése →</Link>

@@ -2290,7 +2290,7 @@ export function PersonDetail() {
             <Link className="btn btn-secondary" to={`/szemelyek/${person.id}/igazolas`}>
               Igazolás kiállítása
             </Link>
-            <Link className="btn btn-secondary" to={`/valtozas-tortenet?entity=Person&entityId=${person.id}`}>
+            <Link className="btn btn-secondary" to={`/valtozas-tortenet?personId=${person.id}`}>
               Változás-történet
             </Link>
             {canEdit && !person.elhunyt && (

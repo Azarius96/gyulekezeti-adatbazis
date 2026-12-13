@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import { usePaymentSession } from "../context/PaymentSessionContext";
 import { canEditGyulekezet } from "../lib/types";
 import { szemelyNev } from "../lib/nev";
 import { type GyulekezetCimAdatok } from "../lib/gyulekezetCim";
@@ -244,6 +245,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   const [listaTalalatok, setListaTalalatok] = useState<Talalat[]>([]);
 
   const alkalom = alkalmak?.find((a) => a.id === alkalomId) ?? null;
+  const { record: sessionRecord, remove: sessionRemove } = usePaymentSession();
 
   const alkalmakBetoltese = useCallback(
     (kivalaszt?: string) => {
@@ -362,6 +364,14 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
     try {
       const r = await api.patch<{ allapot: { igenyelt: boolean; fizetett: boolean; fizetettOsszeg: number | null }; osszesito: Osszesito }>(`/api/gift-occasions/${alkalomId}/recipients/${personId}`, body);
       setSorok((cur) => cur?.map((g) => (g.id === personId ? { ...g, ...r.allapot } : g)) ?? cur);
+      // A befizetett ajándék-önrész is a nyugta-összesítőbe kerül (módosításkor ugyanaz a tétel íródik át, kivételkor törlődik)
+      const tetelKulcs = `gift-${alkalomId}-${personId}`;
+      if (r.allapot.fizetett && (r.allapot.fizetettOsszeg ?? 0) > 0) {
+        const nev = sorok?.find((g) => g.id === personId)?.nev ?? "";
+        sessionRecord({ key: tetelKulcs, personId, nev, kind: "gift", ev: null, cimke: alkalom?.nev, osszeg: Number(r.allapot.fizetettOsszeg) });
+      } else {
+        sessionRemove(tetelKulcs);
+      }
       osszesitoFrissit(r.osszesito);
       setHiba(null);
       return true;

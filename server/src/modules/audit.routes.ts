@@ -18,7 +18,7 @@ export async function auditRoutes(app: FastifyInstance) {
   app.get("/api/audit-log", async (req, reply) => {
     const user = req.currentUser!;
     const query =
-      (req.query as { gyulekezetId?: string; entity?: string; entityId?: string; action?: string; page?: string; limit?: string }) ?? {};
+      (req.query as { gyulekezetId?: string; entity?: string; entityId?: string; personId?: string; action?: string; page?: string; limit?: string }) ?? {};
     const accessible = await getAccessibleGyulekezetIds(user);
 
     if (query.gyulekezetId && accessible !== "ALL" && !accessible.includes(query.gyulekezetId)) {
@@ -33,6 +33,16 @@ export async function auditRoutes(app: FastifyInstance) {
     }
     if (query.entity) where.entity = query.entity;
     if (query.entityId) where.entityId = query.entityId;
+    // Egy személy teljes története: maga a személy rekordja és minden hozzá kapcsolódó rekord (befizetés, adomány, ajándék, keresztelés,
+    // házasság, tisztség, temetés, költözés, háztartás-tagság stb.), amelynek pillanatfelvétele a személyre hivatkozik.
+    if (query.personId) {
+      const pid = query.personId;
+      const hivatkozok = ["personId", "spouseAId", "spouseBId", "parentId", "childId", "megvaltoPersonId"];
+      where.OR = [
+        { entity: "Person", entityId: pid },
+        ...hivatkozok.flatMap((k) => [{ after: { path: [k], equals: pid } }, { before: { path: [k], equals: pid } }]),
+      ];
+    }
     if (query.action) where.action = query.action;
 
     const limit = Math.min(Math.max(Number(query.limit) || 50, 1), 200);
@@ -86,6 +96,12 @@ export async function auditRoutes(app: FastifyInstance) {
       : [];
     const hhCim = new Map(households.map((h) => [h.id, `${h.address.telepules}, ${h.address.utca} ${h.address.hazszam}`]));
 
+    const alkalomIds = Array.from(new Set(rows.map((r) => snapshot(r).occasionId).filter((x): x is string => typeof x === "string")));
+    const alkalmak = alkalomIds.length
+      ? await prismaIncludingDeleted.giftOccasion.findMany({ where: { id: { in: alkalomIds } }, select: { id: true, nev: true } })
+      : [];
+    const alkalomNev = new Map(alkalmak.map((a) => [a.id, a.nev]));
+
     return {
       total,
       page,
@@ -93,6 +109,7 @@ export async function auditRoutes(app: FastifyInstance) {
       items: rows.map((r) => ({
         targetPersons: Array.from(new Set(personIdsOf(r).map((id) => personNev.get(id)).filter((n): n is string => !!n))),
         targetPersonId: personIdsOf(r)[0] ?? null,
+        targetAlkalom: alkalomNev.get((snapshot(r).occasionId as string | undefined) ?? "") ?? null,
         targetHousehold: hhCim.get((r.entity === "Household" ? r.entityId : (snapshot(r).householdId as string | undefined)) ?? "") ?? null,
         id: r.id,
         userId: r.userId,

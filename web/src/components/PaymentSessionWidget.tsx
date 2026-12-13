@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { fmtLej, usePaymentSession } from "../context/PaymentSessionContext";
+import { fmtLej, usePaymentSession, type SessionPayment } from "../context/PaymentSessionContext";
 
 /** Diszkrét sarokablak: az aktuális munkamenetben rögzített befizetések összege - a nyugtára ezt a végösszeget kell írni. */
 export function PaymentSessionWidget() {
@@ -9,8 +9,15 @@ export function PaymentSessionWidget() {
   if (entries.length === 0) return null;
 
   const total = entries.reduce((sum, e) => sum + e.osszeg, 0);
-  const dues = entries.filter((e) => e.kind === "dues").reduce((sum, e) => sum + e.osszeg, 0);
-  const donation = total - dues;
+  const FAJTAK: { kind: SessionPayment["kind"]; felirat: string }[] = [
+    { kind: "dues", felirat: "egyházfenntartó" },
+    { kind: "donation", felirat: "adomány" },
+    { kind: "gift", felirat: "ajándék" },
+    { kind: "grave", felirat: "sírhelymegváltás" },
+  ];
+  const fajtankent = FAJTAK.map((f) => ({ ...f, osszeg: entries.filter((e) => e.kind === f.kind).reduce((sum, e) => sum + e.osszeg, 0) })).filter((f) => f.osszeg > 0);
+  const tetelFelirat = (e: SessionPayment) =>
+    e.kind === "donation" ? "adomány" : e.kind === "gift" ? `ajándék${e.cimke ? `: ${e.cimke}` : ""}` : e.kind === "grave" ? "sírhelymegváltás" : e.ev === null ? "korábbi tartozás" : e.ev;
 
   return (
     <div
@@ -66,7 +73,7 @@ export function PaymentSessionWidget() {
                   {e.nev}
                   <span style={{ color: "var(--color-text-muted)" }}>
                     {" "}
-                    · {e.kind === "donation" ? "adomány" : e.ev === null ? "korábbi tartozás" : e.ev}
+                    · {tetelFelirat(e)}
                   </span>
                 </span>
                 <span style={{ whiteSpace: "nowrap" }}>
@@ -83,10 +90,8 @@ export function PaymentSessionWidget() {
               </div>
             ))}
           </div>
-          {donation > 0 && dues > 0 && (
-            <div style={{ color: "var(--color-text-muted)", fontSize: 12 }}>
-              egyházfenntartó {fmtLej(dues)} · adomány {fmtLej(donation)}
-            </div>
+          {fajtankent.length > 1 && (
+            <div style={{ color: "var(--color-text-muted)", fontSize: 12 }}>{fajtankent.map((f) => `${f.felirat} ${fmtLej(f.osszeg)}`).join(" · ")}</div>
           )}
           <div className="row" style={{ justifyContent: "flex-end" }}>
             {confirmClear ? (

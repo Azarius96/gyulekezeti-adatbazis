@@ -6,6 +6,7 @@ import { useSelectedGyulekezet } from "../context/GyulekezetContext";
 import { IconPlus, IconTrash, IconLock, IconLockOpen, IconBook, IconChevronRight, IconMapPin } from "../components/icons";
 import { canEditGyulekezet } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
+import { usePaymentSession } from "../context/PaymentSessionContext";
 import { DateInput } from "../components/DateInput";
 import { TemetoFejkep, Kopjafa } from "../components/TemetoKepek";
 import { type BurialData, type CemeteryData, type ParcellaData, type SirhelyData } from "../components/AddBurialForm";
@@ -1079,6 +1080,7 @@ function SirPanel({ sir, onClose, onChanged, canEdit }: { sir: Sir; onClose: () 
 }
 
 function AddGravePurchaseForm({ sirhelyId, gyulekezetId, onDone }: { sirhelyId: string; gyulekezetId: string; onDone: () => void }) {
+  const { record } = usePaymentSession();
   const [megvaltoNeve, setMegvaltoNeve] = useState("");
   const [datuma, setDatuma] = useState(new Date().toISOString().slice(0, 10));
   const [osszeg, setOsszeg] = useState("");
@@ -1118,6 +1120,8 @@ function AddGravePurchaseForm({ sirhelyId, gyulekezetId, onDone }: { sirhelyId: 
         datuma,
         ...(osszeg ? { osszeg: Number(osszeg) } : {}),
       });
+      // a megváltás díja is a nyugta-összesítőbe kerül
+      if (osszeg && Number(osszeg) > 0) record({ personId: "", nev: megvaltoNeve, kind: "grave", ev: null, osszeg: Number(osszeg) });
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Nem sikerült rögzíteni");

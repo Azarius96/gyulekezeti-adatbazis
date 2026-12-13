@@ -4,9 +4,12 @@ export interface SessionPayment {
   key: string;
   personId: string;
   nev: string;
-  kind: "dues" | "donation";
-  /** null: a nyitó (korábbi) tartozás törlesztése - nem egy konkrét évre szól. */
+  /** egyházfenntartó, adomány, ajándék (önrész), sírhelymegváltás - a nyugtára mind a befizetett pénz kerül */
+  kind: "dues" | "donation" | "gift" | "grave";
+  /** null: a nyitó (korábbi) tartozás törlesztése - vagy nem évhez kötött befizetés (ajándék, sírhely). */
   ev: number | null;
+  /** Rövid felirat a nyugta-összesítőben (pl. az ajándékozási alkalom neve). */
+  cimke?: string;
   osszeg: number;
 }
 
@@ -14,7 +17,8 @@ interface PaymentSessionValue {
   entries: SessionPayment[];
   /** Minden rögzített befizetés után nő - az oldalak ebből tudják, hogy frissíteniük kell az adataikat. */
   version: number;
-  record: (p: Omit<SessionPayment, "key">) => void;
+  /** Rögzít egy befizetést; ha "key" is meg van adva és már van ilyen bejegyzés, azt írja át (pl. módosított ajándék-befizetés). */
+  record: (p: Omit<SessionPayment, "key"> & { key?: string }) => void;
   remove: (key: string) => void;
   clear: () => void;
 }
@@ -44,8 +48,12 @@ export function PaymentSessionProvider({ children }: { children: ReactNode }) {
     }
   }, [entries]);
 
-  const record = useCallback((p: Omit<SessionPayment, "key">) => {
-    setEntries((prev) => [...prev, { ...p, key: `${Date.now()}-${prev.length}-${Math.random().toString(36).slice(2, 7)}` }]);
+  const record = useCallback((p: Omit<SessionPayment, "key"> & { key?: string }) => {
+    setEntries((prev) => {
+      const key = p.key ?? `${Date.now()}-${prev.length}-${Math.random().toString(36).slice(2, 7)}`;
+      const uj = { ...p, key };
+      return prev.some((e) => e.key === key) ? prev.map((e) => (e.key === key ? uj : e)) : [...prev, uj];
+    });
     setVersion((v) => v + 1);
   }, []);
   const remove = useCallback((key: string) => setEntries((prev) => prev.filter((e) => e.key !== key)), []);
