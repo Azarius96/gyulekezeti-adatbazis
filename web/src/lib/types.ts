@@ -109,7 +109,7 @@ export interface FamilyOverview {
   gyermekek: (FamilyPersonRef & { linkId: string })[];
   /** A gyermekek gyermekei (számított); `szuloje`: melyik gyermekén keresztül. */
   unokak: (FamilyPersonRef & { szuloje?: string })[];
-  hazastarsak: (FamilyPersonRef & { datuma: string | null; helye: string | null; anyakonyviSzam?: string | null; tanuk?: string | null; kulso: boolean; marriageId: string; vege: string | null; haztartasbol?: boolean; masVallasu?: boolean })[];
+  hazastarsak: (FamilyPersonRef & { datuma: string | null; helye: string | null; anyakonyviSzam?: string | null; tanuk?: string | null; lelkeszNeve?: string | null; kulso: boolean; marriageId: string; vege: string | null; haztartasbol?: boolean; masVallasu?: boolean })[];
   testverek: FamilyPersonRef[];
 }
 
@@ -257,6 +257,9 @@ export interface PersonDetail extends PersonListItem {
     id: string;
     datuma: string | null;
     halottiAnyakonyviSzam: string | null;
+    /** A halotti anyakönyv (papír) sorszáma és a halál oka. */
+    sorszam?: string | null;
+    halalOka?: string | null;
     sirhely: { jelzes: string; parcella: { jelzes: string; cemetery: { nev: string } } } | null;
     cemetery?: { nev: string } | null;
   } | null;

@@ -51,6 +51,7 @@ export interface FamilyOverview {
     helye: string | null;
     anyakonyviSzam: string | null;
     tanuk: string | null;
+    lelkeszNeve: string | null;
     kulso: boolean;
     marriageId: string;
     vege: Date | null;
@@ -136,13 +137,14 @@ export async function getFamilyOverview(personId: string): Promise<FamilyOvervie
         helye: m.helye,
         anyakonyviSzam: m.anyakonyviSzam,
         tanuk: m.tanuk,
+        lelkeszNeve: m.lelkeszNeve,
         masVallasu: m.masVallasu,
         kulso: true,
         marriageId: m.id,
         vege: m.vege,
       };
     }
-    return { ...spouse, datuma: m.datuma, helye: m.helye, anyakonyviSzam: m.anyakonyviSzam, tanuk: m.tanuk, masVallasu: m.masVallasu, kulso: false, marriageId: m.id, vege: m.vege };
+    return { ...spouse, datuma: m.datuma, helye: m.helye, anyakonyviSzam: m.anyakonyviSzam, tanuk: m.tanuk, lelkeszNeve: m.lelkeszNeve, masVallasu: m.masVallasu, kulso: false, marriageId: m.id, vege: m.vege };
   });
 
   // Házastárs a háztartás szerepeiből: ha nincs rögzített házasság, de a háztartásban egyértelműen van egy
@@ -155,7 +157,7 @@ export async function getFamilyOverview(personId: string): Promise<FamilyOvervie
       include: { person: { select: personSelect } },
     });
     if (parok.length === 1 && !hazastarsak.some((h) => h.id === parok[0].person.id)) {
-      hazastarsak.push({ ...parok[0].person, datuma: null, helye: null, anyakonyviSzam: null, tanuk: null, kulso: false, marriageId: "", vege: null, haztartasbol: true });
+      hazastarsak.push({ ...parok[0].person, datuma: null, helye: null, anyakonyviSzam: null, tanuk: null, lelkeszNeve: null, kulso: false, marriageId: "", vege: null, haztartasbol: true });
     }
   }
 

@@ -73,7 +73,63 @@ export const KERESZTELES_MEZOK: MezoDef[] = [
   { kulcs: "keresztszulok", felirat: "Keresztszülők (neve, lakhelye, foglalkozása)", rovid: "Nevük, lakhelyük, foglalkozásuk", csoport: { cim: "Keresztszülők" }, tipus: "hosszu" },
 ];
 
+/**
+ * A személy adatlapján látszó és szerkeszthető mezők: minden anyakönyvi adat a fő részen van, mindig az anyakönyvi szám és
+ * az év elöl, utána az ideje és a helye, végül a többi. A szülők neve és foglalkozása az Apa / Anya sorban látszik
+ * (a családi kapcsolatokból), ezért itt nem szerepel.
+ */
+export const KERESZTELES_ALAP: MezoDef[] = [
+  { kulcs: "anyakonyviSzam", felirat: "Keresztelés anyakönyvi száma", rovid: "Anyakönyvi szám", csoport: KERESZTELES },
+  { kulcs: "anyakonyviEv", felirat: "Anyakönyv éve", rovid: "Év", csoport: KERESZTELES, tipus: "szam" },
+  { kulcs: "lapszam", felirat: "Lapszám", csoport: KERESZTELES },
+  { kulcs: "allamiAnyakonyviSzam", felirat: "Állami anyakönyvi szám", csoport: KERESZTELES },
+  { kulcs: "csaladkonyviSzam", felirat: "Családkönyvi szám", csoport: KERESZTELES },
+  { kulcs: "datuma", felirat: "Keresztelés ideje", rovid: "Ideje", csoport: KERESZTELES, tipus: "datum" },
+  { kulcs: "helye", felirat: "Keresztelés helye", rovid: "Helye", csoport: KERESZTELES },
+  { kulcs: "lelkeszNeve", felirat: "Keresztelő lelkész", csoport: KERESZTELES },
+  { kulcs: "torvenyes", felirat: "Törvényes / törvénytelen", csoport: KERESZTELES },
+  { kulcs: "szulokLakhelye", felirat: "Szülők lakhelye (cím)", csoport: KERESZTELES },
+  { kulcs: "keresztszulok", felirat: "Keresztszülők (neve, lakhelye, foglalkozása)", csoport: KERESZTELES, tipus: "hosszu" },
+];
+
 const KONFIRMALAS = { cim: "Konfirmálás" };
+export const KONFIRMACIO_ALAP: MezoDef[] = [
+  { kulcs: "anyakonyviSzam", felirat: "Konfirmáció anyakönyvi száma", rovid: "Anyakönyvi szám", csoport: KONFIRMALAS },
+  { kulcs: "lapszam", felirat: "Lapszám", csoport: KONFIRMALAS },
+  { kulcs: "datuma", felirat: "Konfirmálás ideje", rovid: "Ideje", csoport: KONFIRMALAS, tipus: "datum" },
+  { kulcs: "helye", felirat: "Konfirmálás helye", rovid: "Helye", csoport: KONFIRMALAS },
+  { kulcs: "lelkeszNeve", felirat: "Konfirmáló lelkész", csoport: KONFIRMALAS },
+  { kulcs: "iskolaiVegzettseg", felirat: "Iskolai végzettség", csoport: KONFIRMALAS },
+  { kulcs: "lakcim", felirat: "Lakcíme", csoport: KONFIRMALAS },
+];
+
+const ELHALALOZAS = { cim: "Elhalálozás" };
+const TEMETES = { cim: "Temetés" };
+/**
+ * Az elhalálozás és a temetés. Az "elhunytDatuma" a személy saját adata (nem a temetési rekordé), a "datuma" a temetés napja,
+ * a "halottiAnyakonyviSzam" az állami halotti anyakönyvi szám - a temetési rekordhoz tartoznak.
+ */
+export const HALOTTI_ALAP: MezoDef[] = [
+  { kulcs: "sorszam", felirat: "Halotti anyakönyvi sorszám", rovid: "Anyakönyvi szám", csoport: ELHALALOZAS },
+  { kulcs: "lapszam", felirat: "Lapszám", csoport: ELHALALOZAS },
+  { kulcs: "csaladkonyviSzam", felirat: "Családkönyvi szám", csoport: ELHALALOZAS },
+  { kulcs: "elhunytDatuma", felirat: "Elhalálozás ideje", rovid: "Ideje", csoport: ELHALALOZAS, tipus: "datum" },
+  { kulcs: "halalOka", felirat: "A halál oka", csoport: ELHALALOZAS },
+  { kulcs: "lakhely", felirat: "Lakása", csoport: ELHALALOZAS },
+  { kulcs: "lelkeszNeve", felirat: "Eltemető lelkész", csoport: ELHALALOZAS },
+  { kulcs: "hazastarsNeve", felirat: "Házastárs neve", csoport: ELHALALOZAS },
+  { kulcs: "hazastarsFoglalkozasa", felirat: "Házastárs foglalkozása", csoport: ELHALALOZAS },
+  {
+    kulcs: "szuloHazastarsNeve",
+    felirat: "Szülők, házastárs (a régi bejegyzés egy mezőben)",
+    csoport: ELHALALOZAS,
+    tipus: "hosszu",
+    regi: ["szuloApaNev", "szuloAnyaNev", "hazastarsNeve", "hazastarsFoglalkozasa"],
+  },
+  { kulcs: "datuma", felirat: "Temetés ideje", rovid: "Ideje", csoport: TEMETES, tipus: "datum" },
+  { kulcs: "halottiAnyakonyviSzam", felirat: "Állami halotti anyakönyvi szám", csoport: TEMETES },
+];
+
 const KONFIRMALT = { cim: "A konfirmált adatai" };
 export const KONFIRMACIO_MEZOK: MezoDef[] = [
   { kulcs: "datuma", felirat: "Konfirmálás ideje", rovid: "Ideje", csoport: KONFIRMALAS, tipus: "datum" },
