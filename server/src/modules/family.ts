@@ -37,7 +37,7 @@ type Nem = "FERFI" | "NO";
 export interface FamilyOverview {
   /** A szülő neve, ha nincs az adatbázisban (nincs Person rekordja) - csak az az ág szerepel, amelyiknél nincs összekapcsolt szülő. */
   kulsoSzulok: { apa: string | null; anya: string | null };
-  szulok: { id: string; vezeteknev: string; keresztnev: string; nem: Nem; linkId: string }[];
+  szulok: { id: string; vezeteknev: string; keresztnev: string; nem: Nem; foglalkozas: string | null; linkId: string }[];
   /** A szülők szülei (a szülő-gyermek kapcsolatokból számítva); `ag`: melyik szülőn keresztül (apai / anyai). */
   nagyszulok: { id: string; vezeteknev: string; keresztnev: string; nem: Nem; ag: "apai" | "anyai" }[];
   gyermekek: { id: string; vezeteknev: string; keresztnev: string; nem: Nem; linkId: string }[];
@@ -75,7 +75,8 @@ function korrend<T>(lista: T[]): T[] {
 export async function getFamilyOverview(personId: string): Promise<FamilyOverview> {
   const parentLinks = await prisma.familyLink.findMany({
     where: { childId: personId },
-    include: { parent: { select: personSelect } },
+    // a szülő foglalkozása is kell (az anyakönyvi résznél a szülők neve mellett látszik; egy helyen, a szülő adatainál tárolódik)
+    include: { parent: { select: { ...personSelect, foglalkozas: true } } },
   });
   const szulok = parentLinks.map((l) => ({ ...l.parent, linkId: l.id }));
   const szuloIds = szulok.map((s) => s.id);

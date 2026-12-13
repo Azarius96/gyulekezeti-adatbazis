@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { PageLoader } from "../components/Loading";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
@@ -6,6 +6,7 @@ import { usePaymentSession } from "../context/PaymentSessionContext";
 import { CsaladBlokk, SzemelyCsempe } from "../components/CsaladBlokk";
 import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
 import { Csoport } from "../components/Csoport";
+import { FoglalkozasElozmeny } from "../components/FoglalkozasElozmeny";
 import { MezoLista, AnyakonyviReszletek, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, ertekekBol, torzsBol } from "../components/AnyakonyviMezok";
 import { useCsaladSzerkeszto } from "../components/CsaladSzerkeszto";
 import { SzerepKerdes, type SzerepKerdesAdat, type HaztartasiSzerep } from "../components/SzerepKerdes";
@@ -29,6 +30,12 @@ const tisztsegLabels: Record<string, string> = {
   FOGONDNOK: "Főgondnok",
   NOSZOVETSEGI_TAG: "Nőszövetségi tag",
 };
+
+/** A bejegyzések szülő-nevei mögötti személyek azonosítója (az apa a férfi, az anya a női összekapcsolt szülő) - hogy a nevük kattintható legyen. */
+function szulokIdk(person: PersonDetailType): { apa: string | null; anya: string | null } {
+  const szulok = person.csalad.szulok;
+  return { apa: szulok.find((p) => p.nem === "FERFI")?.id ?? null, anya: szulok.find((p) => p.nem === "NO")?.id ?? null };
+}
 
 const csaladiAllapotLabels: Record<string, string> = {
   NOTLEN_HAJADON: "Nőtlen / hajadon",
@@ -81,6 +88,9 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
   const [telefon, setTelefon] = useState(person.telefon ?? "");
 
   const csalad = useCsaladSzerkeszto(person, szuletesiDatum || null);
+  // A szülő foglalkozása a szülő saját adatainál tárolódik (egy helyen); itt, a szülők mellett is szerkeszthető
+  const [apaFogl, setApaFogl] = useState(() => person.csalad.szulok.find((s) => s.nem === "FERFI")?.foglalkozas ?? "");
+  const [anyaFogl, setAnyaFogl] = useState(() => person.csalad.szulok.find((s) => s.nem === "NO")?.foglalkozas ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Ha a rendszer nem tudja megállapítani, mi a személy szerepe az új címen élő családban, rákérdez (a többi módosítás ekkor már mentve van).
@@ -132,6 +142,13 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
           : {}),
       });
       await csalad.alkalmaz();
+      // a szülők foglalkozása (csak azé a szülőé, aki a mentés után is a szülő)
+      for (const [nem, uj, szuloId] of [["FERFI", apaFogl, csalad.apaId], ["NO", anyaFogl, csalad.anyaId]] as const) {
+        const mentett = person.csalad.szulok.find((s) => s.nem === nem);
+        if (mentett && mentett.id === szuloId && uj.trim() !== (mentett.foglalkozas ?? "")) {
+          await api.put(`/api/persons/${mentett.id}`, { foglalkozas: uj.trim() || null });
+        }
+      }
       const teljesCim = cimValtozott && telepules.trim() && utca.trim() && hazszam.trim();
       if (koltozott || teljesCim) {
         setSaving(false);
@@ -211,6 +228,7 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
           <div className="field">
             <label>Foglalkozás</label>
             <input value={foglalkozas} onChange={(e) => setFoglalkozas(e.target.value)} />
+            <FoglalkozasElozmeny personId={person.id} />
           </div>
           <div className="field">
             <label>Telefonszám</label>
@@ -306,15 +324,35 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
 
       <SzerkesztoSzekcio cim="Anyakönyvi adatok" leiras="Keresztelés és konfirmáció a papír anyakönyv szerint" szin="narancs" ikon={IconBook}>
       <h3 className="szekcio-alcim">Szülők</h3>
-      <p style={{ margin: 0, color: "var(--color-text-muted)" }}>
-        {csalad.szulokSzoveg ? (
-          <>
-            {csalad.szulokSzoveg}
-            <br />
-          </>
-        ) : null}
-        <span style={{ fontSize: "var(--font-size-sm)" }}>A szülők neve a keresztelési és a konfirmációs bejegyzésnek is a Család résznél (feljebb) szerkeszthető - egy helyen tárolódik.</span>
-      </p>
+      <div className="szulok-sora">
+        {([["Apa", "FERFI", apaFogl, setApaFogl], ["Anya", "NO", anyaFogl, setAnyaFogl]] as const).map(([cim, nem, ertek, beallit]) => {
+          const mentett = person.csalad.szulok.find((s) => s.nem === nem);
+          const kulso = nem === "FERFI" ? person.csalad.kulsoSzulok?.apa : person.csalad.kulsoSzulok?.anya;
+          return (
+            <Csoport key={cim} cim={cim} fajta={nem === "FERFI" ? "apa" : "anya"}>
+              <div className="field">
+                <label>Neve</label>
+                {mentett ? (
+                  <strong style={{ fontWeight: 600 }}>
+                    <Link to={`/szemelyek/${mentett.id}`}>{szemelyNev(mentett)}</Link>
+                  </strong>
+                ) : kulso ? (
+                  <strong style={{ fontWeight: 600 }}>{kulso}</strong>
+                ) : (
+                  <span style={{ color: "var(--color-text-muted)" }}>nincs megadva (a Család résznél adható meg)</span>
+                )}
+              </div>
+              {mentett && (
+                <div className="field">
+                  <label>Foglalkozása</label>
+                  <input value={ertek} onChange={(e) => beallit(e.target.value)} />
+                  <FoglalkozasElozmeny personId={mentett.id} />
+                </div>
+              )}
+            </Csoport>
+          );
+        })}
+      </div>
 
       <h3 className="szekcio-alcim">Keresztelés (keresztelési anyakönyv)</h3>
       <MezoLista defs={KERESZTELES_MEZOK} ertekek={keresztelesErt} datumKell onChange={setKeresztelesErt} />
@@ -1615,6 +1653,94 @@ function fmtMoveDate(iso: string): string {
   return iso.slice(0, 10).split("-").reverse().join(".");
 }
 
+const fmtHu = (iso: string | null | undefined) => (iso ? iso.slice(0, 10).split("-").join(". ") + "." : "");
+
+/**
+ * Az anyakönyvi adatok áttekintése, mindig ebben a rendben: apa (neve, foglalkozása), anya (neve, foglalkozása), keresztelés
+ * (ideje, helye), konfirmáció (ideje, helye), házasságkötés (ideje, helye), legalul a költözések.
+ */
+function AnyakonyviOsszefoglalo({ person }: { person: PersonDetailType }) {
+  const ids = szulokIdk(person);
+  const apa = person.csalad.szulok.find((s) => s.nem === "FERFI");
+  const anya = person.csalad.szulok.find((s) => s.nem === "NO");
+  const szuloSor = (cim: string, szulo: typeof apa, id: string | null, kulso: string | null | undefined, anyakonyvi: unknown) => {
+    const nev = (typeof anyakonyvi === "string" && anyakonyvi) || (szulo ? szemelyNev(szulo) : kulso) || null;
+    return (
+      <Sor cim={cim}>
+        <Adat felirat="Neve">{nev ? id ? <Link to={`/szemelyek/${id}`}>{nev}</Link> : nev : null}</Adat>
+        <Adat felirat="Foglalkozása">{szulo?.foglalkozas}</Adat>
+      </Sor>
+    );
+  };
+  const mozgasok = [...person.movingHistory].sort((a, b) => a.kezdemenyezve.localeCompare(b.kezdemenyezve));
+  return (
+    <div className="stack" style={{ gap: 0 }}>
+      {szuloSor("Apa", apa, ids.apa, person.csalad.kulsoSzulok?.apa, person.baptism?.szuloApaNev ?? person.confirmation?.szuloApaNev)}
+      {szuloSor("Anya", anya, ids.anya, person.csalad.kulsoSzulok?.anya, person.baptism?.szuloAnyaNev ?? person.confirmation?.szuloAnyaNev)}
+      <Sor cim="Keresztelés">
+        <Adat felirat="Ideje">{fmtHu(person.baptism?.datuma)}</Adat>
+        <Adat felirat="Helye">{person.baptism?.helye}</Adat>
+      </Sor>
+      <Sor cim="Konfirmáció">
+        <Adat felirat="Ideje">{fmtHu(person.confirmation?.datuma)}</Adat>
+        <Adat felirat="Helye">{person.confirmation?.helye}</Adat>
+      </Sor>
+      {person.csalad.hazastarsak.length === 0 ? (
+        <Sor cim="Házasságkötés">
+          <Adat felirat="Ideje">{null}</Adat>
+          <Adat felirat="Helye">{null}</Adat>
+        </Sor>
+      ) : (
+        person.csalad.hazastarsak.map((h) => (
+          <Sor key={h.marriageId} cim={person.csalad.hazastarsak.length > 1 ? `Házasságkötés (${szemelyNev(h)})` : "Házasságkötés"}>
+            <Adat felirat="Ideje">{fmtHu(h.datuma)}</Adat>
+            <Adat felirat="Helye">{h.helye}</Adat>
+          </Sor>
+        ))
+      )}
+      <Sor cim="Költözések">
+        {mozgasok.length === 0 ? (
+          <Adat felirat="">{null}</Adat>
+        ) : (
+          <div className="stack" style={{ gap: 2, gridColumn: "2 / -1" }}>
+            {mozgasok.map((m) => {
+              const honnan = m.regiCim || m.forrasGyulekezet?.nev || "ismeretlen";
+              const hova = m.celGyulekezet?.nev || m.celEgyhaz || (m.ujCim && m.ujCim !== "ismeretlen" ? m.ujCim : "") || "ismeretlen";
+              return (
+                <span key={m.id}>
+                  <span style={{ color: "var(--color-text-muted)" }}>{fmtMoveDate(m.kezdemenyezve)} · </span>
+                  <strong style={{ fontWeight: 600 }}>{m.fajta === "ATIRATKOZAS" ? "Átiratkozás" : m.fajta === "KIIRATKOZAS" ? "Kiiratkozás" : "Költözés"}</strong>: {honnan} → {hova}
+                  {m.indoklas ? <span style={{ color: "var(--color-text-muted)" }}> · {m.indoklas}</span> : null}
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </Sor>
+    </div>
+  );
+}
+
+/** Egy áttekintő sor: a címke után két adat egymás mellett. */
+function Sor({ cim, children }: { cim: string; children: ReactNode }) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "190px minmax(0, 1fr) minmax(0, 1fr)", gap: "4px 16px", padding: "8px 0", borderBottom: "1px solid var(--color-border)", alignItems: "baseline" }}>
+      <strong>{cim}</strong>
+      {children}
+    </div>
+  );
+}
+
+function Adat({ felirat, children }: { felirat: string; children: ReactNode }) {
+  const van = children !== null && children !== undefined && children !== "";
+  return (
+    <span>
+      {felirat && <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{felirat}: </span>}
+      {van ? <strong style={{ fontWeight: 600 }}>{children}</strong> : <span style={{ color: "var(--color-text-muted)" }}>—</span>}
+    </span>
+  );
+}
+
 /** Ha a személy egy elfogadott, rendszeren belüli költözéssel került a jelenlegi gyülekezetébe,
  * itt jelenik meg, honnan és mikor - hogy ez az adat sose vesszen el a folyamat után sem. */
 function MovingHistoryNotice({ person }: { person: PersonDetailType }) {
@@ -2020,6 +2146,9 @@ export function PersonDetail() {
             {person.foglalkozas && (
               <div>
                 <strong>Foglalkozás:</strong> {person.foglalkozas}
+                <div>
+                  <FoglalkozasElozmeny personId={person.id} />
+                </div>
               </div>
             )}
             {person.telefon && (
@@ -2253,14 +2382,26 @@ export function PersonDetail() {
             <div className="stack" style={{ padding: "0 16px 16px", gap: 20 }}>
           <div className="stack">
             <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Anyakönyvi adatok</h2>
-            <div className="stack" style={{ gap: 8 }}>
-              <strong>Keresztelés{person.baptism ? "" : ":"}</strong>
-              {person.baptism ? <AnyakonyviReszletek defs={KERESZTELES_MEZOK} rekord={person.baptism} /> : <span> nincs rögzítve</span>}
-            </div>
-            <div className="stack" style={{ gap: 8 }}>
-              <strong>Konfirmáció{person.confirmation ? "" : ":"}</strong>
-              {person.confirmation ? <AnyakonyviReszletek defs={KONFIRMACIO_MEZOK} rekord={person.confirmation} /> : <span> nincs rögzítve</span>}
-            </div>
+            <AnyakonyviOsszefoglalo person={person} />
+            {(person.baptism || person.confirmation) && (
+              <details>
+                <summary style={{ cursor: "pointer", color: "var(--color-text-muted)" }}>További anyakönyvi részletek (sorszám, lapszám, lelkész, keresztszülők...)</summary>
+                <div className="stack" style={{ gap: 12, marginTop: 8 }}>
+                  {person.baptism && (
+                    <div className="stack" style={{ gap: 8 }}>
+                      <strong>Keresztelés</strong>
+                      <AnyakonyviReszletek defs={KERESZTELES_MEZOK} rekord={person.baptism} szulokId={szulokIdk(person)} />
+                    </div>
+                  )}
+                  {person.confirmation && (
+                    <div className="stack" style={{ gap: 8 }}>
+                      <strong>Konfirmáció</strong>
+                      <AnyakonyviReszletek defs={KONFIRMACIO_MEZOK} rekord={person.confirmation} szulokId={szulokIdk(person)} />
+                    </div>
+                  )}
+                </div>
+              </details>
+            )}
           </div>
 
           <div className="stack" style={{ borderTop: "1px solid var(--color-border)", paddingTop: 16 }}>

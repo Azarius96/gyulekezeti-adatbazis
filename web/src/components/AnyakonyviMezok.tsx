@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { DateInput } from "./DateInput";
 import { Csoport, type CsoportFajta } from "./Csoport";
 
@@ -36,6 +37,8 @@ const szulok = ({ vallas = false, foglalkozas = false }): MezoDef[] =>
     ...(foglalkozas ? [{ kulcs: `${elotag}Foglalkozasa`, felirat: `${ki} foglalkozása`, rovid: "Foglalkozása", csoport }] : []),
   ]);
 
+const SZULO_NEV_KULCS: Record<string, "apa" | "anya"> = { szuloApaNev: "apa", szuloAnyaNev: "anya" };
+
 const SZULOK_LAKHELYE: MezoDef = { kulcs: "szulokLakhelye", felirat: "Szülők lakhelye (cím)", rovid: "Lakhelyük (cím)", csoport: { cim: "Mindkét szülő" } };
 
 const levezetett = (defs: MezoDef[]): MezoDef[] => defs.map((d) => ({ ...d, levezetett: true }));
@@ -63,6 +66,9 @@ export const KERESZTELES_MEZOK: MezoDef[] = [
   { kulcs: "allamiAnyakonyviSzam", felirat: "Állami anyakönyvi szám", csoport: BEJEGYZES },
   { kulcs: "csaladkonyviSzam", felirat: "Családkönyvi szám", csoport: BEJEGYZES },
   ...SZULOK_NEVEI,
+  // a szülők foglalkozása az apa / anya keretében, a neve alatt (a keresztelési anyakönyv kéri)
+  // (a szülő saját személyi adatából jön - ott szerkeszthető; nem tároljuk újra a bejegyzésben)
+  ...levezetett(szulok({ foglalkozas: true }).filter((d) => d.kulcs.endsWith("Foglalkozasa"))),
   SZULOK_LAKHELYE,
   { kulcs: "keresztszulok", felirat: "Keresztszülők (neve, lakhelye, foglalkozása)", rovid: "Nevük, lakhelyük, foglalkozásuk", csoport: { cim: "Keresztszülők" }, tipus: "hosszu" },
 ];
@@ -254,10 +260,13 @@ export function AnyakonyviReszletek({
   defs,
   rekord,
   csoportos = false,
+  szulokId,
 }: {
   defs: MezoDef[];
   rekord: Record<string, unknown> | null | undefined;
   csoportos?: boolean;
+  /** A szülők azonosítója: ha meg van adva, a szülő neve kattintható (az adatlapjára visz). */
+  szulokId?: { apa?: string | null; anya?: string | null };
 }) {
   if (!rekord) return null;
   const kitoltott = defs.filter((d) => kitoltve(rekord[d.kulcs]) && lathato(d, rekord));
@@ -265,7 +274,15 @@ export function AnyakonyviReszletek({
   const sor = (d: MezoDef) => (
     <div key={d.kulcs} className={d.tipus === "hosszu" ? "field-teljes" : undefined}>
       <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{(csoportos && d.rovid) || d.felirat}: </span>
-      <strong style={{ fontWeight: 600 }}>{d.tipus === "datum" ? fmtDatum(rekord[d.kulcs]) : String(rekord[d.kulcs])}</strong>
+      <strong style={{ fontWeight: 600 }}>
+        {d.tipus === "datum" ? (
+          fmtDatum(rekord[d.kulcs])
+        ) : SZULO_NEV_KULCS[d.kulcs] && szulokId?.[SZULO_NEV_KULCS[d.kulcs]] ? (
+          <Link to={`/szemelyek/${szulokId[SZULO_NEV_KULCS[d.kulcs]]}`}>{String(rekord[d.kulcs])}</Link>
+        ) : (
+          String(rekord[d.kulcs])
+        )}
+      </strong>
     </div>
   );
   if (csoportos) return <Elrendezes defs={kitoltott} mezo={sor} />;

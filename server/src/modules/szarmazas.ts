@@ -18,6 +18,9 @@ const anyaNev = (p: { vezeteknev: string; keresztnev: string; leanykoriNev: stri
 export interface LevezetettSzemely {
   apa: string | null;
   anya: string | null;
+  /** A (összekapcsolt) szülő foglalkozása a saját személyi adatai szerint - nem tároljuk újra a bejegyzésben. */
+  apaFoglalkozasa: string | null;
+  anyaFoglalkozasa: string | null;
   hazastars: string | null;
 }
 
@@ -27,20 +30,25 @@ export async function levezetettAdatok(personIds: string[]): Promise<Map<string,
   if (personIds.length === 0) return ki;
   const [szemelyek, linkek, hazassagok] = await Promise.all([
     prisma.person.findMany({ where: { id: { in: personIds } }, select: { id: true, szuloApaNeve: true, szuloAnyaNeve: true } }),
-    prisma.familyLink.findMany({ where: { childId: { in: personIds } }, include: { parent: { select: { nem: true, vezeteknev: true, keresztnev: true, leanykoriNev: true, deletedAt: true } } } }),
+    prisma.familyLink.findMany({ where: { childId: { in: personIds } }, include: { parent: { select: { nem: true, vezeteknev: true, keresztnev: true, leanykoriNev: true, foglalkozas: true, deletedAt: true } } } }),
     prisma.marriage.findMany({
       where: { deletedAt: null, OR: [{ spouseAId: { in: personIds } }, { spouseBId: { in: personIds } }] },
       include: { spouseA: { select: { vezeteknev: true, keresztnev: true } }, spouseB: { select: { vezeteknev: true, keresztnev: true } } },
       orderBy: { datuma: "desc" },
     }),
   ]);
-  for (const p of szemelyek) ki.set(p.id, { apa: p.szuloApaNeve ?? null, anya: p.szuloAnyaNeve ?? null, hazastars: null });
+  for (const p of szemelyek) ki.set(p.id, { apa: p.szuloApaNeve ?? null, anya: p.szuloAnyaNeve ?? null, apaFoglalkozasa: null, anyaFoglalkozasa: null, hazastars: null });
   for (const l of linkek) {
     if (l.parent.deletedAt) continue;
     const e = ki.get(l.childId);
     if (!e) continue;
-    if (l.parent.nem === "FERFI") e.apa = nev(l.parent);
-    else e.anya = anyaNev(l.parent);
+    if (l.parent.nem === "FERFI") {
+      e.apa = nev(l.parent);
+      e.apaFoglalkozasa = l.parent.foglalkozas?.trim() || null;
+    } else {
+      e.anya = anyaNev(l.parent);
+      e.anyaFoglalkozasa = l.parent.foglalkozas?.trim() || null;
+    }
   }
   for (const m of hazassagok) {
     for (const [sajatId, masik, kulso] of [[m.spouseAId, m.spouseB, m.kulsoHazastarsNeve], [m.spouseBId, m.spouseA, null]] as const) {
@@ -77,7 +85,7 @@ export async function bejegyzesekKiegeszitese<T extends Eseny>(fajta: "keresztel
       : new Map<string, { datuma: Date; helye: string | null }>();
   return rekordok.map((r) => {
     const e = adatok.get(r.personId);
-    const ki: Record<string, unknown> = { ...r, szuloApaNev: e?.apa ?? null, szuloAnyaNev: e?.anya ?? null };
+    const ki: Record<string, unknown> = { ...r, szuloApaNev: e?.apa ?? null, szuloAnyaNev: e?.anya ?? null, szuloApaFoglalkozasa: e?.apaFoglalkozasa ?? null, szuloAnyaFoglalkozasa: e?.anyaFoglalkozasa ?? null };
     if (fajta === "konfirmáció") ki.keresztelesHelyeIdeje = keresztelesSzoveg(keresztelesek.get(r.personId));
     return ki as T;
   });

@@ -205,6 +205,38 @@ export async function personRoutes(app: FastifyInstance) {
     return { ...person, baptism, confirmation, burial, csalad, ...duesInfo };
   });
 
+  // A személy foglalkozásának változásai időrendben (a változás-naplóból): egy új foglalkozás rögzítésekor a régi nem vész el, követhető marad.
+  // Az utolsó elem az aktuális érték; "mikortol": mikor került rögzítésre (null: a napló előtti, ismeretlen időpontú érték).
+  app.get("/api/persons/:id/foglalkozas-tortenet", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const user = req.currentUser!;
+    const person = await prisma.person.findUnique({ where: { id }, select: { gyulekezetId: true } });
+    if (!person) return reply.code(404).send({ error: "Nem található" });
+    const accessible = await getAccessibleGyulekezetIds(user);
+    if (accessible !== "ALL" && !accessible.includes(person.gyulekezetId)) return reply.code(403).send({ error: "Nincs jogosultság" });
+
+    const sorok = await prisma.auditLog.findMany({ where: { entity: "Person", entityId: id, action: { in: ["CREATE", "UPDATE"] } }, orderBy: { createdAt: "asc" } });
+    const ertek = (snap: unknown): string | null => {
+      const v = (snap as { foglalkozas?: unknown } | null)?.foglalkozas;
+      return typeof v === "string" && v.trim() ? v.trim() : null;
+    };
+    const valtozasok: { foglalkozas: string | null; mikortol: Date | null; ki: string | null }[] = [];
+    let elozo: string | null | undefined;
+    for (const s of sorok) {
+      // a napló kezdete előtt már rögzített érték (az első módosítás "előtte" állapota)
+      if (elozo === undefined) {
+        elozo = s.action === "UPDATE" ? ertek(s.before) : null;
+        if (elozo) valtozasok.push({ foglalkozas: elozo, mikortol: null, ki: null });
+      }
+      const uj = ertek(s.after);
+      if (uj !== elozo) {
+        valtozasok.push({ foglalkozas: uj, mikortol: s.createdAt, ki: s.userNev });
+        elozo = uj;
+      }
+    }
+    return valtozasok;
+  });
+
   app.post("/api/persons", async (req, reply) => {
     const parsed = personCreateSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.flatten() });

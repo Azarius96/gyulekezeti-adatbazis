@@ -103,7 +103,7 @@ export interface FamilyPersonRef {
 export interface FamilyOverview {
   /** A szülő neve, ha nincs az adatbázisban (csak az az ág, amelyiknél nincs összekapcsolt szülő). */
   kulsoSzulok?: { apa: string | null; anya: string | null };
-  szulok: (FamilyPersonRef & { linkId: string })[];
+  szulok: (FamilyPersonRef & { linkId: string; foglalkozas?: string | null })[];
   /** A szülők szülei (számított); `ag`: apai vagy anyai. */
   nagyszulok: (FamilyPersonRef & { ag?: "apai" | "anyai" })[];
   gyermekek: (FamilyPersonRef & { linkId: string })[];

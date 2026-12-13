@@ -213,5 +213,5 @@ export function useCsaladSzerkeszto(person: PersonDetail, szuletesiDatum: string
   const anyaSzoveg = szuloNev(anyaId, anyaKulso, anyak);
   const szulokSzoveg = [apaSzoveg && `Apa: ${apaSzoveg}`, anyaSzoveg && `Anya: ${anyaSzoveg}`].filter(Boolean).join(" · ");
 
-  return { szerkesztoUi, alkalmaz, szulokSzoveg };
+  return { szerkesztoUi, alkalmaz, szulokSzoveg, apaId, anyaId };
 }
