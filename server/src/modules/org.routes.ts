@@ -29,6 +29,15 @@ export async function orgRoutes(app: FastifyInstance) {
     });
   });
 
+  // Költözés / átiratkozás célja bármely, a rendszert használó gyülekezet lehet (más egyházmegyében is), ezért itt
+  // jogosultságtól függetlenül mindegyik szerepel - de csak a neve és az egyházmegyéje, semmilyen más adat.
+  app.get("/api/gyulekezetek/mind", async () =>
+    prisma.gyulekezet.findMany({
+      select: { id: true, nev: true, egyhazmegye: { select: { nev: true } } },
+      orderBy: { nev: "asc" },
+    }),
+  );
+
   // Admin: minden gyülekezet a hozzárendelt lelkészekkel/felhasználókkal együtt (áttekintéshez)
   app.get("/api/gyulekezetek/attekintes", async (req, reply) => {
     const user = req.currentUser!;

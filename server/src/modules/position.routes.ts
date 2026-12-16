@@ -42,15 +42,20 @@ export async function positionRoutes(app: FastifyInstance) {
         },
       },
     });
-    // Tisztségre az választható, aki konfirmált és szerepel a választói névjegyzékben (17. §)
-    const { eligible } = await computeEligibleVoters(id, new Date().getFullYear());
-    const valaszto = new Set(eligible.map((e) => e.id));
-    return tisztsegek
-      .map(({ person: { householdMemberships, ...person }, ...t }) => {
-        const a = householdMemberships[0]?.household.address;
-        return { ...t, valaszto: valaszto.has(person.id), person: { ...person, cim: a ? `${a.telepules}, ${a.utca} ${a.hazszam}` : null } };
-      })
-      .sort((a, b) => `${a.person.vezeteknev} ${a.person.keresztnev}`.localeCompare(`${b.person.vezeteknev} ${b.person.keresztnev}`, "hu"));
+    const [{ kizartak }, lelkeszek] = await Promise.all([
+      computeEligibleVoters(id, new Date().getFullYear()),
+      prisma.userRole.findMany({ where: { gyulekezetId: id, szerepKor: "LELKESZ", user: { active: true } }, select: { user: { select: { nev: true } } } }),
+    ]);
+    return {
+      lelkeszek: lelkeszek.map((l) => l.user.nev),
+      tisztsegek: tisztsegek
+        .map(({ person: { householdMemberships, ...person }, ...t }) => {
+          const a = householdMemberships[0]?.household.address;
+          // akadaly: miért nincs a választói névjegyzékben (17. §)
+          return { ...t, akadaly: kizartak.get(person.id) ?? null, person: { ...person, cim: a ? `${a.telepules}, ${a.utca} ${a.hazszam}` : null } };
+        })
+        .sort((a, b) => `${a.person.vezeteknev} ${a.person.keresztnev}`.localeCompare(`${b.person.vezeteknev} ${b.person.keresztnev}`, "hu")),
+    };
   });
 
   app.post("/api/positions", async (req, reply) => {

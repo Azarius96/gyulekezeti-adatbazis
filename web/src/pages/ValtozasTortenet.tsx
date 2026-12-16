@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCimAllapot } from "../lib/useCimAllapot";
+import { useEffect, useRef, useState } from "react";
 import { PageLoader } from "../components/Loading";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
@@ -206,15 +207,21 @@ export function ValtozasTortenet() {
   const entityIdFilter = searchParams.get("entityId") ?? "";
   const personIdFilter = searchParams.get("personId") ?? "";
   const [gyulekezetId] = useSelectedGyulekezet();
-  const [entity, setEntity] = useState(searchParams.get("entity") ?? "");
-  const [action, setAction] = useState("");
+  const [entity, setEntity] = useCimAllapot("entity", "");
+  const [action, setAction] = useCimAllapot("action", "");
   const [items, setItems] = useState<AuditItem[]>([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
+  const [oldal, setOldal] = useCimAllapot("oldal", "1");
+  const page = Math.max(1, Number(oldal) || 1);
+  const setPage = (n: number) => setOldal(String(n));
   const limit = 50;
   const [loading, setLoading] = useState(false);
 
+  // csak tényleges gyülekezet-váltáskor lapozunk vissza az elejére (visszalépéskor nem)
+  const elozoGyulekezet = useRef(gyulekezetId);
   useEffect(() => {
+    if (elozoGyulekezet.current === gyulekezetId) return;
+    elozoGyulekezet.current = gyulekezetId;
     setPage(1);
   }, [gyulekezetId]);
 
@@ -316,13 +323,13 @@ export function ValtozasTortenet() {
 
       {totalPages > 1 && (
         <div className="row" style={{ justifyContent: "center", gap: 8 }}>
-          <button className="btn btn-secondary btn-sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+          <button className="btn btn-secondary btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
             Előző
           </button>
           <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
             {page} / {totalPages}
           </span>
-          <button className="btn btn-secondary btn-sm" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+          <button className="btn btn-secondary btn-sm" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
             Következő
           </button>
         </div>

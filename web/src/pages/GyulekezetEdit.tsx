@@ -1,7 +1,8 @@
+import { VisszaGomb } from "../components/VisszaGomb";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { PageLoader } from "../components/Loading";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../lib/api";
 import { canEditGyulekezet, isAdmin } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
@@ -515,8 +516,8 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
   const admin = isAdmin(user);
 
   return (
-    <div className="stack" style={{ maxWidth: 640 }}>
-      {!embeddedId && <Link to="/gyulekezetek">&larr; Vissza a gyülekezetekhez</Link>}
+    <div className="stack" style={{ maxWidth: 1100 }}>
+      {!embeddedId && <VisszaGomb alap="/gyulekezetek" />}
       <h1 style={{ fontSize: "var(--font-size-xl)" }}>{gyulekezet.nev}</h1>
 
       {canEdit ? (
@@ -570,6 +571,7 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
 
       <Tisztsegviselok key={gyulekezet.id} gyulekezetId={gyulekezet.id} canEdit={canEdit} />
 
+      <div className="gyul-ket-oszlop">
       <div className="card stack">
         <div className="row" style={{ alignItems: "center", gap: 14 }}>
           <div className="icon-tile icon-tile--green">
@@ -703,6 +705,8 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
             </button>
           </>
         )}
+      </div>
+
       </div>
 
       {admin && (

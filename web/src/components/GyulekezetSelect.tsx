@@ -12,6 +12,21 @@ export function useGyulekezetek() {
   return gyulekezetek;
 }
 
+export interface CelGyulekezet {
+  id: string;
+  nev: string;
+  egyhazmegye: { nev: string } | null;
+}
+
+/** A rendszert használó összes gyülekezet (nem csak a saját körbe tartozók) - a költözés / átiratkozás céljához. */
+export function useMindenGyulekezet() {
+  const [gyulekezetek, setGyulekezetek] = useState<CelGyulekezet[]>([]);
+  useEffect(() => {
+    api.get<CelGyulekezet[]>("/api/gyulekezetek/mind").then(setGyulekezetek).catch(() => {});
+  }, []);
+  return gyulekezetek;
+}
+
 export function GyulekezetSelect({
   value,
   onChange,

@@ -1,5 +1,6 @@
+import { useCimAllapot } from "../lib/useCimAllapot";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { usePaymentSession } from "../context/PaymentSessionContext";
@@ -216,12 +217,10 @@ interface Talalat {
  */
 export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   const { user } = useAuth();
-  const hely = useLocation();
-  const vissza = hely.pathname + hely.search;
   const szerkeszthet = canEditGyulekezet(user, gyulekezetId);
 
   const [alkalmak, setAlkalmak] = useState<Alkalom[] | null>(null);
-  const [alkalomId, setAlkalomId] = useState("");
+  const [alkalomId, setAlkalomId] = useCimAllapot("alkalom", "");
   const [urlap, setUrlap] = useState<null | { id: string | null; nev: string; datum: string; onresz: string }>(null);
   const [hiba, setHiba] = useState<string | null>(null);
   const [sorok, setSorok] = useState<Gyerek[] | null>(null);
@@ -254,10 +253,8 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
         .get<Alkalom[]>(`/api/gift-occasions?gyulekezetId=${gyulekezetId}`)
         .then((rows) => {
           setAlkalmak(rows);
-          setAlkalomId((cur) => {
-            const celpont = kivalaszt ?? cur;
-            return rows.some((r) => r.id === celpont) ? celpont : rows[0]?.id ?? "";
-          });
+          const celpont = kivalaszt ?? new URLSearchParams(window.location.search).get("alkalom") ?? "";
+          setAlkalomId(rows.some((r) => r.id === celpont) ? celpont : rows[0]?.id ?? "");
         })
         .catch(() => setHiba("Nem sikerült betölteni az alkalmakat"));
     },
@@ -617,7 +614,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
             <div className="ajandek-sor">
               <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ minWidth: 0 }}>
-                  <Link to={`/szemelyek/${g.id}`} state={{ vissza }} style={{ fontWeight: 700 }}>
+                  <Link to={`/szemelyek/${g.id}`} style={{ fontWeight: 700 }}>
                     {g.nev}
                   </Link>
                   <div className="ajandek-reszlet">

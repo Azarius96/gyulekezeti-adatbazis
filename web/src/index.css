@@ -601,6 +601,33 @@ a.row:active,
   background: var(--color-surface-alt);
 }
 
+.topbar-kereso {
+  position: relative;
+  flex: 1;
+  max-width: 480px;
+}
+
+.kereso-talalatok {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+@media (max-width: 700px) {
+  .topbar-kereso.nyitva {
+    position: absolute;
+    left: var(--space-3);
+    right: var(--space-3);
+    max-width: none;
+    z-index: 45;
+  }
+  .topbar-kereso.nyitva input {
+    background: rgb(22, 34, 61);
+  }
+  .kereso-talalatok {
+    background: rgb(22, 34, 61);
+  }
+}
+
 ::selection {
   background: var(--color-primary-light);
   color: var(--color-primary-dark);
@@ -1109,3 +1136,12 @@ button.temeto-sor { cursor: pointer; }
 .csalad-kompakt .csalad-csempe + .csalad-csempe { border-top: 1px solid color-mix(in srgb, var(--sz) 18%, transparent); }
 .csalad-kompakt .csalad-reszlet { font-size: 12px; color: var(--color-text-muted); }
 .csalad-kompakt .csalad-tovabbi { margin: 2px 0 -2px; font-size: 11px; }
+
+/* Gyülekezet oldala: tisztségviselők és díjszabások kártyákban */
+.tiszt-racs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: var(--space-2); align-items: start; }
+.tiszt-cim { margin: 0; font-size: var(--font-size-base); font-weight: 800; }
+.tiszt-tagok { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 10px; }
+.tiszt-tag { min-width: 0; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-alt); }
+.tiszt-jelzes { color: var(--color-accent); font-size: var(--font-size-sm); }
+.tiszt-lezaras { margin-top: 6px; padding: 0; background: none; border: none; cursor: pointer; font: inherit; font-size: var(--font-size-sm); color: var(--color-text-muted); text-decoration: underline; }
+.gyul-ket-oszlop { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: var(--space-2); align-items: start; }

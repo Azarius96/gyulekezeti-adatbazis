@@ -1,3 +1,4 @@
+import { useCimAllapot } from "../lib/useCimAllapot";
 import { kilepesCelja, type KilepesFajta } from "../lib/kilepes";
 import { useEffect, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
 import { AnyakonyviReszletek, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, HALOTTI_MEZOK, type MezoDef } from "../components/AnyakonyviMezok";
@@ -35,8 +36,8 @@ interface PersonRef {
 
 /** Egy adott anyakönyvi lista (keresztelés/konfirmáció/házasság/temetés) betöltése évenként,
  * gyülekezet-szűréssel - a négy fül azonos adatlekérési mintáját fogja össze egy helyen. */
-function useYearlyRegister<T>(endpoint: string, gyulekezetId: string, kezdoEv?: string) {
-  const [ev, setEv] = useState(kezdoEv ?? String(CURRENT_YEAR));
+function useYearlyRegister<T>(endpoint: string, gyulekezetId: string) {
+  const [ev, setEv] = useCimAllapot("ev", String(CURRENT_YEAR));
   const [items, setItems] = useState<T[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -185,17 +186,14 @@ function Bejegyzes({ defs, rekord }: { defs: MezoDef[]; rekord: object }) {
 export function Anyakonyvek() {
   const gyulekezetek = useGyulekezetek();
   const [gyulekezetId] = useSelectedGyulekezet();
-  // A főoldali statisztikából érkező link (?ful=koltozesek) közvetlenül a megfelelő fület nyitja meg
-  const [searchParams] = useSearchParams();
+  // A fül és az év a címben van (?ful=...&ev=...): a statisztikai linkek oda nyitnak, a Vissza gomb oda tér vissza.
+  const [searchParams, setSearchParams] = useSearchParams();
   const ful = searchParams.get("ful");
-  const [tab, setTab] = useState<Tab>(TABS.some((t) => t.id === ful) ? (ful as Tab) : "osszesito");
+  const tab: Tab = TABS.some((t) => t.id === ful) ? (ful as Tab) : "osszesito";
   const showGyulekezetNev = gyulekezetek.length > 1;
   // Az Összesítőből egy kártyára kattintva az adott anyakönyv fülére lépünk, ugyanarra az évre
-  const [kezdoEv, setKezdoEv] = useState<string | undefined>(searchParams.get("ev") ?? undefined);
-  const megnyit = (t: Tab, ev: string) => {
-    setKezdoEv(ev);
-    setTab(t);
-  };
+  const megnyit = (t: Tab, ev?: string) =>
+    setSearchParams({ ...(t === "osszesito" ? {} : { ful: t }), ...(ev && ev !== String(CURRENT_YEAR) ? { ev } : {}) }, { replace: true });
 
   return (
     <div className="stack">
@@ -206,17 +204,17 @@ export function Anyakonyvek() {
 
       <div className="row" style={{ borderBottom: "1px solid var(--color-border)", paddingBottom: 4 }}>
         {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? "btn" : "btn btn-secondary"} onClick={() => { setKezdoEv(undefined); setTab(t.id); }}>
+          <button key={t.id} className={tab === t.id ? "btn" : "btn btn-secondary"} onClick={() => megnyit(t.id)}>
             {t.label}
           </button>
         ))}
       </div>
 
       {tab === "osszesito" && <Osszesito gyulekezetId={gyulekezetId} onMegnyit={megnyit} />}
-      {tab === "keresztelesek" && <Keresztelesek gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} kezdoEv={kezdoEv} />}
-      {tab === "konfirmaciok" && <Konfirmaciok gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} kezdoEv={kezdoEv} />}
-      {tab === "hazassagok" && <Hazassagok gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} kezdoEv={kezdoEv} />}
-      {tab === "temetesek" && <Temetesek gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} kezdoEv={kezdoEv} />}
+      {tab === "keresztelesek" && <Keresztelesek gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} />}
+      {tab === "konfirmaciok" && <Konfirmaciok gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} />}
+      {tab === "hazassagok" && <Hazassagok gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} />}
+      {tab === "temetesek" && <Temetesek gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} />}
       {tab === "koltozesek" && <Koltozesek gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} />}
     </div>
   );
@@ -230,7 +228,7 @@ interface OsszesitoData {
 }
 
 function Osszesito({ gyulekezetId, onMegnyit }: { gyulekezetId: string; onMegnyit: (t: Tab, ev: string) => void }) {
-  const [ev, setEv] = useState(String(CURRENT_YEAR));
+  const [ev, setEv] = useCimAllapot("ev", String(CURRENT_YEAR));
   const [data, setData] = useState<OsszesitoData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -300,8 +298,8 @@ interface KeresztelesData {
   person: PersonRef;
 }
 
-function Keresztelesek({ gyulekezetId, showGyulekezetNev, kezdoEv }: { gyulekezetId: string; showGyulekezetNev: boolean; kezdoEv?: string }) {
-  const { ev, setEv, items, loading, error, load } = useYearlyRegister<KeresztelesData>("/api/anyakonyv/keresztelesek", gyulekezetId, kezdoEv);
+function Keresztelesek({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string; showGyulekezetNev: boolean }) {
+  const { ev, setEv, items, loading, error, load } = useYearlyRegister<KeresztelesData>("/api/anyakonyv/keresztelesek", gyulekezetId);
 
   return (
     <div className="card stack">
@@ -336,8 +334,8 @@ interface KonfirmaciaData {
   person: PersonRef;
 }
 
-function Konfirmaciok({ gyulekezetId, showGyulekezetNev, kezdoEv }: { gyulekezetId: string; showGyulekezetNev: boolean; kezdoEv?: string }) {
-  const { ev, setEv, items, loading, error, load } = useYearlyRegister<KonfirmaciaData>("/api/anyakonyv/konfirmaciok", gyulekezetId, kezdoEv);
+function Konfirmaciok({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string; showGyulekezetNev: boolean }) {
+  const { ev, setEv, items, loading, error, load } = useYearlyRegister<KonfirmaciaData>("/api/anyakonyv/konfirmaciok", gyulekezetId);
 
   return (
     <div className="card stack">
@@ -376,8 +374,8 @@ interface HazassagData {
   spouseB: PersonRef | null;
 }
 
-function Hazassagok({ gyulekezetId, showGyulekezetNev, kezdoEv }: { gyulekezetId: string; showGyulekezetNev: boolean; kezdoEv?: string }) {
-  const { ev, setEv, items, loading, error, load } = useYearlyRegister<HazassagData>("/api/anyakonyv/hazassagok", gyulekezetId, kezdoEv);
+function Hazassagok({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string; showGyulekezetNev: boolean }) {
+  const { ev, setEv, items, loading, error, load } = useYearlyRegister<HazassagData>("/api/anyakonyv/hazassagok", gyulekezetId);
 
   return (
     <div className="card stack">
@@ -585,8 +583,8 @@ interface TemetesData {
   cemetery?: { nev: string } | null;
 }
 
-function Temetesek({ gyulekezetId, showGyulekezetNev, kezdoEv }: { gyulekezetId: string; showGyulekezetNev: boolean; kezdoEv?: string }) {
-  const { ev, setEv, items, loading, error, load } = useYearlyRegister<TemetesData>("/api/anyakonyv/temetesek", gyulekezetId, kezdoEv);
+function Temetesek({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string; showGyulekezetNev: boolean }) {
+  const { ev, setEv, items, loading, error, load } = useYearlyRegister<TemetesData>("/api/anyakonyv/temetesek", gyulekezetId);
 
   return (
     <div className="card stack">

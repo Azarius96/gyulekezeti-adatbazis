@@ -1,5 +1,6 @@
+import { useCimAllapot } from "../lib/useCimAllapot";
 import { useEffect, useState, type ButtonHTMLAttributes, type ComponentType, type SVGProps } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
@@ -199,8 +200,6 @@ interface KategoriaSzemely {
 
 /** A mentes / kedvezményes személyek névsora (a számra kattintva nyílik meg). */
 function KategoriaLista({ kategoria, ev, gyulekezetId }: { kategoria: "mentes" | "kedvezmenyes"; ev: number; gyulekezetId: string }) {
-  const hely = useLocation();
-  const vissza = hely.pathname + hely.search;
   const [szemelyek, setSzemelyek] = useState<KategoriaSzemely[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -220,7 +219,7 @@ function KategoriaLista({ kategoria, ev, gyulekezetId }: { kategoria: "mentes" |
       {szemelyek.map((p) => (
         <div key={p.id} className="row" style={{ justifyContent: "space-between", padding: "5px 0", borderTop: "1px solid var(--color-border)" }}>
           <span>
-            <Link to={`/szemelyek/${p.id}`} state={{ vissza }} style={{ fontWeight: 600 }}>
+            <Link to={`/szemelyek/${p.id}`} style={{ fontWeight: 600 }}>
               {p.nev}
             </Link>
             {eletkor(p.szuletesiDatum) !== null && <span> ({eletkor(p.szuletesiDatum)} év)</span>}
@@ -234,8 +233,9 @@ function KategoriaLista({ kategoria, ev, gyulekezetId }: { kategoria: "mentes" |
 }
 
 function Osszesito({ gyulekezetId }: { gyulekezetId: string; showGyulekezetNev: boolean }) {
-  const [nyitott, setNyitott] = useState<"mentes" | "kedvezmenyes" | null>(null);
-  const [ev, setEv] = useState(String(CURRENT_YEAR));
+  const [lista, setLista] = useCimAllapot("lista", "");
+  const nyitott = lista === "mentes" || lista === "kedvezmenyes" ? lista : null;
+  const [ev, setEv] = useCimAllapot("ev", String(CURRENT_YEAR));
   const [data, setData] = useState<OsszesitoData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -290,7 +290,7 @@ function Osszesito({ gyulekezetId }: { gyulekezetId: string; showGyulekezetNev: 
                 <button
                   type="button"
                   className="esemeny-kicsi"
-                  onClick={() => setNyitott(nyitott === r.kategoria ? null : r.kategoria)}
+                  onClick={() => setLista(nyitott === r.kategoria ? "" : r.kategoria)}
                   style={{ justifyContent: "space-between", padding: "10px 16px", borderTop: 0, borderBottom: "1px solid var(--color-border)", alignItems: "center" }}
                   title="Kattints a névsor megnyitásához"
                 >
@@ -470,13 +470,11 @@ function PayDebt({
 }
 
 function Tartozasok({ gyulekezetId, showGyulekezetNev, alapEvekSzama }: { gyulekezetId: string; showGyulekezetNev: boolean; alapEvekSzama: number }) {
-  const hely = useLocation();
-  const vissza = hely.pathname + hely.search;
   const { user } = useAuth();
   // Alapból a két előző évet is belevesszük (ugyanúgy, mint a személy-/háztartásnézet tartozása), hogy
   // egy korábbi évről áthúzódó elmaradás sose maradjon rejtve pusztán azért, mert valaki csak a folyó évre nézi a listát.
-  const [evTol, setEvTol] = useState(String(CURRENT_YEAR - alapEvekSzama + 1));
-  const [evIg, setEvIg] = useState(String(CURRENT_YEAR));
+  const [evTol, setEvTol] = useCimAllapot("evTol", String(CURRENT_YEAR - alapEvekSzama + 1));
+  const [evIg, setEvIg] = useCimAllapot("evIg", String(CURRENT_YEAR));
   const [data, setData] = useState<DebtorsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -496,9 +494,7 @@ function Tartozasok({ gyulekezetId, showGyulekezetNev, alapEvekSzama }: { gyulek
   }
 
   useEffect(() => {
-    const tol = String(CURRENT_YEAR - alapEvekSzama + 1);
-    setEvTol(tol);
-    load(tol, evIg);
+    load(evTol, evIg);
   }, [gyulekezetId, alapEvekSzama]);
 
   function includePreviousYears() {
@@ -568,7 +564,7 @@ function Tartozasok({ gyulekezetId, showGyulekezetNev, alapEvekSzama }: { gyulek
                 }}
               >
                 <div>
-                  <Link to={`/szemelyek/${d.personId}`} state={{ vissza }} style={{ fontWeight: 700 }}>
+                  <Link to={`/szemelyek/${d.personId}`} style={{ fontWeight: 700 }}>
                     {d.nev}
                   </Link>
                   {eletkor(d.szuletesiDatum) !== null && <span style={{ fontWeight: 400 }}> ({eletkor(d.szuletesiDatum)} év)</span>}
@@ -610,9 +606,7 @@ interface LedgerEntry {
 }
 
 function Ledger({ gyulekezetId, kind }: { gyulekezetId: string; kind: "dues" | "donation" }) {
-  const hely = useLocation();
-  const vissza = hely.pathname + hely.search;
-  const [ev, setEv] = useState(String(CURRENT_YEAR));
+  const [ev, setEv] = useCimAllapot("ev", String(CURRENT_YEAR));
   const [entries, setEntries] = useState<LedgerEntry[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -656,7 +650,7 @@ function Ledger({ gyulekezetId, kind }: { gyulekezetId: string; kind: "dues" | "
           {entries.map((e) => (
             <div key={e.id} className="card row" style={{ justifyContent: "space-between" }}>
               <div>
-                <Link to={`/szemelyek/${e.personId}`} state={{ vissza }} style={{ fontWeight: 700 }}>
+                <Link to={`/szemelyek/${e.personId}`} style={{ fontWeight: 700 }}>
                   {e.nev}
                 </Link>
                 <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>

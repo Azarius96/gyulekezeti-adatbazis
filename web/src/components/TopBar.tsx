@@ -170,10 +170,10 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) setUserMenuOpen(false);
     }
     document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("mousedown", onClickOutside);
+    document.addEventListener("pointerdown", onClickOutside);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("mousedown", onClickOutside);
+      document.removeEventListener("pointerdown", onClickOutside);
     };
   }, []);
 
@@ -245,7 +245,8 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
       >
         <IconMenu style={{ width: 20, height: 20 }} />
       </button>
-      <div ref={searchRef} hidden={statsOnly} style={{ position: "relative", flex: 1, maxWidth: 480 }}>
+      {/* telefonon a megnyitott kereső az egész fejlécet elfoglalja (index.css: .topbar-kereso) */}
+      <div ref={searchRef} hidden={statsOnly} className={searchOpen ? "topbar-kereso nyitva" : "topbar-kereso"}>
         <div style={{ position: "relative" }}>
           <IconSearch
             style={{
@@ -271,7 +272,7 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
           />
         </div>
         {searchOpen && query.trim() && (
-          <div className="menu-panel" style={{ top: "calc(100% + 6px)", left: 0, right: 0 }}>
+          <div className="menu-panel kereso-talalatok" style={{ top: "calc(100% + 6px)", left: 0, right: 0 }}>
             {results.length === 0 ? (
               <div style={{ padding: "10px 12px", color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
                 Nincs találat.

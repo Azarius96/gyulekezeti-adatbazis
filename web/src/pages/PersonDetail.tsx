@@ -1,6 +1,7 @@
+import { VisszaGomb } from "../components/VisszaGomb";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { PageLoader } from "../components/Loading";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { usePaymentSession } from "../context/PaymentSessionContext";
 import { CsaladBlokk, SzemelyCsempe } from "../components/CsaladBlokk";
@@ -18,7 +19,7 @@ import { IconTrash, IconCross, IconMapPin, IconUsers, IconHeart, IconBook, IconW
 import { DateInput } from "../components/DateInput";
 import { TISZTSEG_EV, TORVENY_HIVATKOZAS, datumSzoveg, lejarat, maIso, torvenyesLejarat } from "../lib/tisztseg";
 import { age as calcAge } from "../lib/age";
-import { useGyulekezetek } from "../components/GyulekezetSelect";
+import { useMindenGyulekezet } from "../components/GyulekezetSelect";
 import { AddBurialForm, useCemeteries } from "../components/AddBurialForm";
 import { szemelyNev } from "../lib/nev";
 import { cimkeEv, useHaztartasTagjai } from "../components/SzemelyValaszto";
@@ -1799,7 +1800,7 @@ function MoveAwayForm({
   onDone: () => void;
   onCancel: () => void;
 }) {
-  const gyulekezetek = useGyulekezetek();
+  const gyulekezetek = useMindenGyulekezet();
   const [fajta, setFajta] = useState<KilepesFajta>("ELKOLTOZES");
   const [celEgyhaz, setCelEgyhaz] = useState("");
   const [celGyulekezetId, setCelGyulekezetId] = useState("");
@@ -1811,6 +1812,8 @@ function MoveAwayForm({
   const [done, setDone] = useState<string | null>(null);
 
   const masikGyulekezetek = gyulekezetek.filter((g) => g.id !== person.gyulekezetId);
+  // egyházmegyénként csoportosítva, mert a lista az egész rendszert tartalmazza
+  const megyenkent = [...new Set(masikGyulekezetek.map((g) => g.egyhazmegye?.nev ?? ""))].sort((a, b) => a.localeCompare(b, "hu"));
 
   async function handleSave() {
     setSaving(true);
@@ -1870,10 +1873,16 @@ function MoveAwayForm({
           <label>Új gyülekezet (ha ezt a rendszert használja)</label>
           <select value={celGyulekezetId} onChange={(e) => setCelGyulekezetId(e.target.value)}>
             <option value="">Nem ismert / nem ezt a rendszert használja</option>
-            {masikGyulekezetek.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.nev}
-              </option>
+            {megyenkent.map((megye) => (
+              <optgroup key={megye} label={megye ? `${megye} egyházmegye`.replace(/egyházmegye egyházmegye$/i, "egyházmegye") : "Egyéb"}>
+                {masikGyulekezetek
+                  .filter((g) => (g.egyhazmegye?.nev ?? "") === megye)
+                  .map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.nev}
+                    </option>
+                  ))}
+              </optgroup>
             ))}
           </select>
         </div>
@@ -1945,9 +1954,6 @@ export function PersonDetail() {
   const { user } = useAuth();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const hely = useLocation();
-  // Ha egy másik oldalról (pl. Pénzügyek) nyitották meg a személyt, a Vissza oda vezet; különben a háztartásra.
-  const visszaCim = (hely.state as { vissza?: string } | null)?.vissza;
   const [person, setPerson] = useState<PersonDetailType | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -2046,15 +2052,7 @@ export function PersonDetail() {
 
   return (
     <div className="stack">
-      <button className="btn btn-secondary" style={{ alignSelf: "flex-start" }} onClick={() => {
-          // A Vissza arra az oldalra vezet, ahonnan jöttek (pl. Pénzügyek); egyébként arra a háztartásra, amelyikben a személy él (ha nincs háztartása, az előző oldalra)
-          const tagsag = person.householdMemberships.find((hm) => !hm.vege) ?? person.householdMemberships[0];
-          if (visszaCim) navigate(visszaCim);
-          else if (tagsag) navigate(`/haztartasok/${tagsag.household.id}`);
-          else navigate(-1);
-        }}>
-        &larr; Vissza
-      </button>
+      <VisszaGomb alap={currentAddressMembership ? `/haztartasok/${currentAddressMembership.household.id}` : "/haztartasok"} />
       <div className="row">
         <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>
           {szemelyNev(person)}

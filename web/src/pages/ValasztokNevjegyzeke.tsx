@@ -22,10 +22,10 @@ interface NevjegyzekData {
   gyulekezetNev: string;
   ev: number;
   jogosultak: JogosultRow[];
-  konfirmaciotKovetik: boolean;
   szekhely: string;
   lelkeszNev: string;
   gondnokNev: string;
+  fogondnok: boolean;
 }
 
 const HONAP_ROVID = ["jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.", "dec."];
@@ -93,30 +93,13 @@ export function ValasztokNevjegyzeke() {
           <div>
             <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Választók névjegyzéke</h1>
             <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
-              A rendszer a Kánon 12. §. a) és 37. §. szerint (konfirmált, 18 év feletti, az előző évi
-              egyházfenntartói járulékát befizette) automatikusan összeállítja a jogosultak listáját -
-              ellenőrizze, majd a lenti mezők kitöltése után nyomtassa ki.
+              A rendszer a 18 év feletti, az előző évi egyházfenntartói járulékát befizető tagokból állítja össze a
+              listát. A konfirmációt nem vizsgálja - ellenőrizze, majd a lenti mezők kitöltése után nyomtassa ki.
             </p>
           </div>
         </div>
 
         {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
-
-        {data && !data.konfirmaciotKovetik && (
-          <p
-            style={{
-              margin: 0,
-              padding: "10px 14px",
-              borderRadius: "var(--radius-sm)",
-              background: "var(--color-accent-light)",
-              color: "var(--color-accent)",
-            }}
-          >
-            Ebben a gyülekezetben senkinek sincs rögzítve konfirmáció a rendszerben, ezért a lista a
-            konfirmáltság ellenőrzése nélkül, kizárólag kor és egyházfenntartói fizetés alapján készült.
-            Kérjük, véglegesítés előtt ellenőrizze, hogy mindenki a listán ténylegesen konfirmált tag.
-          </p>
-        )}
 
         <div className="card stack">
           <div className="row">
@@ -157,7 +140,7 @@ export function ValasztokNevjegyzeke() {
               <input value={lelkeszNev} onChange={(e) => setLelkeszNev(e.target.value)} />
             </div>
             <div className="field" style={{ flex: 1 }}>
-              <label>Gondnok neve</label>
+              <label>{data?.fogondnok ? "Főgondnok neve" : "Gondnok neve"}</label>
               <input value={gondnokNev} onChange={(e) => setGondnokNev(e.target.value)} />
             </div>
             <div className="field">
@@ -231,7 +214,7 @@ export function ValasztokNevjegyzeke() {
               </div>
               <div style={{ textAlign: "center", width: "40%" }}>
                 <div style={{ borderTop: "1px solid #000", paddingTop: 4 }}>{gondnokNev}</div>
-                <div>gondnok</div>
+                <div>{data.fogondnok ? "főgondnok" : "gondnok"}</div>
               </div>
             </div>
 

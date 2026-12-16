@@ -9,28 +9,22 @@ import { ageOn } from "../lib/age.js";
 /**
  * VÁLASZTÓI NÉVJEGYZÉK
  * =====================
- * Jogosultsági feltételek a Kánon 12. §. a) és 37. §. alapján: konfirmált, a névjegyzék évének
- * végén (dec. 31.) betöltötte a 18. életévét, és az előző évi (dec. 31-ig esedékes) egyházfenn-
- * tartói járulékát a névjegyzék összeállításáig befizette (vagy arra az évre mentes volt).
- * Ha egy évre nincs ismert díjszabás rögzítve, a hiányzó adat miatt nem zárjuk ki a személyt.
+ * Jogosultsági feltételek (Kánon 12. §. a) és 37. §.): a névjegyzék évének végén (dec. 31.) betöltötte a 18. életévét,
+ * és az előző évi (dec. 31-ig esedékes) egyházfenntartói járulékát a névjegyzék összeállításáig befizette (vagy arra az
+ * évre mentes volt). Ha egy évre nincs ismert díjszabás rögzítve, a hiányzó adat miatt nem zárjuk ki a személyt.
+ * A konfirmációt a rendszer a gyülekezet kérésére nem vizsgálja: a konfirmációs adatok hiányosak, a hiányzó bejegyzés
+ * nem jelenti, hogy valaki nem konfirmált.
  */
 export async function computeEligibleVoters(gyulekezetId: string, ev: number) {
   const persons = await prisma.person.findMany({
     where: { gyulekezetId, elhunyt: false },
     include: {
-      confirmation: true,
       duesPayments: { where: { deletedAt: null, ev: ev - 1 } },
       duesEvStatuszok: { where: { ev: ev - 1 } },
       householdMemberships: { include: { household: { include: { address: true } } } },
     },
     orderBy: [{ vezeteknev: "asc" }, { keresztnev: "asc" }],
   });
-
-  // Ha ebben a gyülekezetben senkinek sincs rögzítve konfirmáció, az adat egyszerűen nincs
-  // vezetve a rendszerben - ilyenkor a konfirmáltság tényét nem kérjük számon (nem büntetjük a
-  // hiányzó adatot), csak a kort és a járulékfizetést nézzük. Ha viszont van legalább egy
-  // rögzített konfirmáció, az adat követett, és a törvény szerint szigorúan érvényesítjük.
-  const konfirmaciotKovetik = persons.some((p) => p.confirmation !== null);
 
   const duesContext = await loadDuesContext(gyulekezetId);
 
@@ -45,6 +39,9 @@ export async function computeEligibleVoters(gyulekezetId: string, ev: number) {
     hazszam: string;
   }[] = [];
 
+  /** Aki nem került fel a névjegyzékre, és miért. */
+  const kizartak = new Map<string, string>();
+
   // A gyülekezet székhelyét a háztartások címeiből következtetjük ki (a leggyakoribb település),
   // hogy a "Kelt hely" mezőt ne kelljen minden alkalommal kézzel megadni.
   const telepulesGyakorisag: Record<string, number> = {};
@@ -55,12 +52,20 @@ export async function computeEligibleVoters(gyulekezetId: string, ev: number) {
       telepulesGyakorisag[hh.address.telepules] = (telepulesGyakorisag[hh.address.telepules] ?? 0) + 1;
     }
 
-    if (konfirmaciotKovetik && !p.confirmation) continue;
-    if (!p.szuletesiDatum) continue;
+    if (!p.szuletesiDatum) {
+      kizartak.set(p.id, "nincs rögzítve születési dátum");
+      continue;
+    }
     const age = ageOn(p.szuletesiDatum, new Date(ev, 11, 31));
-    if (age < 18) continue;
+    if (age < 18) {
+      kizartak.set(p.id, "18 év alatti");
+      continue;
+    }
 
-    if (evAllapot(p, ev - 1, duesContext).allapot === "hianyzik") continue;
+    if (evAllapot(p, ev - 1, duesContext).allapot === "hianyzik") {
+      kizartak.set(p.id, `${ev - 1}. évi járulékhátralék`);
+      continue;
+    }
 
     const utca = hh?.address.utca ?? "";
     const hazszam = hh?.address.hazszam ?? "";
@@ -96,7 +101,7 @@ export async function computeEligibleVoters(gyulekezetId: string, ev: number) {
     }
   }
 
-  return { eligible, konfirmaciotKovetik, szekhely };
+  return { eligible, kizartak, szekhely };
 }
 
 export async function suggestSigners(gyulekezetId: string) {
@@ -138,7 +143,7 @@ export async function valasztokRoutes(app: FastifyInstance) {
     if (!gyulekezet) return reply.code(404).send({ error: "Nem található" });
 
     const ev = parsed.data.ev ?? new Date().getFullYear();
-    const [{ eligible, konfirmaciotKovetik, szekhely }, signers] = await Promise.all([
+    const [{ eligible, szekhely }, signers] = await Promise.all([
       computeEligibleVoters(parsed.data.gyulekezetId, ev),
       suggestSigners(parsed.data.gyulekezetId),
     ]);
@@ -148,7 +153,6 @@ export async function valasztokRoutes(app: FastifyInstance) {
       gyulekezetNev: gyulekezet.nev,
       ev,
       jogosultak: eligible,
-      konfirmaciotKovetik,
       szekhely,
       ...signers,
     };

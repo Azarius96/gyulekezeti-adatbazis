@@ -1,6 +1,7 @@
+import { VisszaGomb } from "../components/VisszaGomb";
 import { useEffect, useState } from "react";
 import { PageLoader } from "../components/Loading";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { type PersonDetail } from "../lib/types";
 import { DateInput } from "../components/DateInput";
@@ -59,7 +60,6 @@ function Row({ label, value }: { label: string; value: string }) {
 
 export function SzemelyiAdatlap() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
   const [person, setPerson] = useState<PersonDetail | null>(null);
   const [gyulekezet, setGyulekezet] = useState<GyulekezetFejlec | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -109,9 +109,7 @@ export function SzemelyiAdatlap() {
   return (
     <div className="stack">
       <div className="no-print stack">
-        <button className="btn btn-secondary" style={{ alignSelf: "flex-start" }} onClick={() => navigate(-1)}>
-          &larr; Vissza
-        </button>
+        <VisszaGomb alap={`/szemelyek/${id}`} />
         <div>
           <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>
             Személyi adatlap — {szemelyNev(person)}
@@ -241,9 +239,7 @@ export function SzemelyiAdatlap() {
       </div>
 
       <div className="no-print">
-        <Link to={`/szemelyek/${id}`} className="btn btn-secondary">
-          Vissza a személy adatlapjára
-        </Link>
+        <VisszaGomb alap={`/szemelyek/${id}`} />
       </div>
     </div>
   );

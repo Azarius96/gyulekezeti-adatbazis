@@ -1,3 +1,4 @@
+import { VisszaGomb } from "../components/VisszaGomb";
 import { useEffect, useState } from "react";
 import { PageLoader } from "../components/Loading";
 import { Link, useParams } from "react-router-dom";
@@ -132,7 +133,7 @@ export function HouseholdDetail() {
 
   return (
     <div className="stack">
-      <Link to="/haztartasok">&larr; Vissza a háztartásokhoz</Link>
+      <VisszaGomb alap="/haztartasok" />
       <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>
         {household.nev ?? cimSzoveg}
       </h1>

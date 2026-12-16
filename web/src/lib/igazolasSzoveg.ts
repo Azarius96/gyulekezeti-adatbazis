@@ -1,14 +1,14 @@
 /**
- * A hivatalos igazolások szövege: minden fajtának saját szövege van magyarul, románul és angolul.
+ * A hivatalos igazolások szövege magyarul, románul és angolul.
  *
- * Elvek: csak rögzített tényt állítunk (ami hiányzik, annak a helyén pontsor marad, hogy kézzel ki lehessen tölteni),
- * és minden adat egyszer szerepel. A dátum és a hely zárójelben áll ("(Szék, 1985. április 14.)"), így nem kell
- * ragozni a helységneveket és a dátumokat.
+ * A magyar és a román szöveg a gyülekezet saját nyomtatványait követi (fajtánként azt a változatot, amelyik a
+ * legtöbb adatot tartalmazza); az angol ezek fordítása. Felépítés: bevezető mondat, középen a név (és a
+ * hozzátartozó sorok), a törzsszöveg, a nyilvántartott adatok táblázata, a vonatkozó egyházi jogszabályok,
+ * a kiállítás célja és az áldás. Elvek: csak rögzített tényt állítunk (ami hiányzik, annak a helyén pontsor
+ * marad), és minden adat egyszer szerepel (amit a szöveg kimond, az a táblázatból kimarad).
  *
- * Jogi alap (átiratkozás, kiiratkozás, kitérés, visszavétel): a Romániai Református Egyház 2006. évi 1. jogszabályának
- * 8. §-a (a tagság megszűnése: kitérés, lemondás, kizárás; írásos nyilatkozat) és 9. §-a (átköltözés), valamint a
- * 489/2006. számú törvény 2. § (1), 3. § (2) és 31. § (2) bekezdése. A tagság fogalma: az Egyház Alkotmánya (Statútum)
- * 3. §-a; a tagok jogai: a 2006. évi 1. jogszabály 12. §-a.
+ * Állami törvényre az iratok nem hivatkoznak (a lelkész kérése); a jogszabályi sorok az egyház törvénytárából
+ * valók: Egyházalkotmány 3. §, és a 2006. évi 1. jogszabály 8-12., 18. és 56. §-a.
  */
 
 export type Tipus =
@@ -75,6 +75,41 @@ export interface IgazolasAdat {
   egyutt: Rokon[];
   /** A fogadó gyülekezet, kitérésnél a másik egyház. */
   fogado: string;
+  vallas: string;
+  foglalkozas: string;
+  /** Betöltött egyházi tisztségek kulcsai (PRESBITER, GONDNOK, ...). */
+  tisztsegek: string[];
+  gyermekek: { nev: string; szulEv: string }[];
+  /** A legutóbbi év, amelyre befizetés van rögzítve. */
+  /** A befizetés napja szándékosan nincs köztük: az importált tételeknél csak helykitöltő dátum van. */
+  utolsoBefizetes: { ev: number; osszeg: number } | null;
+  /** Egyházfenntartói tartozás; `nyito`: a nyilvántartás előtti rész. */
+  tartozas: { osszeg: number; nyito: number; evek: { ev: number; hianyzo: number }[] } | null;
+  /** Az aláíró lelkész neve. */
+  lelkesz: string;
+  keresztSzam: string;
+  konfSzam: string;
+  konfLelkesz: string;
+  hazassagSzam: string;
+  hazassagLelkesz: string;
+  tanuk: string;
+  /** A házasság megszűnésének napja (özvegység, válás). */
+  hazassagVege: string;
+  korabbiHazassagok: { nev: string; hely: string; datum: string; vege: string }[];
+  telefon: string;
+  /** NOTLEN_HAJADON | HAZAS | OZVEGY | ELVALT */
+  csaladiAllapot: string;
+  iskolaiVegzettseg: string;
+  korabbiTisztsegek: string[];
+  testverek: string[];
+  koltozesek: { datum: string; regiCim: string; ujCim: string }[];
+  adomanyok: { ev: number; osszeg: number; celja: string }[];
+  halalOka: string;
+  sirhely: string;
+  /** A házastárs adatai a házasságkötési igazoláshoz. */
+  hazastarsSzulDatum: string;
+  hazastarsVallas: string;
+  hazastarsSzulok: string;
 }
 
 const PONTOK = "……………";
@@ -93,6 +128,9 @@ export function fmtDatum(iso: string | null | undefined, nyelv: Nyelv): string {
   if (nyelv === "ro") return `${d} ${honap} ${y}`;
   return `${d} ${honap} ${y}`;
 }
+
+/** Kézzel beírt indoklás önálló mondatként: nagy kezdőbetű, pont a végén. */
+const mondat = (s: string) => `${s.charAt(0).toUpperCase()}${s.slice(1).replace(/\.$/, "")}.`;
 
 /** "a" vagy "az" a következő szó elé. */
 const az = (szo: string) => (/^[aáeéiíoóöőuúüű]/i.test(szo.trim()) ? "az" : "a");
@@ -113,333 +151,692 @@ function eletkorHalalkor(szul: string, halal: string): number | null {
   return hy - sy - (hm < sm || (hm === sm && hd < sd) ? 1 : 0);
 }
 
-/** "(Szék, 1985. április 14.)" - a hiányzó rész helyén pontsor. */
-function helyIdo(nyelv: Nyelv, hely: string, datum: string): string {
-  return `(${hely || PONTOK}, ${fmtDatum(datum, nyelv) || PONTOK})`;
+/** "1993. május 10-én" / "10.05.1993" / "10 May 1993": dátum a mondatban, hiányzó esetén pontsor. */
+function napon(iso: string, nyelv: Nyelv): string {
+  if (!iso) return PONTOK;
+  if (nyelv === "ro") return iso.slice(0, 10).split("-").reverse().join(".");
+  if (nyelv === "en") return fmtDatum(iso, nyelv);
+  const d = Number(iso.slice(8, 10));
+  const rag = d === 1 ? "-jén" : [2, 3, 6, 8, 13, 16, 18, 20, 23, 26, 28, 30].includes(d) ? "-án" : "-én";
+  return `${fmtDatum(iso, nyelv).replace(/\.$/, "")}${rag}`;
 }
 
-/** Mellékes adatnál a hiányzó helyet nem jelöljük pontsorral: "(1990. február 1.)". */
-function ismert(nyelv: Nyelv, hely: string, datum: string): string {
-  return `(${felsorol(nyelv, hely, datum)})`;
+/** Zárójeles kiegészítés a megadott részekből; ha nincs mit írni, semmi. */
+function zar(...reszek: (string | false | undefined)[]): string {
+  const r = reszek.filter(Boolean);
+  return r.length ? ` (${r.join("; ")})` : "";
 }
-/** Ugyanaz zárójel nélkül (kettőspont után). */
+
+/** Hely és idő zárójel nélkül; a hiányzó részt kihagyja. */
 function felsorol(nyelv: Nyelv, hely: string, datum: string): string {
   return [hely, fmtDatum(datum, nyelv)].filter(Boolean).join(", ");
 }
 
-function szuloNev(nyelv: Nyelv, s: Szulo): string {
-  if (!s.nev) return "";
-  const vallas = { hu: "vallása", ro: "religia", en: "religion" }[nyelv];
-  const reszek = [s.vallas && `${vallas}: ${s.vallas}`, s.foglalkozas].filter(Boolean).join(", ");
-  return reszek ? `${s.nev} (${reszek})` : s.nev;
+const lelkeszResz = (nyelv: Nyelv, nev: string) => !!nev && `${{ hu: "lelkipásztor", ro: "preot", en: "minister" }[nyelv]}: ${nev}`;
+
+/** "Apa (vallása: …, foglalkozás) és Anya …"; közös református vallásnál egyszer mondjuk ki. */
+function szulokSor(nyelv: Nyelv, a: IgazolasAdat): { nevek: string; reformatus: boolean } | null {
+  if (!a.apa.nev && !a.anya.nev) return null;
+  const reformatus = [a.apa, a.anya].every((s) => s.nev && /^reform/i.test(s.vallas));
+  const egy = (s: Szulo) => {
+    if (!s.nev) return "";
+    const vallas = reformatus || !s.vallas ? "" : nyelv === "hu" ? s.vallas : vallasNev(s.vallas, nyelv);
+    const r = [vallas, s.foglalkozas].filter(Boolean).join(", ");
+    return r ? `${s.nev} (${r})` : s.nev;
+  };
+  return { nevek: [egy(a.apa), egy(a.anya)].filter(Boolean).join({ hu: " és ", ro: " și ", en: " and " }[nyelv]), reformatus };
 }
 
-function szulok(nyelv: Nyelv, a: IgazolasAdat): string {
-  const es = { hu: " és ", ro: " și ", en: " and " }[nyelv];
-  return [szuloNev(nyelv, a.apa), szuloNev(nyelv, a.anya)].filter(Boolean).join(es) || PONTOK;
+/** A szülők sora az adott nyelven ("… református szülők gyermeke" / "fiul lui …"). */
+function szarmazas(nyelv: Nyelv, a: IgazolasAdat): string {
+  const sz = szulokSor(nyelv, a);
+  if (!sz) return "";
+  if (nyelv === "hu") return `${sz.nevek}${sz.reformatus ? " református szülők" : ""} gyermeke`;
+  if (nyelv === "ro") return `${a.no ? "fiica" : "fiul"} ${sz.reformatus ? "familiei reformate" : "lui"} ${sz.nevek}`;
+  return `${a.no ? "daughter" : "son"} of ${sz.nevek}${sz.reformatus ? " (both Reformed)" : ""}`;
 }
 
-/** Születési adatok a név után zárójelben, kérésre a lakcímmel. */
-function szemelyi(nyelv: Nyelv, a: IgazolasAdat, lakcimmel: boolean): string {
-  const szul = { hu: "szül.:", ro: a.no ? "născută:" : "născut:", en: "born:" }[nyelv];
-  const lak = { hu: "lakcím:", ro: "domiciliul:", en: "address:" }[nyelv];
-  const hely = [a.szulHely, fmtDatum(a.szulDatum, nyelv) || PONTOK].filter(Boolean).join(", ");
-  return `(${szul} ${hely}${lakcimmel && a.cim ? `; ${lak} ${a.cim}` : ""})`;
+/** A vele együtt szereplő családtagok: "és felesége: X, fia: Y". */
+function egyuttSzoveg(nyelv: Nyelv, a: IgazolasAdat): string {
+  const nev = {
+    hu: { hazastars: ["férje", "felesége"], gyermek: ["fia", "leánya"] },
+    ro: { hazastars: ["soțul", "soția"], gyermek: ["fiul", "fiica"] },
+    en: { hazastars: ["husband", "wife"], gyermek: ["son", "daughter"] },
+  }[nyelv];
+  return a.egyutt.map((r) => `${nev[r.kapcsolat][r.no ? 1 : 0]}: ${r.nev}`).join(", ");
 }
 
-/** A kiállítás oka, az irat megnevezésével. */
-function zaroMondat(nyelv: Nyelv, a: IgazolasAdat, irat: string): string {
-  if (nyelv === "hu") return `Jelen ${irat} az érintett kérésére${a.cel ? `, ${a.cel} céljából` : ""} állítottuk ki.`;
-  if (nyelv === "ro") return `${irat} s-a eliberat la cererea ${a.no ? "susnumitei" : "susnumitului"}${a.cel ? `, pentru a-i servi la ${a.cel}` : ""}.`;
-  return `This ${irat} is issued at the request of the person concerned${a.cel ? `, for the purpose of ${a.cel}` : ""}.`;
+/** Egy középre igazított sor a név körül; a `nev` a kiemelt, nagybetűs személynév. */
+export interface NevSor {
+  szoveg: string;
+  nev?: boolean;
 }
 
-/** A 489/2006. törvény 31. § (2) bekezdése: a távozó nem támaszthat igényt az egyház vagyonára. */
-const VAGYON: Record<Nyelv, string> = {
-  hu: "A 489/2006. számú törvény 31. §-ának (2) bekezdése értelmében az egyházat elhagyó személy az egyház vagyonára nem támaszthat igényt.",
-  ro: "Potrivit art. 31 alin. (2) din Legea nr. 489/2006, persoanele care părăsesc un cult recunoscut nu pot emite pretenții asupra patrimoniului cultului respectiv.",
-  en: "Under Article 31(2) of Romanian Law no. 489/2006, persons who leave a recognised denomination may make no claim on its property.",
+/** A bevezető mondat. */
+export function bevezeto(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): string {
+  if (tipus === "kiiratkozas" || tipus === "kiteres") return { hu: "Alulírott:", ro: "Subsemnatul(a):", en: "I, the undersigned:" }[nyelv];
+  if (tipus === "visszairatkozas") return { hu: "Alulírott", ro: "Subsemnatul(a)", en: "I, the undersigned" }[nyelv];
+  const szam = a.anyakonyviSzam || PONTOK;
+  if (nyelv === "ro") {
+    if (tipus === "ajanlolevel") return `Subsemnatul, ${a.lelkesz || PONTOK}, preot paroh în ${a.gyulekezet}, ținând cont de viața ${a.no ? "ei" : "lui"} de credință, recomand cu drag și cu respect pe`;
+    if (tipus === "hazassag") return `Prin prezenta se adeverește că în Registrul de Căsătorie al ${a.gyulekezet.replace(/^Parohia/, "Parohiei").replace(/Reformată/, "Reformate")} sub numărul ${szam} s-a înregistrat actul de căsătorie al lui`;
+    return "Prin prezenta se adeverește că";
+  }
+  if (nyelv === "en") {
+    if (tipus === "ajanlolevel") return `I, ${a.lelkesz || PONTOK}, minister of the ${a.gyulekezet}, having regard to ${a.no ? "her" : "his"} life of faith, warmly and respectfully recommend`;
+    if (tipus === "hazassag") return `This is to certify that, according to entry ${szam} of our Register of Marriages,`;
+    return "This is to certify that";
+  }
+  switch (tipus) {
+    case "ajanlolevel":
+      return `Alulírott ${a.lelkesz || PONTOK}, ${az(a.gyulekezet)} ${a.gyulekezet} lelkipásztora, hitéletére való tekintettel, szeretettel és tisztelettel ajánlom`;
+    case "kereszteles":
+      return `Keresztelési anyakönyvünk ${szam} számú bejegyzése alapján igazolom, hogy`;
+    case "konfirmacio":
+      return `Konfirmáltak anyakönyvünk ${szam} számú bejegyzése alapján igazolom, hogy`;
+    case "hazassag":
+      return `Ezennel igazoljuk, hogy HÁZASSÁGKÖTÉSI ANYAKÖNYVÜNK ${szam} számú bejegyzése szerint`;
+    case "temetes":
+      return `Halotti anyakönyvünk ${szam} számú bejegyzése alapján igazolom, hogy`;
+    case "allampolgarsag":
+      return "Gyülekezetünk ANYAKÖNYVEI alapján igazolom, hogy";
+    case "egyhaztagsag":
+      return "Ezennel tisztelettel igazolom, hogy";
+    default:
+      return "Ezennel igazolom, hogy";
+  }
+}
+
+/** A név körüli középre igazított sorok: `elotte` a név fölött, `utana` alatta. */
+export function nevBlokk(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): NevSor[] {
+  const nevSor: NevSor = { szoveg: a.nev.toUpperCase(), nev: true };
+  const cim = a.cim ? [{ szoveg: `(${a.cim})` }] : [];
+  const sor = (szoveg: string) => (szoveg ? [{ szoveg }] : []);
+  const szuletett = (d: string, hely: string) =>
+    ({ hu: `aki született ${napon(d, "hu")}`, ro: `născut${a.no ? "ă" : ""} în data de ${napon(d, "ro")}`, en: `born on ${napon(d, "en")}` })[nyelv] + zar(hely);
+
+  if (tipus === "kiiratkozas" || tipus === "kiteres" || tipus === "visszairatkozas") {
+    const szul = `${{ hu: "szül", ro: "născut(ă)", en: "born" }[nyelv]}: ${[a.szulHely, fmtDatum(a.szulDatum, nyelv) || PONTOK].filter(Boolean).join(", ")}`;
+    return [nevSor, { szoveg: szul }, { szoveg: `${{ hu: "lakcím", ro: "domiciliul", en: "address" }[nyelv]}: ${a.cim || PONTOK}` }];
+  }
+
+  if (tipus === "hazassag") {
+    const sajat = { nev: a.nev, vallas: a.vallas, datum: a.szulDatum, szulok: szulokSor(nyelv, a)?.nevek ?? "" };
+    const masik = { nev: a.hazastars || PONTOK, vallas: a.hazastarsVallas, datum: a.hazastarsSzulDatum, szulok: a.hazastarsSzulok };
+    const [ferj, feleseg] = a.no ? [masik, sajat] : [sajat, masik];
+    const szemely = (p: typeof sajat, no: boolean): NevSor[] => [
+      { szoveg: p.nev.toUpperCase(), nev: true },
+      ...sor(p.vallas ? (nyelv === "hu" ? `(${p.vallas})` : `${{ ro: "religia", en: "religion" }[nyelv]}: ${vallasNev(p.vallas, nyelv)}`) : ""),
+      ...sor(p.szulok ? ({ hu: `szülei: ${p.szulok}`, ro: `${no ? "fiica" : "fiul"} lui ${p.szulok}`, en: `${no ? "daughter" : "son"} of ${p.szulok}` })[nyelv] : ""),
+      { szoveg: { hu: `aki született ${napon(p.datum, "hu")}`, ro: `născut${no ? "ă" : ""} în data de ${napon(p.datum, "ro")}`, en: `born on ${napon(p.datum, "en")}` }[nyelv] },
+    ];
+    return [...szemely(ferj, false), { szoveg: { hu: "és", ro: "cu numita", en: "and" }[nyelv] }, ...szemely(feleseg, true), ...cim];
+  }
+
+  if (tipus === "ajanlolevel") {
+    const sz = szulokSor(nyelv, a);
+    const elotte =
+      nyelv === "hu"
+        ? sz
+          ? `${sz.nevek}${sz.reformatus ? " református szülők" : ""} ${a.no ? "leányát" : "fiát"}, gyülekezetünk tagját:`
+          : "gyülekezetünk tagját:"
+        : sz
+          ? `${szarmazas(nyelv, a)}, ${nyelv === "ro" ? `${a.no ? "membră" : "membru"} al parohiei noastre:` : "a member of our congregation:"}`
+          : nyelv === "ro"
+            ? `${a.no ? "membra" : "membrul"} parohiei noastre:`
+            : "a member of our congregation:";
+    return [{ szoveg: elotte }, nevSor, ...cim];
+  }
+
+  if (tipus === "kereszteles" || tipus === "konfirmacio" || tipus === "allampolgarsag") {
+    // a román nyomtatvány: név, lakhely, születés, majd a szülők; a magyar: szülők, név, születés
+    if (nyelv === "ro") return [nevSor, ...cim, { szoveg: szuletett(a.szulDatum, a.szulHely) }, ...sor(szarmazas(nyelv, a))];
+    return [...sor(szarmazas(nyelv, a)), nevSor, ...cim, { szoveg: `${szuletett(a.szulDatum, a.szulHely)},` }];
+  }
+
+  if (tipus === "temetes") {
+    const hazas = a.hazastars
+      ? { hu: `– ${a.hazastars} házastársa –`, ro: `– ${a.no ? "soția lui" : "soțul lui"} ${a.hazastars} –`, en: `– ${a.no ? "wife" : "husband"} of ${a.hazastars} –` }[nyelv]
+      : "";
+    return [nevSor, ...sor(hazas), ...sor(szarmazas(nyelv, a)), { szoveg: szuletett(a.szulDatum, a.szulHely) }];
+  }
+
+  if (tipus === "megszunes") return [nevSor, ...cim, { szoveg: szuletett(a.szulDatum, a.szulHely) }, ...sor(szarmazas(nyelv, a))];
+
+  // egyháztagság, átiratkozás: név, vele együtt a családtagok, lakcím, származás
+  const egyutt = egyuttSzoveg(nyelv, a);
+  return [
+    nevSor,
+    ...sor(egyutt ? `${{ hu: "és", ro: "și", en: "and" }[nyelv]} ${egyutt}` : ""),
+    ...cim,
+    ...(tipus === "atiratkozas" ? sor(szarmazas(nyelv, a)) : []),
+  ];
+}
+
+/** A törzsszöveg és a záró rész bekezdései. */
+interface Bekezdesek {
+  torzs: string[];
+  zaras?: string[];
+}
+type Keszito = (a: IgazolasAdat) => Bekezdesek;
+
+const kiskoru = (a: IgazolasAdat) => {
+  const kor = eletkorHalalkor(a.szulDatum, new Date().toISOString());
+  return kor !== null && kor < 18;
 };
 
-/** Temetésnél nem az elhunyt, hanem a hozzátartozói kérik az igazolást. */
-function hozzatartozoZaro(nyelv: Nyelv, a: IgazolasAdat): string {
-  const cel = a.cel;
-  if (nyelv === "hu") return `Jelen igazolást a hozzátartozók kérésére${cel ? `, ${cel} céljából` : ""} állítottuk ki.`;
-  if (nyelv === "ro") return `Prezenta adeverință s-a eliberat la cererea familiei${cel ? `, pentru a-i servi la ${cel}` : ""}.`;
-  return `This certificate is issued at the request of the family${cel ? `, for the purpose of ${cel}` : ""}.`;
+/** "Jelen iratot … kérésére állítottuk ki …" */
+function kiallitva(nyelv: Nyelv, a: IgazolasAdat, irat: string, cel = a.cel): string {
+  if (nyelv === "hu") return `Jelen ${irat} fent említett ${kiskoru(a) ? "szülők" : ""} kérésére állítottuk ki${cel ? ` ${cel} céljából` : ""}.`.replace("  ", " ");
+  if (nyelv === "ro") return `Prezenta s-a eliberat la cererea ${kiskoru(a) ? "părinților susnumiților" : a.no ? "susnumitei" : "susnumitului"}${cel ? ` pentru a servi la ${cel}` : ""}.`;
+  return `This certificate is issued at the request of ${kiskoru(a) ? "the parents" : "the person named above"}${cel ? `, for the purpose of ${cel}` : ""}.`;
 }
 
-function alapjan(konyv: string, szam: string): string {
-  return `${konyv}${szam ? ` ${szam}. számú bejegyzése` : ""} alapján`;
-}
+const keresztsegAdat = (nyelv: Nyelv, a: IgazolasAdat) => zar(a.keresztHely, lelkeszResz(nyelv, a.keresztLelkesz));
+const konfAdat = (nyelv: Nyelv, a: IgazolasAdat) => zar(a.konfHely, lelkeszResz(nyelv, a.konfLelkesz));
+const hazassagAdat = (nyelv: Nyelv, a: IgazolasAdat) =>
+  zar(a.hazassagHely, lelkeszResz(nyelv, a.hazassagLelkesz), a.tanuk && `${{ hu: "tanúk", ro: "martori", en: "witnesses" }[nyelv]}: ${a.tanuk}`);
 
-type Keszito = (a: IgazolasAdat) => string[];
+/** "Egyházközségből", "Egyházközségbe": a rag a teljes néven; más megnevezésnél körülírjuk. */
+const ragos = (nev: string, rag: "ből" | "be") => (/egyházközség$/i.test(nev) ? `${nev}${rag}` : `${nev} ${rag === "be" ? "közösségébe" : "közösségéből"}`);
+
+/** A vele együtt átiratkozó/tag családtagok miatt többes szám. */
+const tobben = (a: IgazolasAdat) => a.egyutt.length > 0;
+
+/** A visszavételhez: hol és mikor keresztelték és konfirmált. */
+function multSzoveg(nyelv: Nyelv, a: IgazolasAdat): string {
+  const k = a.keresztDatum ? felsorol(nyelv, a.keresztHely, a.keresztDatum) : PONTOK;
+  const c = a.konfDatum ? felsorol(nyelv, a.konfHely, a.konfDatum) : PONTOK;
+  if (nyelv === "hu") return `akit MEGKERESZTELTEK (${k}), és aki KONFIRMÁLTAM (${c}).`;
+  if (nyelv === "ro") return `am fost BOTEZAT(Ă) (${k}) și am fost CONFIRMAT(Ă) (${c}).`;
+  return `was BAPTISED (${k}) and CONFIRMED (${c}).`;
+}
 
 const HU: Record<Tipus, Keszito> = {
-  kereszteles: (a) => [
-    `${alapjan("Keresztelési anyakönyvünk", a.anyakonyviSzam)} tisztelettel igazolom, hogy ${a.nev}, ${szulok("hu", a)} ${a.no ? "leánya" : "fia"} ${szemelyi("hu", a, false)}, az Atya, a Fiú és a Szentlélek nevében a keresztség sákramentumában részesült ${helyIdo("hu", a.keresztHely, a.keresztDatum)}${a.keresztLelkesz ? `, ${a.keresztLelkesz} lelkipásztor szolgálatával` : ""}.`,
-    ...(a.keresztszulok ? [`Keresztszülei: ${a.keresztszulok.replace(/\.$/, "")}.`] : []),
-    zaroMondat("hu", a, "keresztelési igazolást"),
-    "„Valaki hiszen és megkeresztelkedik, idvezül.” (Márk 16,16) Isten tartsa meg őt a keresztség szövetségében!",
-  ],
-  konfirmacio: (a) => [
-    `${alapjan("Konfirmáltak anyakönyvünk", a.anyakonyviSzam)} tisztelettel igazolom, hogy ${a.nev}, ${szulok("hu", a)} ${a.no ? "leánya" : "fia"} ${szemelyi("hu", a, false)}, a református egyház hite szerint vallást és fogadalmat tett (konfirmált) ${helyIdo("hu", a.konfHely, a.konfDatum)}, és ezzel az úrvacsorával élő gyülekezet tagja lett.`,
-    ...(a.keresztDatum ? [`Megkeresztelték ${ismert("hu", a.keresztHely, a.keresztDatum)}.`] : []),
-    zaroMondat("hu", a, "konfirmációi igazolást"),
-    "„Légy hív mind halálig, és néked adom az életnek koronáját.” (Jelenések 2,10)",
-  ],
-  hazassag: (a) => [
-    `${alapjan("Házassági anyakönyvünk", a.anyakonyviSzam)} tisztelettel igazolom, hogy ${a.nev} ${szemelyi("hu", a, false)} és ${a.hazastars || PONTOK} Isten és a gyülekezet színe előtt házassági esküt tettek, házasságukat pedig a református egyház rendje szerint megáldottuk ${helyIdo("hu", a.hazassagHely, a.hazassagDatum)}.`,
-    zaroMondat("hu", a, "házasságkötési igazolást"),
-    "„Amit azért az Isten egybeszerkesztett, ember el ne válassza.” (Máté 19,6) Isten áldása kísérje házaséletüket!",
-  ],
-  egyhaztagsag: (a) => [
-    `Tisztelettel igazolom, hogy ${a.nev} ${szemelyi("hu", a, true)} az Egyház Alkotmányának 3. §-a értelmében ${az(a.gyulekezet)} ${a.gyulekezet} nyilvántartott tagja.`,
-    ...(a.rendezveEvig ? [`Egyházfenntartói járulékát ${a.rendezveEvig}. december 31-ig rendezte.`] : []),
-    zaroMondat("hu", a, "egyháztagsági igazolást"),
-    "Isten áldása kísérje életét!",
-  ],
+  kereszteles: (a) => ({
+    torzs: [`keresztség sákramentumában részesült ${napon(a.keresztDatum, "hu")}${keresztsegAdat("hu", a)}.`],
+    zaras: [kiallitva("hu", a, "iratot"), "Isten áldása kísérje életét!"],
+  }),
+  konfirmacio: (a) => ({
+    torzs: [`Isten és a gyülekezet színe előtt hitéről vallást és fogadalmat tett (konfirmált) ${napon(a.konfDatum, "hu")}${konfAdat("hu", a)}.`],
+    zaras: [kiallitva("hu", a, "iratot"), "Isten áldása kísérje életét!"],
+  }),
+  hazassag: (a) => ({
+    torzs: [`gyülekezetünkben ${napon(a.hazassagDatum, "hu")} házassági esküt tett${hazassagAdat("hu", a)}.`],
+    zaras: [`Jelen igazolást fent említettek kérésére házasságkötési eskütételük igazolására állítottuk ki${a.cel ? `, ${a.cel} céljából` : ""}.`],
+  }),
+  egyhaztagsag: (a) => ({
+    torzs: [
+      tobben(a)
+        ? `gyülekezetünk tagjai${a.rendezveEvig ? `, akik egyháztagsági kötelezettségüknek eleget tettek ${a.rendezveEvig}. december 31-ig` : ""}.`
+        : `gyülekezetünk tagja${a.rendezveEvig ? `, aki egyháztagsági kötelezettségének eleget tett ${a.rendezveEvig}. december 31-ig` : ""}.`,
+    ],
+    zaras: [kiallitva("hu", a, "iratot"), "Isten áldása kísérje életét!"],
+  }),
   temetes: (a) => {
     const kor = eletkorHalalkor(a.szulDatum, a.halalDatum);
-    return [
-      `${alapjan("Halotti anyakönyvünk", a.anyakonyviSzam)} tisztelettel igazolom, hogy ${a.nev} ${szemelyi("hu", a, false)}${a.hazastars ? `, házastársa: ${a.hazastars},` : ""} elhunyt${kor !== null ? ` életének ${kor + 1}. évében` : ""} (${fmtDatum(a.halalDatum, "hu") || PONTOK}). Temetése a református egyház szertartása szerint történt ${helyIdo("hu", a.temeto, a.temetesDatum)}.`,
-      hozzatartozoZaro("hu", a),
-      "Nyugodjék békességben, emléke legyen áldott!",
-    ];
+    return {
+      torzs: [
+        `elhunyt ${napon(a.halalDatum, "hu")}${kor !== null ? `, ${kor} éves korában` : ""}, és a református egyház szertartása szerint eltemettetett ${napon(a.temetesDatum, "hu")}${zar(a.temeto, a.sirhely && `sírhely: ${a.sirhely}`)}.`,
+      ],
+      zaras: [`Jelen igazolást a hozzátartozók kérésére állítottuk ki${a.cel ? `, ${a.cel} céljából` : ""}.`, "Emléke legyen áldott, nyugalma csendes!"],
+    };
   },
-  atiratkozas: (a) => {
-    const egyutt = a.egyutt.map((r) => `${r.kapcsolat === "hazastars" ? (r.no ? "felesége" : "férje") : r.no ? "leánya" : "fia"}: ${r.nev}`).join(", ");
-    return [
-      `Tisztelettel igazolom, hogy ${a.nev} ${szemelyi("hu", a, true)}${egyutt ? `, vele együtt ${egyutt},` : ""} ${az(a.gyulekezet)} ${a.gyulekezet} nyilvántartott ${egyutt ? "tagjai voltak" : "tagja volt"}.${a.rendezveEvig ? ` Egyházfenntartói kötelezettség${egyutt ? "üknek" : "ének"} ${a.rendezveEvig}. december 31-ig eleget tett${egyutt ? "ek" : ""}.` : ""}`,
-      ...(a.keresztDatum || a.konfDatum
-        ? [[a.keresztDatum && `Keresztelése: ${felsorol("hu", a.keresztHely, a.keresztDatum)}`, a.konfDatum && `Konfirmációja: ${felsorol("hu", a.konfHely, a.konfDatum)}`].filter(Boolean).join(" ")]
-        : []),
-      "Az átiratkozás a Romániai Református Egyház 2006. évi 1. jogszabályának 9. §-a alapján történik: a véglegesen átköltözött egyháztag hathetes helybenlakás után az új lakóhelye szerint illetékes egyházközség tagja, és az egyházi közterheket ott az odaköltözést követő évtől viseli.",
-      `Testvéri szeretettel kérem, szíveskedjenek ${egyutt ? "őket" : "őt"} gyülekezeti közösségükbe befogadni, nyilvántartásukba felvenni és lelkipásztori gondozásukban részesíteni.`,
-      `Jelen átiratkozó irat ${a.fogado ? `${az(a.fogado)} ${a.fogado} közösségébe` : "az új gyülekezetbe"} való átiratkozást szolgálja.`,
-      `Isten áldása kísérje ${egyutt ? "életüket" : "életét"} és a befogadó gyülekezetet!`,
-    ];
-  },
-  visszairatkozas: (a) => [
-    `Korábban ${az(a.gyulekezet)} ${a.gyulekezet} tagja voltam, tagságom azonban megszűnt.${a.indoklas ? ` ${a.indoklas.replace(/\.$/, "")}.` : ""}`,
-    ...(a.keresztDatum || a.konfDatum
-      ? [[a.keresztDatum && `Keresztelésem: ${felsorol("hu", a.keresztHely, a.keresztDatum)}`, a.konfDatum && `Konfirmációm: ${felsorol("hu", a.konfHely, a.konfDatum)}`].filter(Boolean).join(" ")]
-      : []),
-    "Döntésemet átgondoltam, és tisztelettel kérem a gyülekezet tagjai közé való visszavételemet.",
-    "Tudomásul veszem, hogy a 2006. évi 1. jogszabály 8. §-a értelmében a visszatérés írásos nyilatkozat alapján, illetve a presbitérium vizsgálatát követő határozata szerint történik.",
-    "Vállalom, hogy a presbitérium előtt hitvallásomat és fogadalmamat megerősítem, a református egyház rendje szerint élek, részt veszek a gyülekezet életében, és az egyházfenntartói járulékot befizetem.",
-  ],
-  kiiratkozas: (a) => [
-    `Bejelentem, hogy egyháztagságomról lemondok, és tisztelettel kérem ${az(a.gyulekezet)} ${a.gyulekezet} nyilvántartásából való törlésemet.${a.indoklas ? ` Kiiratkozásom oka: ${a.indoklas.replace(/\.$/, "")}.` : ""}`,
-    "Tudomásul veszem, hogy a 2006. évi 1. jogszabály 8. §-a értelmében egyháztagságom ezzel az írásos nyilatkozattal megszűnik, és vele együtt megszűnnek a 12. § szerinti tagsági jogaim: a választói és választhatósági jog, az egyházi szolgálatok tagként való igénylése és az egyházi hatóságok védelmének igénybevétele.",
-    VAGYON.hu,
-    "Ezt a nyilatkozatot saját akaratomból, kényszer nélkül teszem.",
-  ],
-  kiteres: (a) => [
-    `Bejelentem, hogy a Romániai Református Egyházból kitérek, és a következő egyház közösségéhez csatlakozom: ${a.fogado || PONTOK}. Kérem ${az(a.gyulekezet)} ${a.gyulekezet} nyilvántartásából való törlésemet.${a.indoklas ? ` Döntésem oka: ${a.indoklas.replace(/\.$/, "")}.` : ""}`,
-    "Döntésemet a 489/2006. számú törvény 2. §-ának (1) bekezdésében biztosított vallásszabadságom alapján, a 2006. évi 1. jogszabály 8. §-ának megfelelően írásban teszem.",
-    "Tudomásul veszem, hogy ezzel református egyháztagságom és az ahhoz kötött valamennyi jogom (választói és választhatósági jog, egyházi szolgálatok tagként való igénylése) megszűnik.",
-    VAGYON.hu,
-    "Ezt a nyilatkozatot saját akaratomból, kényszer nélkül teszem.",
-  ],
-  megszunes: (a) => [
-    `Tisztelettel igazolom, hogy ${a.nev} ${szemelyi("hu", a, true)} ${az(a.gyulekezet)} ${a.gyulekezet} nyilvántartott tagja volt.${a.keresztDatum ? ` Megkeresztelték ${ismert("hu", a.keresztHely, a.keresztDatum)}.` : ""}`,
-    `Egyháztagsága a 2006. évi 1. jogszabály 8. §-a értelmében megszűnt${a.fogado ? `; a következő egyház közösségéhez csatlakozott: ${a.fogado}` : ""}.`,
-    ...(a.rendezveEvig ? [`Egyházfenntartói kötelezettségének ${a.rendezveEvig}. december 31-ig eleget tett, gyülekezetünk felé tartozása nincs.`] : []),
-    `Tagsága megszűnésével a tagsághoz kötött jogai is megszűntek. ${VAGYON.hu}`,
-    zaroMondat("hu", a, "megszűnési igazolást"),
-  ],
-  allampolgarsag: (a) => [
-    `Anyakönyveink alapján tisztelettel igazolom, hogy ${a.nev}, ${szulok("hu", a)} ${a.no ? "leánya" : "fia"} ${szemelyi("hu", a, false)}, a keresztség sákramentumában részesült ${helyIdo("hu", a.keresztHely, a.keresztDatum)}; keresztelési anyakönyvi száma: ${a.anyakonyviSzam || PONTOK}.`,
-    `Jelen igazolást az érintett kérésére, ${a.cel || "a magyar állampolgársággal kapcsolatos ügyintézés"} céljából állítottuk ki.`,
-  ],
-  ajanlolevel: (a) => [
-    `Alulírott, ${az(a.gyulekezet)} ${a.gyulekezet} lelkipásztora, szeretettel és tisztelettel ajánlom gyülekezetünk tagját: ${a.nev} ${szemelyi("hu", a, false)}.`,
-    ...(a.keresztDatum || a.konfDatum
-      ? [[a.keresztDatum && `Megkeresztelték ${ismert("hu", a.keresztHely, a.keresztDatum)}.`, a.konfDatum && `Konfirmációi fogadalmat tett ${ismert("hu", a.konfHely, a.konfDatum)}.`].filter(Boolean).join(" ")]
-      : []),
-    `Hitéletét és magatartását ismerve bizalommal ajánlom${a.cel ? ` (${a.cel})` : ""}. Kérem, fogadják szeretettel és nyújtsanak számára segítséget.`,
-    "Isten áldását kívánom életére és szolgálatára!",
-  ],
+  atiratkozas: (a) => ({
+    torzs: [
+      [
+        `Született ${napon(a.szulDatum, "hu")}${zar(a.szulHely)}.`,
+        a.keresztDatum && `Keresztség sákramentumában részesült ${napon(a.keresztDatum, "hu")}${zar(a.keresztHely, a.keresztSzam && `keresztelési anyakönyvi szám: ${a.keresztSzam}`)}.`,
+        a.keresztszulok && `Keresztszülei: ${a.keresztszulok.replace(/\.$/, "")}.`,
+        a.konfDatum && `Konfirmált ${napon(a.konfDatum, "hu")}${zar(a.konfHely, a.konfSzam && `konfirmációi anyakönyvi szám: ${a.konfSzam}`)}.`,
+        a.hazastars && `Házasságot kötött: ${a.hazastars}${zar(felsorol("hu", a.hazassagHely, a.hazassagDatum))}.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+      ...(a.rendezveEvig ? [`Gyülekezetünkben egyháztagsági kötelezettség${tobben(a) ? "üknek" : "ének"} eleget tett${tobben(a) ? "ek" : ""} ${a.rendezveEvig}. december 31-ig.`] : []),
+      `Tisztelettel kérem gyülekezeti közösségükbe befogadni és pásztorlásban részesíteni.`,
+    ].filter(Boolean),
+    zaras: [
+      `Jelen irat ${a.fogado ? `${az(a.fogado)} ${ragos(a.fogado, "be")}` : "az új gyülekezetbe"} való átiratkozást szolgálja.`,
+      tobben(a) ? "Isten áldása kísérje életüket, és legyen az őket befogadó gyülekezeten!" : "Isten áldása kísérje életét, és legyen az őt befogadó gyülekezeten!",
+    ],
+  }),
+  megszunes: (a) => ({
+    torzs: [
+      `${a.keresztDatum ? `akit megkereszteltek ${napon(a.keresztDatum, "hu")}${zar(a.keresztHely, a.keresztSzam && `keresztelési anyakönyvi szám: ${a.keresztSzam}`)}, ` : ""}${az(a.gyulekezet)} ${a.gyulekezet} tagjaként ${a.rendezveEvig ? "egyházi kötelezettségeit teljes mértékben teljesítette, és a gyülekezettel szemben tartozása vagy hátraléka nincs" : "volt nyilvántartva"}.`,
+      `Egyben megállapítható, hogy közösségünkben való tagságának megszűnésével lemond mindazokról a jogokról, amelyek a református egyház tagjaként megillették, és ezért ${az(a.gyulekezet)} ${a.gyulekezet} felé semmiféle követelést nem támaszthat.`,
+      `Testvéri tisztelettel kérjük ${a.fogado ? `${az(a.fogado)} ${a.fogado}` : "a befogadó közösség"} lelkipásztorát, fogadja őt szeretettel közösségébe, és családjával együtt gondozza ugyanazzal a lelkipásztori gondossággal és lelkiismeretességgel.`,
+    ],
+    zaras: [kiallitva("hu", a, "iratot")],
+  }),
+  allampolgarsag: (a) => ({
+    torzs: [`KERESZTSÉGBEN részesült ${napon(a.keresztDatum, "hu")}${zar(a.keresztHely, `KERESZTELÉSI ANYAKÖNYV: ${a.keresztSzam || a.anyakonyviSzam || PONTOK}`)}.`],
+    zaras: [`Jelen iratot fent említett kérésére állítottuk ki, amely ${a.cel || "a magyar állampolgárság megszerzését"} szolgálja.`],
+  }),
+  ajanlolevel: (a) => ({
+    torzs: [ajanloAdatok("hu", a), "Kérem, fogadják szeretettel és nyújtsanak számára segítséget."],
+    zaras: ["Isten áldása legyen rajta és a vele együtt munkálkodók életén!"],
+  }),
+  visszairatkozas: (a) => ({
+    torzs: [
+      multSzoveg("hu", a),
+      ...(a.indoklas ? [mondat(a.indoklas)] : []),
+      "Fenti döntésemet átgondoltam és megbántam, ezért lelkem békességét keresve konfirmációi bizonyságtételemet és fogadalmamat újból megerősítve tisztelettel kérem gyülekezeti közösségükbe visszafogadni.",
+    ],
+  }),
+  kiiratkozas: (a) => ({
+    torzs: [
+      `Tisztelettel kérem ${az(a.gyulekezet)} ${ragos(a.gyulekezet, "ből")} való kiírásomat.`,
+      `Kiiratkozásom oka: ${a.indoklas ? mondat(a.indoklas) : PONTOK + PONTOK}`,
+      `Tudatában vagyok annak, hogy ez által ${az(a.gyulekezet)} ${a.gyulekezet.replace(/Egyházközség$/, "Egyházban")} minden jogom érvényét veszítette.`,
+    ],
+  }),
+  kiteres: (a) => ({
+    torzs: [
+      `Tisztelettel kérem ${az(a.gyulekezet)} ${ragos(a.gyulekezet, "ből")} való kiírásomat, mivel a következő egyház közösségéhez csatlakozom: ${a.fogado || PONTOK}.`,
+      `Kiiratkozásom oka: ${a.indoklas ? mondat(a.indoklas) : PONTOK + PONTOK}`,
+      `Tudatában vagyok annak, hogy ez által ${az(a.gyulekezet)} ${a.gyulekezet.replace(/Egyházközség$/, "Egyházban")} minden jogom érvényét veszítette.`,
+    ],
+  }),
 };
 
 const RO: Record<Tipus, Keszito> = {
-  kereszteles: (a) => [
-    `Prin prezenta se adeverește că ${a.nev}, ${a.no ? "fiica" : "fiul"} lui ${szulok("ro", a)} ${szemelyi("ro", a, false)}, a primit taina Sfântului Botez în numele Tatălui, al Fiului și al Sfântului Duh ${helyIdo("ro", a.keresztHely, a.keresztDatum)}${a.keresztLelkesz ? `, oficiant: preot ${a.keresztLelkesz}` : ""}. Botezul este înregistrat în Registrul Botezaților al parohiei noastre${a.anyakonyviSzam ? ` sub nr. ${a.anyakonyviSzam}` : ""}.`,
-    ...(a.keresztszulok ? [`Nași de botez: ${a.keresztszulok.replace(/\.$/, "")}.`] : []),
-    zaroMondat("ro", a, "Prezenta adeverință de botez"),
-    "„Cine va crede și se va boteza va fi mântuit.” (Marcu 16,16) Dumnezeu să îl păstreze în legământul botezului!",
-  ],
-  konfirmacio: (a) => [
-    `Prin prezenta se adeverește că ${a.nev}, ${a.no ? "fiica" : "fiul"} lui ${szulok("ro", a)} ${szemelyi("ro", a, false)}, a depus mărturisirea de credință și făgăduința de confirmare după învățătura Bisericii Reformate ${helyIdo("ro", a.konfHely, a.konfDatum)}, devenind ${a.no ? "membră" : "membru"} cu drept de împărtășire al parohiei. Confirmarea este înregistrată în Registrul Confirmaților${a.anyakonyviSzam ? ` sub nr. ${a.anyakonyviSzam}` : ""}.`,
-    ...(a.keresztDatum ? [`Botezul: ${felsorol("ro", a.keresztHely, a.keresztDatum)}.`] : []),
-    zaroMondat("ro", a, "Prezenta adeverință de confirmare"),
-    "„Fii credincios până la moarte și îți voi da cununa vieții.” (Apocalipsa 2,10)",
-  ],
-  hazassag: (a) => [
-    `Prin prezenta se adeverește că ${a.nev} ${szemelyi("ro", a, false)} și ${a.hazastars || PONTOK} au depus jurământul de căsătorie înaintea lui Dumnezeu și a comunității, iar căsătoria lor a fost binecuvântată după rânduiala Bisericii Reformate ${helyIdo("ro", a.hazassagHely, a.hazassagDatum)}. Cununia religioasă este înregistrată în Registrul Căsătoriților al parohiei noastre${a.anyakonyviSzam ? ` sub nr. ${a.anyakonyviSzam}` : ""}.`,
-    zaroMondat("ro", a, "Prezenta adeverință de căsătorie"),
-    "„Ce a unit Dumnezeu, omul să nu despartă.” (Matei 19,6) Binecuvântarea lui Dumnezeu să le însoțească viața de familie!",
-  ],
-  egyhaztagsag: (a) => [
-    `Prin prezenta se adeverește că ${a.nev} ${szemelyi("ro", a, true)} este ${a.no ? "membră înregistrată" : "membru înregistrat"} în ${a.gyulekezet}, în sensul art. 3 din Statutul Bisericii Reformate din România.`,
-    ...(a.rendezveEvig ? [`Contribuția de întreținere a bisericii este achitată până la 31 decembrie ${a.rendezveEvig}.`] : []),
-    zaroMondat("ro", a, "Prezenta adeverință de apartenență"),
-    `Binecuvântarea lui Dumnezeu să ${a.no ? "o" : "îl"} însoțească!`,
-  ],
+  kereszteles: (a) => ({
+    torzs: [
+      `în data de ${napon(a.keresztDatum, "ro")} a fost botezat${a.no ? "ă" : ""} în numele Tatălui, al Fiului și al Sfântului Duh${keresztsegAdat("ro", a)} - botezul fiind înregistrat în Registrul Botezurilor sub numărul ${a.anyakonyviSzam || PONTOK}.`,
+    ],
+    zaras: [kiallitva("ro", a, "")],
+  }),
+  konfirmacio: (a) => ({
+    torzs: [
+      `în data de ${napon(a.konfDatum, "ro")} a depus mărturisirea de credință și a fost confirmat${a.no ? "ă" : ""}${konfAdat("ro", a)} - confirmarea fiind înregistrată în Registrul Confirmaților sub numărul ${a.anyakonyviSzam || PONTOK}.`,
+    ],
+    zaras: [kiallitva("ro", a, "")],
+  }),
+  hazassag: (a) => ({
+    torzs: [`s-au CĂSĂTORIT în Biserica Reformată la data de ${napon(a.hazassagDatum, "ro")}${hazassagAdat("ro", a)}.`],
+    zaras: [`Prezenta s-a eliberat la cererea susnumiților${a.cel ? ` pentru a servi la ${a.cel}` : ""}.`],
+  }),
+  egyhaztagsag: (a) => ({
+    torzs: [
+      tobben(a)
+        ? `sunt membri ai parohiei noastre${a.rendezveEvig ? ` și și-au îndeplinit obligațiile față de parohie până la data de 31.12.${a.rendezveEvig}` : ""}.`
+        : `este ${a.no ? "membră" : "membru"} al parohiei noastre${a.rendezveEvig ? ` și și-a îndeplinit obligațiile față de parohie până la data de 31.12.${a.rendezveEvig}` : ""}.`,
+    ],
+    zaras: [kiallitva("ro", a, "")],
+  }),
   temetes: (a) => {
     const kor = eletkorHalalkor(a.szulDatum, a.halalDatum);
-    return [
-      `Prin prezenta se adeverește că ${a.nev} ${szemelyi("ro", a, false)}${a.hazastars ? `, ${a.no ? "soția" : "soțul"} lui ${a.hazastars},` : ""} ${a.no ? "decedată" : "decedat"} la data de ${fmtDatum(a.halalDatum, "ro") || PONTOK}${kor !== null ? `, în vârstă de ${kor} de ani` : ""}, a fost ${a.no ? "înmormântată" : "înmormântat"} după rânduiala Bisericii Reformate ${helyIdo("ro", a.temeto, a.temetesDatum)}. Înmormântarea este înregistrată în Registrul Decedaților${a.anyakonyviSzam ? ` sub nr. ${a.anyakonyviSzam}` : ""}.`,
-      hozzatartozoZaro("ro", a),
-      "Odihnească-se în pace, memoria să-i fie binecuvântată!",
-    ];
+    return {
+      torzs: [
+        `decedat${a.no ? "ă" : ""} în data de ${napon(a.halalDatum, "ro")}${kor !== null ? `, la vârsta de ${kor}${kor % 100 >= 1 && kor % 100 <= 19 ? "" : " de"} ani` : ""}, a fost înmormântat${a.no ? "ă" : ""} în data de ${napon(a.temetesDatum, "ro")}${zar(a.temeto, a.sirhely && `mormânt: ${a.sirhely}`)} și s-a înregistrat sub numărul ${a.anyakonyviSzam || PONTOK}.`,
+      ],
+      zaras: [`Prezenta s-a eliberat la cererea familiei${a.cel ? ` pentru a servi la ${a.cel}` : ""}.`],
+    };
   },
-  atiratkozas: (a) => {
-    const egyutt = a.egyutt.map((r) => `${r.kapcsolat === "hazastars" ? (r.no ? "soția" : "soțul") : r.no ? "fiica" : "fiul"}: ${r.nev}`).join(", ");
-    return [
-      `Prin prezenta se adeverește că ${a.nev} ${szemelyi("ro", a, true)}${egyutt ? `, împreună cu ${egyutt},` : ""} ${egyutt ? "au fost membri" : a.no ? "a fost membră" : "a fost membru"} în ${a.gyulekezet}.${a.rendezveEvig ? ` Obligațiile față de parohie au fost îndeplinite până la 31 decembrie ${a.rendezveEvig}.` : ""}`,
-      ...(a.keresztDatum || a.konfDatum
-        ? [[a.keresztDatum && `Botez: ${felsorol("ro", a.keresztHely, a.keresztDatum)}.`, a.konfDatum && `Confirmare: ${felsorol("ro", a.konfHely, a.konfDatum)}.`].filter(Boolean).join(" ")]
-        : []),
-      "Transferul se face în temeiul § 9 din Legea bisericească nr. 1/2006 a Bisericii Reformate din România: credinciosul mutat definitiv devine, după șase săptămâni de domiciliere, membru al parohiei competente după noul domiciliu și contribuie acolo la susținerea bisericii începând cu anul următor mutării.",
-      `Vă rugăm frățește să binevoiți ${egyutt ? "a-i primi" : a.no ? "a o primi" : "a-l primi"} în comunitatea parohiei dumneavoastră, ${egyutt ? "a-i înscrie" : a.no ? "a o înscrie" : "a-l înscrie"} în evidențe și ${egyutt ? "a-i păstori" : a.no ? "a o păstori" : "a-l păstori"} cu grijă.`,
-      `Prezentul act de transfer servește la înscrierea în noua parohie${a.fogado ? ` (${a.fogado})` : ""}.`,
-      `Binecuvântarea lui Dumnezeu să ${egyutt ? "îi" : a.no ? "o" : "îl"} însoțească și să fie peste parohia primitoare!`,
-    ];
+  atiratkozas: (a) => ({
+    torzs: [
+      [
+        `S-a născut la data de ${napon(a.szulDatum, "ro")}${zar(a.szulHely)}.`,
+        a.keresztDatum && `A fost botezat${a.no ? "ă" : ""} la data de ${napon(a.keresztDatum, "ro")}${zar(a.keresztHely, a.keresztSzam && `Registrul Botezurilor nr. ${a.keresztSzam}`)}.`,
+        a.keresztszulok && `Nașii de botez: ${a.keresztszulok.replace(/\.$/, "")}.`,
+        a.konfDatum && `A fost confirmat${a.no ? "ă" : ""} la data de ${napon(a.konfDatum, "ro")}${zar(a.konfHely, a.konfSzam && `nr. matricol: ${a.konfSzam}`)}.`,
+        a.hazastars && `S-a căsătorit cu ${a.hazastars}${zar(felsorol("ro", a.hazassagHely, a.hazassagDatum))}.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+      ...(a.rendezveEvig ? [`${tobben(a) ? "Și-au" : "Și-a"} îndeplinit obligațiile față de parohia noastră până la data de 31.12.${a.rendezveEvig}.`] : []),
+      `Vă rugăm cu respect să binevoiți ${tobben(a) ? "a-i" : a.no ? "a o" : "a-l"} primi în comunitatea parohiei dumneavoastră și ${tobben(a) ? "a-i" : a.no ? "a o" : "a-l"} păstori.`,
+    ],
+    zaras: [`Prezentul act servește la transferul în ${a.fogado || "noua parohie"}.`, `Binecuvântarea lui Dumnezeu să ${tobben(a) ? "îi" : a.no ? "o" : "îl"} însoțească și să fie peste parohia primitoare!`],
+  }),
+  megszunes: (a) => {
+    const susnumit = a.no ? "susnumita" : "susnumitul";
+    return {
+      torzs: [
+        `${a.keresztDatum ? `botezat${a.no ? "ă" : ""} în data de ${napon(a.keresztDatum, "ro")} în numele Tatălui, al Fiului și al Sfântului Duh, botez înregistrat în Registrul Botezurilor sub numărul ${a.keresztSzam || PONTOK}, ` : ""}în calitate de ${a.no ? "membră" : "membru"} al ${a.gyulekezet.replace(/^Parohia/, "Parohiei").replace(/Reformată/, "Reformate")} ${a.rendezveEvig ? "și-a îndeplinit în întregime obligațiile ce îi reveneau față de parohie și nu are datorii sau restanțe față de aceasta" : "a fost înregistrat" + (a.no ? "ă" : "") + " în evidențele noastre"}.`,
+        `Totodată, se constată că, odată cu încetarea calității sale de membru al comunității noastre, ${susnumit} renunță la toate drepturile care îi reveneau în calitate de membru al bisericii reformate și, ca urmare, nu mai poate formula nicio pretenție față de ${a.gyulekezet}.`,
+        `Ne adresăm cu frățească rugăminte Preacucernicului Părinte paroh al ${/ortodo/i.test(a.fogado) ? "parohiei ortodoxe" : "parohiei"} în care ${susnumit} se va integra, ${a.no ? "să o primească cu dragoste în comunitatea sa și să o păstorească" : "să-l primească cu dragoste în comunitatea sa și să-l păstorească"}, împreună cu familia sa, cu aceeași grijă și conștiinciozitate pastorală.`,
+      ],
+      zaras: [kiallitva("ro", a, "")],
+    };
   },
-  visszairatkozas: (a) => [
-    `Am fost ${a.no ? "membră" : "membru"} în ${a.gyulekezet}, însă această calitate a încetat.${a.indoklas ? ` ${a.indoklas.replace(/\.$/, "")}.` : ""}`,
-    ...(a.keresztDatum || a.konfDatum
-      ? [[a.keresztDatum && `Botezul meu: ${felsorol("ro", a.keresztHely, a.keresztDatum)}.`, a.konfDatum && `Confirmarea mea: ${felsorol("ro", a.konfHely, a.konfDatum)}.`].filter(Boolean).join(" ")]
-      : []),
-    "Am reflectat asupra deciziei mele și vă rog respectuos să dispuneți reprimirea mea în rândul membrilor parohiei.",
-    "Am luat la cunoștință că, potrivit § 8 din Legea bisericească nr. 1/2006, revenirea se face pe baza unei declarații scrise, respectiv prin hotărârea consiliului presbiterial.",
-    "Mă angajez să îmi reafirm mărturisirea de credință și făgăduința în fața consiliului presbiterial, să trăiesc potrivit rânduielilor Bisericii Reformate, să particip la viața comunității și să achit contribuția de întreținere.",
-  ],
-  kiiratkozas: (a) => [
-    `Declar că renunț la calitatea de membru și vă rog respectuos să dispuneți radierea mea din evidența ${a.gyulekezet.replace(/^Parohia Reformată/, "Parohiei Reformate")}.${a.indoklas ? ` Motivul retragerii: ${a.indoklas.replace(/\.$/, "")}.` : ""}`,
-    "Am luat la cunoștință că, potrivit § 8 din Legea bisericească nr. 1/2006, calitatea mea de membru încetează prin această declarație scrisă, împreună cu drepturile prevăzute la § 12: dreptul de a alege și de a fi ales, dreptul de a solicita servicii religioase în calitate de membru și dreptul la protecția autorităților bisericești.",
-    VAGYON.ro,
-    "Fac această declarație din proprie voință, fără nicio constrângere.",
-  ],
-  kiteres: (a) => [
-    `Declar că părăsesc Biserica Reformată din România și trec în comunitatea următorului cult: ${a.fogado || PONTOK}. Vă rog să dispuneți radierea mea din evidența ${a.gyulekezet.replace(/^Parohia Reformată/, "Parohiei Reformate")}.${a.indoklas ? ` Motivul deciziei: ${a.indoklas.replace(/\.$/, "")}.` : ""}`,
-    "Iau această hotărâre în temeiul libertății religioase garantate de art. 2 alin. (1) din Legea nr. 489/2006 și o exprim în scris, potrivit § 8 din Legea bisericească nr. 1/2006.",
-    "Am luat la cunoștință că prin aceasta încetează calitatea mea de membru al Bisericii Reformate, împreună cu toate drepturile legate de aceasta (dreptul de a alege și de a fi ales, solicitarea de servicii religioase în calitate de membru).",
-    VAGYON.ro,
-    "Fac această declarație din proprie voință, fără nicio constrângere.",
-  ],
-  megszunes: (a) => [
-    `Prin prezenta se adeverește că ${a.nev} ${szemelyi("ro", a, true)} a fost ${a.no ? "membră" : "membru"} în ${a.gyulekezet}.${a.keresztDatum ? ` Botez: ${felsorol("ro", a.keresztHely, a.keresztDatum)}.` : ""}`,
-    `Calitatea de membru a încetat potrivit § 8 din Legea bisericească nr. 1/2006${a.fogado ? `; ${a.no ? "susnumita" : "susnumitul"} a trecut în comunitatea următorului cult: ${a.fogado}` : ""}.`,
-    ...(a.rendezveEvig ? [`${a.no ? "Susnumita" : "Susnumitul"} și-a îndeplinit obligațiile față de parohie până la 31 decembrie ${a.rendezveEvig} și nu are datorii față de aceasta.`] : []),
-    `Odată cu încetarea calității de membru, au încetat și drepturile legate de aceasta. ${VAGYON.ro}`,
-    zaroMondat("ro", a, "Prezenta adeverință privind încetarea calității de membru"),
-  ],
-  allampolgarsag: (a) => [
-    `Pe baza registrelor noastre se adeverește că ${a.nev}, ${a.no ? "fiica" : "fiul"} lui ${szulok("ro", a)} ${szemelyi("ro", a, false)}, a primit taina Sfântului Botez ${helyIdo("ro", a.keresztHely, a.keresztDatum)}; numărul din Registrul Botezaților: ${a.anyakonyviSzam || PONTOK}.`,
-    `Prezenta adeverință s-a eliberat la cererea ${a.no ? "susnumitei" : "susnumitului"}, pentru a-i servi la ${a.cel || "demersurile privind cetățenia maghiară"}.`,
-  ],
-  ajanlolevel: (a) => [
-    `Subsemnatul, preot paroh în ${a.gyulekezet}, recomand cu drag și cu respect pe ${a.no ? "membra" : "membrul"} parohiei noastre: ${a.nev} ${szemelyi("ro", a, false)}.`,
-    ...(a.keresztDatum || a.konfDatum
-      ? [[a.keresztDatum && `Botez: ${felsorol("ro", a.keresztHely, a.keresztDatum)}.`, a.konfDatum && `Confirmare: ${felsorol("ro", a.konfHely, a.konfDatum)}.`].filter(Boolean).join(" ")]
-      : []),
-    `Cunoscând viața de credință și conduita ${a.no ? "susnumitei" : "susnumitului"}, ${a.no ? "o" : "îl"} recomand cu încredere${a.cel ? ` (${a.cel})` : ""}. Vă rog să ${a.no ? "o" : "îl"} primiți cu dragoste și să ${a.no ? "o" : "îl"} sprijiniți.`,
-    "Binecuvântarea lui Dumnezeu să-i însoțească viața și slujirea!",
-  ],
+  allampolgarsag: (a) => ({
+    torzs: [
+      `în data de ${napon(a.keresztDatum, "ro")} a fost botezat${a.no ? "ă" : ""}${zar(a.keresztHely)} - botezul fiind înregistrat în Registrul Botezurilor sub numărul ${a.keresztSzam || a.anyakonyviSzam || PONTOK}.`,
+    ],
+    zaras: [kiallitva("ro", a, "", a.cel || "dobândirea cetățeniei maghiare")],
+  }),
+  ajanlolevel: (a) => ({
+    torzs: [ajanloAdatok("ro", a), `Vă rog să ${a.no ? "o" : "îl"} primiți cu dragoste și să ${a.no ? "o" : "îl"} sprijiniți.`],
+    zaras: [`Binecuvântarea lui Dumnezeu să fie peste viața ${a.no ? "ei" : "lui"} și a celor care vor lucra împreună cu ${a.no ? "ea" : "el"}!`],
+  }),
+  visszairatkozas: (a) => ({
+    torzs: [
+      multSzoveg("ro", a),
+      ...(a.indoklas ? [mondat(a.indoklas)] : []),
+      "Am chibzuit asupra hotărârii mele și o regret; de aceea, căutând pacea sufletului și întărind din nou mărturisirea de credință și făgăduința de la confirmare, vă rog cu respect să mă reprimiți în comunitatea parohiei.",
+    ],
+  }),
+  kiiratkozas: (a) => ({
+    torzs: [
+      `Vă rog cu respect să mă ștergeți din evidența ${a.gyulekezet.replace(/^Parohia/, "Parohiei").replace(/Reformată/, "Reformate")}.`,
+      `Motivul retragerii: ${a.indoklas ? mondat(a.indoklas) : PONTOK + PONTOK}`,
+      "Sunt conștient(ă) că prin aceasta îmi pierd toate drepturile în Biserica Reformată.",
+    ],
+  }),
+  kiteres: (a) => ({
+    torzs: [
+      `Vă rog cu respect să mă ștergeți din evidența ${a.gyulekezet.replace(/^Parohia/, "Parohiei").replace(/Reformată/, "Reformate")}, deoarece trec în următoarea comunitate religioasă: ${a.fogado || PONTOK}.`,
+      `Motivul retragerii: ${a.indoklas ? mondat(a.indoklas) : PONTOK + PONTOK}`,
+      "Sunt conștient(ă) că prin aceasta îmi pierd toate drepturile în Biserica Reformată.",
+    ],
+  }),
 };
 
 const EN: Record<Tipus, Keszito> = {
-  kereszteles: (a) => [
-    `This is to certify that ${a.nev}, ${a.no ? "daughter" : "son"} of ${szulok("en", a)} ${szemelyi("en", a, false)}, received the sacrament of Holy Baptism in the name of the Father, the Son and the Holy Spirit ${helyIdo("en", a.keresztHely, a.keresztDatum)}${a.keresztLelkesz ? `, administered by the Reverend ${a.keresztLelkesz}` : ""}. The baptism is recorded in the Register of Baptisms of our congregation${a.anyakonyviSzam ? ` under entry no. ${a.anyakonyviSzam}` : ""}.`,
-    ...(a.keresztszulok ? [`Godparents: ${a.keresztszulok.replace(/\.$/, "")}.`] : []),
-    zaroMondat("en", a, "certificate of baptism"),
-    "\"He that believeth and is baptized shall be saved.\" (Mark 16:16)",
-  ],
-  konfirmacio: (a) => [
-    `This is to certify that ${a.nev}, ${a.no ? "daughter" : "son"} of ${szulok("en", a)} ${szemelyi("en", a, false)}, made a public profession of faith and the vow of confirmation according to the teaching of the Reformed Church ${helyIdo("en", a.konfHely, a.konfDatum)}, and was thereby received as a communicant member. The confirmation is recorded in the Register of Confirmations${a.anyakonyviSzam ? ` under entry no. ${a.anyakonyviSzam}` : ""}.`,
-    ...(a.keresztDatum ? [`Baptism: ${felsorol("en", a.keresztHely, a.keresztDatum)}.`] : []),
-    zaroMondat("en", a, "certificate of confirmation"),
-    "\"Be thou faithful unto death, and I will give thee a crown of life.\" (Revelation 2:10)",
-  ],
-  hazassag: (a) => [
-    `This is to certify that ${a.nev} ${szemelyi("en", a, false)} and ${a.hazastars || PONTOK} exchanged their marriage vows before God and the congregation, and their marriage was blessed according to the order of the Reformed Church ${helyIdo("en", a.hazassagHely, a.hazassagDatum)}. The marriage is recorded in the Register of Marriages of our congregation${a.anyakonyviSzam ? ` under entry no. ${a.anyakonyviSzam}` : ""}.`,
-    zaroMondat("en", a, "certificate of marriage"),
-    "\"What therefore God hath joined together, let not man put asunder.\" (Matthew 19:6)",
-  ],
-  egyhaztagsag: (a) => [
-    `This is to certify that ${a.nev} ${szemelyi("en", a, true)} is a registered member of the ${a.gyulekezet} within the meaning of Article 3 of the Statute of the Reformed Church in Romania.`,
-    ...(a.rendezveEvig ? [`Church membership dues are paid up to 31 December ${a.rendezveEvig}.`] : []),
-    zaroMondat("en", a, "certificate of membership"),
-    "May God's blessing be upon this life.",
-  ],
+  kereszteles: (a) => ({
+    torzs: [
+      `was baptised in the name of the Father, the Son and the Holy Spirit on ${napon(a.keresztDatum, "en")}${keresztsegAdat("en", a)}, as recorded in our Register of Baptisms under no. ${a.anyakonyviSzam || PONTOK}.`,
+    ],
+    zaras: [kiallitva("en", a, "")],
+  }),
+  konfirmacio: (a) => ({
+    torzs: [
+      `made a public profession of faith and was confirmed on ${napon(a.konfDatum, "en")}${konfAdat("en", a)}, as recorded in our Register of Confirmations under no. ${a.anyakonyviSzam || PONTOK}.`,
+    ],
+    zaras: [kiallitva("en", a, "")],
+  }),
+  hazassag: (a) => ({
+    torzs: [`were MARRIED in the Reformed Church on ${napon(a.hazassagDatum, "en")}${hazassagAdat("en", a)}.`],
+    zaras: [`This certificate is issued at the request of the persons named above${a.cel ? `, for the purpose of ${a.cel}` : ""}.`],
+  }),
+  egyhaztagsag: (a) => ({
+    torzs: [
+      `${tobben(a) ? "are members" : "is a member"} of our congregation${a.rendezveEvig ? ` and ${tobben(a) ? "have" : "has"} met all membership obligations up to 31 December ${a.rendezveEvig}` : ""}.`,
+    ],
+    zaras: [kiallitva("en", a, "")],
+  }),
   temetes: (a) => {
     const kor = eletkorHalalkor(a.szulDatum, a.halalDatum);
-    return [
-      `This is to certify that ${a.nev} ${szemelyi("en", a, false)}${a.hazastars ? `, spouse of ${a.hazastars}` : ""}, who died on ${fmtDatum(a.halalDatum, "en") || PONTOK}${kor !== null ? ` at the age of ${kor}` : ""}, was buried according to the rites of the Reformed Church ${helyIdo("en", a.temeto, a.temetesDatum)}. The funeral is recorded in the Register of Burials${a.anyakonyviSzam ? ` under entry no. ${a.anyakonyviSzam}` : ""}.`,
-      hozzatartozoZaro("en", a),
-      "May they rest in peace; their memory be blessed.",
-    ];
+    return {
+      torzs: [
+        `died on ${napon(a.halalDatum, "en")}${kor !== null ? ` at the age of ${kor}` : ""} and was buried on ${napon(a.temetesDatum, "en")}${zar(a.temeto, a.sirhely && `grave: ${a.sirhely}`)}, as recorded in our Register of Burials under no. ${a.anyakonyviSzam || PONTOK}.`,
+      ],
+      zaras: [`This certificate is issued at the request of the family${a.cel ? `, for the purpose of ${a.cel}` : ""}.`],
+    };
   },
-  atiratkozas: (a) => {
-    const egyutt = a.egyutt.map((r) => `${r.kapcsolat === "hazastars" ? (r.no ? "wife" : "husband") : r.no ? "daughter" : "son"}: ${r.nev}`).join(", ");
-    return [
-      `This is to certify that ${a.nev} ${szemelyi("en", a, true)}${egyutt ? `, together with ${egyutt},` : ""} ${egyutt ? "were members" : "was a member"} of the ${a.gyulekezet}.${a.rendezveEvig ? ` All membership obligations were met up to 31 December ${a.rendezveEvig}.` : ""}`,
-      ...(a.keresztDatum || a.konfDatum
-        ? [[a.keresztDatum && `Baptism: ${felsorol("en", a.keresztHely, a.keresztDatum)}.`, a.konfDatum && `Confirmation: ${felsorol("en", a.konfHely, a.konfDatum)}.`].filter(Boolean).join(" ")]
-        : []),
-      "The transfer is made under section 9 of Act no. 1/2006 of the Reformed Church in Romania: a member who has moved permanently belongs, after six weeks of residence, to the congregation of the new domicile and contributes there from the following year.",
-      `We kindly ask you to receive ${egyutt ? "them" : a.no ? "her" : "him"} into the fellowship of your congregation, to enter ${egyutt ? "them" : a.no ? "her" : "him"} in your records and to provide pastoral care.`,
-      `This letter of transfer serves for registration with ${a.fogado || "the new congregation"}.`,
-      `May God's blessing accompany ${egyutt ? "them" : a.no ? "her" : "him"} and rest upon the receiving congregation.`,
-    ];
-  },
-  visszairatkozas: (a) => [
-    `I was previously a member of the ${a.gyulekezet}, and my membership ended.${a.indoklas ? ` ${a.indoklas.replace(/\.$/, "")}.` : ""}`,
-    ...(a.keresztDatum || a.konfDatum
-      ? [[a.keresztDatum && `My baptism: ${felsorol("en", a.keresztHely, a.keresztDatum)}.`, a.konfDatum && `My confirmation: ${felsorol("en", a.konfHely, a.konfDatum)}.`].filter(Boolean).join(" ")]
-      : []),
-    "I have reconsidered my decision and respectfully request to be readmitted as a member of the congregation.",
-    "I understand that under section 8 of Act no. 1/2006 of the Reformed Church in Romania, return takes place on the basis of a written declaration and by decision of the presbytery.",
-    "I undertake to reaffirm my confession of faith and vow before the presbytery, to live according to the order of the Reformed Church, to take part in congregational life and to pay the membership dues.",
-  ],
-  kiiratkozas: (a) => [
-    `I hereby resign my church membership and respectfully request that my name be removed from the register of the ${a.gyulekezet}.${a.indoklas ? ` Reason for withdrawal: ${a.indoklas.replace(/\.$/, "")}.` : ""}`,
-    "I understand that under section 8 of Act no. 1/2006 of the Reformed Church in Romania my membership ends by this written declaration, together with my right to vote and stand for church office and to request church services as a member.",
-    VAGYON.en,
-    "I make this declaration of my own free will, without any pressure.",
-  ],
-  kiteres: (a) => [
-    `I hereby declare that I am leaving the Reformed Church in Romania and joining the following denomination: ${a.fogado || PONTOK}. I request that my name be removed from the register of the ${a.gyulekezet}.${a.indoklas ? ` Reason: ${a.indoklas.replace(/\.$/, "")}.` : ""}`,
-    "I take this decision in exercise of the religious freedom guaranteed by Article 2(1) of Romanian Law no. 489/2006, and state it in writing as required by section 8 of Act no. 1/2006 of the Reformed Church in Romania.",
-    "I understand that my membership of the Reformed Church thereby ends, together with all rights attached to it.",
-    VAGYON.en,
-    "I make this declaration of my own free will, without any pressure.",
-  ],
-  megszunes: (a) => [
-    `This is to certify that ${a.nev} ${szemelyi("en", a, true)} was a member of the ${a.gyulekezet}.${a.keresztDatum ? ` Baptism: ${felsorol("en", a.keresztHely, a.keresztDatum)}.` : ""}`,
-    `The membership has ended under section 8 of Act no. 1/2006 of the Reformed Church in Romania${a.fogado ? `; the person has joined the following denomination: ${a.fogado}` : ""}.`,
-    ...(a.rendezveEvig ? [`All obligations towards the congregation were met up to 31 December ${a.rendezveEvig}.`] : []),
-    `The rights attached to membership ended with it. ${VAGYON.en}`,
-    zaroMondat("en", a, "certificate of termination of membership"),
-  ],
-  allampolgarsag: (a) => [
-    `According to our registers, this is to certify that ${a.nev}, ${a.no ? "daughter" : "son"} of ${szulok("en", a)} ${szemelyi("en", a, false)}, received the sacrament of Holy Baptism ${helyIdo("en", a.keresztHely, a.keresztDatum)}; entry in the Register of Baptisms: ${a.anyakonyviSzam || PONTOK}.`,
-    `This certificate is issued at the request of the person concerned, for the purpose of ${a.cel || "Hungarian citizenship proceedings"}.`,
-  ],
-  ajanlolevel: (a) => [
-    `As minister of the ${a.gyulekezet}, I warmly and respectfully recommend a member of our congregation: ${a.nev} ${szemelyi("en", a, false)}.`,
-    ...(a.keresztDatum || a.konfDatum
-      ? [[a.keresztDatum && `Baptism: ${felsorol("en", a.keresztHely, a.keresztDatum)}.`, a.konfDatum && `Confirmation: ${felsorol("en", a.konfHely, a.konfDatum)}.`].filter(Boolean).join(" ")]
-      : []),
-    `Knowing ${a.no ? "her" : "his"} life of faith and conduct, I recommend ${a.no ? "her" : "him"} with confidence${a.cel ? ` (${a.cel})` : ""}. Please receive ${a.no ? "her" : "him"} kindly and offer your support.`,
-    "May God bless this life and service.",
-  ],
+  atiratkozas: (a) => ({
+    torzs: [
+      [
+        `Born on ${napon(a.szulDatum, "en")}${zar(a.szulHely)}.`,
+        a.keresztDatum && `Baptised on ${napon(a.keresztDatum, "en")}${zar(a.keresztHely, a.keresztSzam && `register no. ${a.keresztSzam}`)}.`,
+        a.keresztszulok && `Godparents: ${a.keresztszulok.replace(/\.$/, "")}.`,
+        a.konfDatum && `Confirmed on ${napon(a.konfDatum, "en")}${zar(a.konfHely, a.konfSzam && `register no. ${a.konfSzam}`)}.`,
+        a.hazastars && `Married ${a.hazastars}${zar(felsorol("en", a.hazassagHely, a.hazassagDatum))}.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+      ...(a.rendezveEvig ? [`All membership obligations towards our congregation were met up to 31 December ${a.rendezveEvig}.`] : []),
+      `We kindly ask you to receive ${tobben(a) ? "them" : a.no ? "her" : "him"} into your congregation and to provide pastoral care.`,
+    ],
+    zaras: [`This letter serves for transfer to ${a.fogado || "the new congregation"}.`, `May God's blessing be with ${tobben(a) ? "them" : a.no ? "her" : "him"} and with the receiving congregation.`],
+  }),
+  megszunes: (a) => ({
+    torzs: [
+      `${a.keresztDatum ? `baptised on ${napon(a.keresztDatum, "en")}${zar(a.keresztSzam && `register no. ${a.keresztSzam}`)}, ` : ""}${a.rendezveEvig ? "as a member of our congregation has fully met all obligations towards it and has no debts or arrears" : "was registered as a member of our congregation"}.`,
+      `With the end of this membership, ${a.no ? "she" : "he"} gives up all rights enjoyed as a member of the Reformed Church and may therefore make no claim against the ${a.gyulekezet}.`,
+      `We fraternally ask the minister of ${a.fogado || "the receiving community"} to welcome ${a.no ? "her" : "him"} with love and to care for ${a.no ? "her" : "him"} and the family with the same pastoral attention.`,
+    ],
+    zaras: [kiallitva("en", a, "")],
+  }),
+  allampolgarsag: (a) => ({
+    torzs: [`was BAPTISED on ${napon(a.keresztDatum, "en")}${zar(a.keresztHely, `REGISTER OF BAPTISMS: ${a.keresztSzam || a.anyakonyviSzam || PONTOK}`)}.`],
+    zaras: [kiallitva("en", a, "", a.cel || "obtaining Hungarian citizenship")],
+  }),
+  ajanlolevel: (a) => ({
+    torzs: [ajanloAdatok("en", a), `Please receive ${a.no ? "her" : "him"} kindly and offer your support.`],
+    zaras: [`May God bless ${a.no ? "her" : "him"} and all who will work alongside ${a.no ? "her" : "him"}.`],
+  }),
+  visszairatkozas: (a) => ({
+    torzs: [
+      multSzoveg("en", a),
+      ...(a.indoklas ? [mondat(a.indoklas)] : []),
+      "I have reconsidered my decision and regret it; seeking peace of soul and reaffirming my profession of faith and confirmation vow, I respectfully ask to be readmitted to your congregation.",
+    ],
+  }),
+  kiiratkozas: (a) => ({
+    torzs: [
+      `I respectfully ask to be removed from the register of the ${a.gyulekezet}.`,
+      `Reason for withdrawal: ${a.indoklas ? mondat(a.indoklas) : PONTOK + PONTOK}`,
+      "I am aware that I thereby lose all my rights in the Reformed Church.",
+    ],
+  }),
+  kiteres: (a) => ({
+    torzs: [
+      `I respectfully ask to be removed from the register of the ${a.gyulekezet}, as I am joining the following religious community: ${a.fogado || PONTOK}.`,
+      `Reason for withdrawal: ${a.indoklas ? mondat(a.indoklas) : PONTOK + PONTOK}`,
+      "I am aware that I thereby lose all my rights in the Reformed Church.",
+    ],
+  }),
 };
 
-export function igazolasSzoveg(tipus: Tipus, nyelv: Nyelv, adat: IgazolasAdat): string {
-  const szoveg = { hu: HU, ro: RO, en: EN }[nyelv][tipus](adat).join("\n\n");
-  return szoveg.charAt(0).toUpperCase() + szoveg.slice(1);
+/** A fajtára jellemző törzsszöveg és a záró rész (mindkettő szabadon szerkeszthető a felületen). */
+export function igazolasSzoveg(tipus: Tipus, nyelv: Nyelv, adat: IgazolasAdat): { torzs: string; zaras: string } {
+  const b = { hu: HU, ro: RO, en: EN }[nyelv][tipus](adat);
+  return { torzs: b.torzs.filter(Boolean).join("\n\n"), zaras: (b.zaras ?? []).join("\n\n") };
+}
+
+// ---- Vonatkozó egyházi jogszabályok (az egyház törvénytárából; állami törvényt szándékosan nem idézünk) ----
+
+type Jog = "s3" | "j8tag" | "j8irat" | "j9" | "j10" | "j11" | "j12jog" | "j12kot" | "j18" | "j56";
+
+const JOG: Record<Nyelv, Record<Jog, string>> = {
+  hu: {
+    s3: "Egyházalkotmány 3. §: az egyház tagja, aki részesült a keresztségben, reformátusnak vallja magát, valamelyik református egyházközség nyilvántartott tagja, és elfogadja az egyház hitvallásait és törvényeit.",
+    j8tag: "2006. évi 1. jogszabály 8. §: az egyháztag a lakóhelye szerinti egyházközséghez tartozik; a tagság szabályszerű kitéréssel, lemondással vagy fegyelmi kizárással szűnik meg.",
+    j8irat: "2006. évi 1. jogszabály 8. §: a kitérés és az egyházba való áttérés írásos nyilatkozat alapján, vagy a presbitériumi vizsgálatot követő határozat szerint történik.",
+    j9: "2006. évi 1. jogszabály 9. §: a véglegesen más egyházközség területére költöző egyháztag köteles kijelentkezni, majd az új egyházközségbe bejelentkezni; hathetes helybenlakás után annak tagja.",
+    j10: "2006. évi 1. jogszabály 10. §: aki más református egyházközségben is viseli az egyházi terheket, mindegyikben gyakorolhatja a tagsági jogokat, de választhatósági joga csak egyben van.",
+    j11: "2006. évi 1. jogszabály 11. §: a megkeresztelt tagok kétéves előkészítés után, legkorábban 14 évesen konfirmálnak; a konfirmáltak úrvacsoravételre jogosultak.",
+    j12jog: "2006. évi 1. jogszabály 12. § a)–c): az egyháztag joga a választói és választhatósági jog (konfirmált, 18 éves, a közteherviselésben részt vevő tagnak), bármely egyházi szolgálat igénybevétele és az egyházi hatóságok védelme.",
+    j12kot: "2006. évi 1. jogszabály 12. § d)–i): az egyháztag kötelessége többek között a keresztelési, konfirmálási, esketési és temetési szolgálatok igénybevétele, gyermekei vallásos neveléséről való gondoskodás és a közterhek viselése.",
+    j18: "2006. évi 1. jogszabály 18. § d): a lelkipásztor vezeti az egyházi anyakönyveket és nyilvántartásokat, és azokból kérésre egyházi ügyben vagy magánhasználatra kivonatot készít.",
+    j56: "2006. évi 1. jogszabály 56. § n): a presbitérium gondoskodik a hívek eltemetésére alkalmas temetőhelyről, és a saját temető használatáról szabályrendeletet alkot.",
+  },
+  ro: {
+    s3: "Statutul Bisericii Reformate, art. 3: membru este cel botezat, care se declară reformat, este înregistrat într-o parohie reformată și acceptă mărturisirile de credință și legile Bisericii.",
+    j8tag: "Legea bisericească nr. 1/2006, art. 8: credinciosul aparține parohiei de la domiciliu; calitatea de membru încetează prin trecere la alt cult, renunțare sau excludere disciplinară.",
+    j8irat: "Legea bisericească nr. 1/2006, art. 8: părăsirea Bisericii și trecerea în Biserică se fac pe baza unei declarații scrise sau prin hotărârea prezbiteriului în urma cercetării.",
+    j9: "Legea bisericească nr. 1/2006, art. 9: cel care se mută definitiv în altă parohie are obligația de a se retrage din parohia anterioară și de a se înscrie în cea nouă; devine membru după șase săptămâni.",
+    j10: "Legea bisericească nr. 1/2006, art. 10: cel care contribuie și în altă parohie reformată își poate exercita drepturile în fiecare, dar este eligibil numai într-una.",
+    j11: "Legea bisericească nr. 1/2006, art. 11: membrii botezați sunt confirmați după doi ani de pregătire, cel mai devreme la 14 ani; cei confirmați pot lua Cina Domnului.",
+    j12jog: "Legea bisericească nr. 1/2006, art. 12 lit. a)–c): membrul are drept de a alege și de a fi ales (confirmat, major, contribuabil), de a solicita orice slujbă și de a fi ocrotit de autoritățile bisericești.",
+    j12kot: "Legea bisericească nr. 1/2006, art. 12 lit. d)–i): membrul are, între altele, datoria de a solicita slujbele de botez, confirmare, cununie și înmormântare, de a-și educa religios copiii și de a contribui.",
+    j18: "Legea bisericească nr. 1/2006, art. 18 lit. d): preotul ține registrele matricole și evidențele parohiei și eliberează la cerere extrase din acestea.",
+    j56: "Legea bisericească nr. 1/2006, art. 56 lit. n): prezbiteriul asigură loc de înmormântare credincioșilor și reglementează folosirea cimitirului propriu.",
+  },
+  en: {
+    s3: "Church Constitution, art. 3: a member is a baptised person who professes the Reformed faith, is registered with a Reformed congregation and accepts the confessions and laws of the Church.",
+    j8tag: "Church Law 1/2006, §8: a member belongs to the congregation of the place of residence; membership ends by leaving for another denomination, by resignation or by disciplinary exclusion.",
+    j8irat: "Church Law 1/2006, §8: leaving the Church and joining it take place by written declaration, or by decision of the presbytery after examination.",
+    j9: "Church Law 1/2006, §9: a member moving permanently elsewhere must deregister and register with the new congregation, becoming its member after six weeks of residence.",
+    j10: "Church Law 1/2006, §10: a member who also contributes to another Reformed congregation may exercise rights in each, but may be elected in only one.",
+    j11: "Church Law 1/2006, §11: baptised members are confirmed after two years of preparation, at the earliest at 14; confirmed members may take Holy Communion.",
+    j12jog: "Church Law 1/2006, §12 a)–c): a member may vote and stand for office (if confirmed, adult and contributing), request any church service and seek the protection of church authorities.",
+    j12kot: "Church Law 1/2006, §12 d)–i): a member's duties include seeking baptism, confirmation, marriage and burial services, the religious upbringing of children and contributing to the church.",
+    j18: "Church Law 1/2006, §18 d): the minister keeps the church registers and issues extracts from them on request.",
+    j56: "Church Law 1/2006, §56 n): the presbytery provides burial places for members and regulates the use of its own cemetery.",
+  },
+};
+
+const JOG_TIPUS: Record<Tipus, Jog[]> = {
+  kereszteles: ["s3", "j12kot", "j18"],
+  konfirmacio: ["j11", "j12jog", "j18"],
+  hazassag: ["j12jog", "j12kot", "j18"],
+  egyhaztagsag: ["s3", "j8tag", "j10", "j12jog", "j12kot"],
+  temetes: ["j12jog", "j56", "j18"],
+  atiratkozas: ["j8tag", "j9", "j12jog", "j18"],
+  visszairatkozas: ["s3", "j8irat", "j12jog", "j12kot"],
+  kiiratkozas: ["j8tag", "j8irat", "j12jog"],
+  kiteres: ["j8tag", "j8irat", "j12jog"],
+  megszunes: ["j8tag", "j8irat", "j12jog", "j18"],
+  allampolgarsag: ["s3", "j18"],
+  ajanlolevel: ["s3", "j12jog"],
+};
+
+export const jogszabalyok = (tipus: Tipus, nyelv: Nyelv): string[] => JOG_TIPUS[tipus].map((k) => JOG[nyelv][k]);
+
+/** Az ajánlólevél folytatása a név után: születés, keresztelés, konfirmáció egy mondatban ("aki … született, …"). */
+function ajanloAdatok(nyelv: Nyelv, a: IgazolasAdat): string {
+  const reszlet = (hely: string, szam: string, lelkesz: string) => {
+    const r = [
+      hely,
+      szam && `${{ hu: "anyakönyvi szám", ro: "nr. matricol", en: "register no." }[nyelv]}: ${szam}`,
+      lelkesz && `${{ hu: "lelkipásztor", ro: "preot", en: "minister" }[nyelv]}: ${lelkesz}`,
+    ].filter(Boolean);
+    return r.length ? ` (${r.join("; ")})` : "";
+  };
+  const d = (iso: string) => fmtDatum(iso, nyelv) || PONTOK;
+  const vegzodes = a.no ? "ă" : "";
+  const esemenyek = {
+    hu: [
+      `${d(a.szulDatum)} napján született${reszlet(a.szulHely, "", "")}`,
+      a.keresztDatum && `${d(a.keresztDatum)} napján keresztségben részesült${reszlet(a.keresztHely, a.keresztSzam, a.keresztLelkesz)}`,
+      a.konfDatum && `${d(a.konfDatum)} napján Isten és a gyülekezet színe előtt hitéről fogadalmat tett (konfirmált)${reszlet(a.konfHely, a.konfSzam, a.konfLelkesz)}`,
+    ],
+    ro: [
+      `s-a născut la data de ${d(a.szulDatum)}${reszlet(a.szulHely, "", "")}`,
+      a.keresztDatum && `a fost botezat${vegzodes} la data de ${d(a.keresztDatum)}${reszlet(a.keresztHely, a.keresztSzam, a.keresztLelkesz)}`,
+      a.konfDatum && `a depus mărturisirea de credință (confirmare) la data de ${d(a.konfDatum)}${reszlet(a.konfHely, a.konfSzam, a.konfLelkesz)}`,
+    ],
+    en: [
+      `was born on ${d(a.szulDatum)}${reszlet(a.szulHely, "", "")}`,
+      a.keresztDatum && `was baptised on ${d(a.keresztDatum)}${reszlet(a.keresztHely, a.keresztSzam, a.keresztLelkesz)}`,
+      a.konfDatum && `made a public profession of faith (confirmation) on ${d(a.konfDatum)}${reszlet(a.konfHely, a.konfSzam, a.konfLelkesz)}`,
+    ],
+  }[nyelv].filter((x): x is string => !!x);
+  const es = { hu: " és ", ro: " și ", en: " and " }[nyelv];
+  const lista = esemenyek.length > 1 ? `${esemenyek.slice(0, -1).join(", ")}${es}${esemenyek[esemenyek.length - 1]}` : esemenyek[0];
+  return `${{ hu: "aki", ro: "care", en: "who" }[nyelv]} ${lista}.`;
+}
+
+const TISZTSEG_NEV: Record<string, Record<Nyelv, string>> = {
+  PRESBITER: { hu: "presbiter", ro: "presbiter", en: "presbyter" },
+  POTPRESBITER: { hu: "pótpresbiter", ro: "presbiter supleant", en: "substitute presbyter" },
+  GONDNOK: { hu: "gondnok", ro: "curator", en: "churchwarden" },
+  FOGONDNOK: { hu: "főgondnok", ro: "prim-curator", en: "chief churchwarden" },
+  NOSZOVETSEGI_TAG: { hu: "nőszövetségi tag", ro: "membră a Uniunii Femeilor", en: "member of the Women's Association" },
+  NOSZOVETSEGI_ELNOK: { hu: "a nőszövetség elnöke", ro: "președinta Uniunii Femeilor", en: "president of the Women's Association" },
+};
+
+/** A leggyakoribb felekezetnevek fordítása; ami nincs a listában, úgy marad, ahogy rögzítették. */
+function vallasNev(vallas: string, nyelv: Nyelv): string {
+  if (nyelv === "hu") return vallas;
+  const k = vallas.trim().toLowerCase();
+  const talalat = [
+    [/^reform/, "reformată", "Reformed"],
+    [/ortodo/, "ortodoxă", "Orthodox"],
+    [/görög.?katol/, "greco-catolică", "Greek Catholic"],
+    [/katol/, "romano-catolică", "Roman Catholic"],
+    [/baptist/, "baptistă", "Baptist"],
+    [/pünkösd/, "penticostală", "Pentecostal"],
+    [/unit[áa]r/, "unitariană", "Unitarian"],
+    [/evang/, "evanghelică", "Lutheran"],
+  ].find(([r]) => (r as RegExp).test(k));
+  return talalat ? String(talalat[nyelv === "ro" ? 1 : 2]) : vallas;
+}
+
+export interface AdatSor {
+  kulcs: string;
+  felirat: string;
+  ertek: string;
+}
+
+const FELIRAT: Record<Nyelv, Record<string, string>> = {
+  hu: { telefon: "Telefonszáma", vallas: "Vallása", csaladiAllapot: "Családi állapota", foglalkozas: "Foglalkozása", vegzettseg: "Iskolai végzettsége", tisztseg: "Egyházi tisztsége", kereszteles: "Keresztelése", keresztszulok: "Keresztszülei", konfirmacio: "Konfirmációja", hazassag: "Házasságkötése", gyermekek: "Gyermekei", testverek: "Testvérei", halal: "Elhalálozása", halalOka: "Halál oka", temetes: "Temetése", koltozes: "Költözései", befizetes: "Utolsó befizetése", tartozas: "Tartozása", adomany: "Adományai" },
+  ro: { telefon: "Telefon", vallas: "Religia", csaladiAllapot: "Starea civilă", foglalkozas: "Ocupația", vegzettseg: "Studii", tisztseg: "Funcția bisericească", kereszteles: "Botezul", keresztszulok: "Nașii de botez", konfirmacio: "Confirmarea", hazassag: "Cununia", gyermekek: "Copiii", testverek: "Frați și surori", halal: "Data decesului", halalOka: "Cauza decesului", temetes: "Înmormântarea", koltozes: "Mutări", befizetes: "Ultima contribuție achitată", tartozas: "Restanțe", adomany: "Donații" },
+  en: { telefon: "Telephone", vallas: "Religion", csaladiAllapot: "Marital status", foglalkozas: "Occupation", vegzettseg: "Education", tisztseg: "Church office", kereszteles: "Baptism", keresztszulok: "Godparents", konfirmacio: "Confirmation", hazassag: "Marriage", gyermekek: "Children", testverek: "Siblings", halal: "Date of death", halalOka: "Cause of death", temetes: "Burial", koltozes: "Moves", befizetes: "Last contribution paid", tartozas: "Arrears", adomany: "Donations" },
+};
+
+const CSALADI_ALLAPOT: Record<string, Record<Nyelv, [string, string]>> = {
+  // [férfi, nő]
+  NOTLEN_HAJADON: { hu: ["nőtlen", "hajadon"], ro: ["necăsătorit", "necăsătorită"], en: ["single", "single"] },
+  HAZAS: { hu: ["házas", "házas"], ro: ["căsătorit", "căsătorită"], en: ["married", "married"] },
+  OZVEGY: { hu: ["özvegy", "özvegy"], ro: ["văduv", "văduvă"], en: ["widowed", "widowed"] },
+  ELVALT: { hu: ["elvált", "elvált"], ro: ["divorțat", "divorțată"], en: ["divorced", "divorced"] },
+};
+
+/** A nyilvántartásban elérhető többi adat; amit a törzsszöveg már kimond, az kimarad. */
+export function adatSorok(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): AdatSor[] {
+  const penz = (n: number) => `${n} ${{ hu: "lej", ro: "lei", en: "RON" }[nyelv]}`;
+  const cimke = (k: "szam" | "lelkesz" | "tanuk" | "vege" | "korabbi") =>
+    ({
+      szam: { hu: "anyakönyvi szám", ro: "nr. matricol", en: "register no." },
+      lelkesz: { hu: "lelkipásztor", ro: "preot", en: "minister" },
+      tanuk: { hu: "tanúk", ro: "martori", en: "witnesses" },
+      vege: { hu: "megszűnt", ro: "încetată", en: "ended" },
+      korabbi: { hu: "korábban", ro: "anterior", en: "formerly" },
+    })[k][nyelv];
+  const reszletes = (hely: string, datum: string, szam: string, lelkesz: string) =>
+    [felsorol(nyelv, hely, datum), szam && `${cimke("szam")}: ${szam}`, lelkesz && `${cimke("lelkesz")}: ${lelkesz}`].filter(Boolean).join("; ");
+  const hazassag = (nev: string, hely: string, datum: string, vege: string) =>
+    [[nev, felsorol(nyelv, hely, datum)].filter(Boolean).join(" – "), vege && `${cimke("vege")}: ${fmtDatum(vege, nyelv)}`].filter(Boolean).join("; ");
+
+  // a szövegben már kimondott adatok
+  const benne = (...t: Tipus[]) => t.includes(tipus);
+  const kimondva = {
+    kereszteles: benne("kereszteles", "allampolgarsag", "ajanlolevel", "atiratkozas", "megszunes", "visszairatkozas"),
+    keresztszulok: benne("atiratkozas"),
+    konfirmacio: benne("konfirmacio", "ajanlolevel", "atiratkozas", "visszairatkozas"),
+    hazassag: benne("hazassag", "atiratkozas"),
+    halal: benne("temetes"),
+  };
+  const jelenlegi = kimondva.hazassag
+    ? ""
+    : a.hazastars
+      ? [
+          hazassag(a.hazastars, a.hazassagHely, a.hazassagDatum, a.hazassagVege),
+          a.hazassagSzam && `${cimke("szam")}: ${a.hazassagSzam}`,
+          a.hazassagLelkesz && `${cimke("lelkesz")}: ${a.hazassagLelkesz}`,
+          a.tanuk && `${cimke("tanuk")}: ${a.tanuk}`,
+        ].filter(Boolean).join("; ")
+      : "";
+  const tisztsegNevek = (kulcsok: string[]) => kulcsok.map((t) => TISZTSEG_NEV[t]?.[nyelv] ?? "").filter(Boolean).join(", ");
+  const korabbiTisztseg = tisztsegNevek(a.korabbiTisztsegek);
+
+  const ertekek: Record<string, string> = {
+    telefon: a.telefon,
+    vallas: tipus === "hazassag" || !a.vallas ? "" : vallasNev(a.vallas, nyelv),
+    csaladiAllapot: CSALADI_ALLAPOT[a.csaladiAllapot]?.[nyelv][a.no ? 1 : 0] ?? "",
+    foglalkozas: a.foglalkozas,
+    // az elemi osztályok számát lefordítjuk, a többi szabad szöveg marad
+    vegzettseg: nyelv === "hu" ? a.iskolaiVegzettseg : a.iskolaiVegzettseg.replace(/^(\d+)\s*(osztály)?$/, `$1 ${nyelv === "ro" ? "clase" : "grades"}`),
+    tisztseg: [tisztsegNevek(a.tisztsegek), korabbiTisztseg && `${cimke("korabbi")}: ${korabbiTisztseg}`].filter(Boolean).join("; "),
+    kereszteles: kimondva.kereszteles || !a.keresztDatum ? "" : reszletes(a.keresztHely, a.keresztDatum, a.keresztSzam, a.keresztLelkesz),
+    keresztszulok: kimondva.keresztszulok ? "" : a.keresztszulok.replace(/\.$/, ""),
+    konfirmacio: kimondva.konfirmacio || !a.konfDatum ? "" : reszletes(a.konfHely, a.konfDatum, a.konfSzam, a.konfLelkesz),
+    hazassag: [jelenlegi, ...a.korabbiHazassagok.map((h) => hazassag(h.nev, h.hely, h.datum, h.vege))].filter(Boolean).join(" | "),
+    gyermekek: a.gyermekek.filter((g) => !a.egyutt.some((r) => r.nev === g.nev)).map((g) => (g.szulEv ? `${g.nev} (${g.szulEv})` : g.nev)).join(", "),
+    testverek: a.testverek.join(", "),
+    halal: kimondva.halal ? "" : fmtDatum(a.halalDatum, nyelv),
+    halalOka: a.halalOka,
+    temetes: kimondva.halal || !a.halalDatum ? "" : felsorol(nyelv, [a.temeto, a.sirhely].filter(Boolean).join(", "), a.temetesDatum),
+    koltozes: a.koltozesek
+      .map((k) => [fmtDatum(k.datum, nyelv), [k.regiCim, k.ujCim].filter(Boolean).join(" → ")].filter(Boolean).join(": "))
+      .join(" | "),
+    befizetes: a.utolsoBefizetes
+      ? `${{ hu: `${a.utolsoBefizetes.ev}. évre`, ro: `pentru anul ${a.utolsoBefizetes.ev}`, en: `for ${a.utolsoBefizetes.ev}` }[nyelv]}: ${penz(a.utolsoBefizetes.osszeg)}`
+      : "",
+    tartozas: a.tartozas
+      ? `${penz(a.tartozas.osszeg)} (${[
+          ...(a.tartozas.nyito > 0 ? [`${{ hu: "korábbi", ro: "anterioare", en: "earlier" }[nyelv]}: ${a.tartozas.nyito}`] : []),
+          ...a.tartozas.evek.map((e) => `${e.ev}: ${e.hianyzo}`),
+        ].join(", ")})`
+      : "",
+    adomany: a.adomanyok.map((d) => `${d.ev}: ${penz(d.osszeg)}${d.celja ? ` (${d.celja})` : ""}`).join(", "),
+  };
+  return Object.entries(ertekek)
+    .filter(([, ertek]) => ertek)
+    .map(([kulcs, ertek]) => ({ kulcs, felirat: FELIRAT[nyelv][kulcs], ertek }));
 }
