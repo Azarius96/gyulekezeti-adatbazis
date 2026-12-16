@@ -3,12 +3,12 @@
  *
  * A magyar és a román szöveg a gyülekezet saját nyomtatványait követi (fajtánként azt a változatot, amelyik a
  * legtöbb adatot tartalmazza); az angol ezek fordítása. Felépítés: bevezető mondat, középen a név (és a
- * hozzátartozó sorok), a törzsszöveg, a nyilvántartott adatok táblázata, a vonatkozó egyházi jogszabályok,
- * a kiállítás célja és az áldás. Elvek: csak rögzített tényt állítunk (ami hiányzik, annak a helyén pontsor
+ * hozzátartozó sorok), a törzsszöveg, a nyilvántartott adatok táblázata, a kilépéssel járó iratokon a vonatkozó
+ * egyházi jogszabályok, a kiállítás célja és az áldás. Vallás és foglalkozás nem kerül az iratokra. Elvek: csak rögzített tényt állítunk (ami hiányzik, annak a helyén pontsor
  * marad), és minden adat egyszer szerepel (amit a szöveg kimond, az a táblázatból kimarad).
  *
  * Állami törvényre az iratok nem hivatkoznak (a lelkész kérése); a jogszabályi sorok az egyház törvénytárából
- * valók: Egyházalkotmány 3. §, és a 2006. évi 1. jogszabály 8-12., 18. és 56. §-a.
+ * valók: a 2006. évi 1. jogszabály 8., 9., 12. és 18. §-a.
  */
 
 export type Tipus =
@@ -34,8 +34,6 @@ export const masFelekezet = (nev: string) => /ortodo|orthodo|katol|catolic|gör�
 
 export interface Szulo {
   nev: string;
-  vallas: string;
-  foglalkozas: string;
 }
 
 export interface Rokon {
@@ -75,8 +73,6 @@ export interface IgazolasAdat {
   egyutt: Rokon[];
   /** A fogadó gyülekezet, kitérésnél a másik egyház. */
   fogado: string;
-  vallas: string;
-  foglalkozas: string;
   /** Betöltött egyházi tisztségek kulcsai (PRESBITER, GONDNOK, ...). */
   tisztsegek: string[];
   gyermekek: { nev: string; szulEv: string }[];
@@ -108,7 +104,6 @@ export interface IgazolasAdat {
   sirhely: string;
   /** A házastárs adatai a házasságkötési igazoláshoz. */
   hazastarsSzulDatum: string;
-  hazastarsVallas: string;
   hazastarsSzulok: string;
 }
 
@@ -174,26 +169,25 @@ function felsorol(nyelv: Nyelv, hely: string, datum: string): string {
 
 const lelkeszResz = (nyelv: Nyelv, nev: string) => !!nev && `${{ hu: "lelkipásztor", ro: "preot", en: "minister" }[nyelv]}: ${nev}`;
 
-/** "Apa (vallása: …, foglalkozás) és Anya …"; közös református vallásnál egyszer mondjuk ki. */
-function szulokSor(nyelv: Nyelv, a: IgazolasAdat): { nevek: string; reformatus: boolean } | null {
-  if (!a.apa.nev && !a.anya.nev) return null;
-  const reformatus = [a.apa, a.anya].every((s) => s.nev && /^reform/i.test(s.vallas));
-  const egy = (s: Szulo) => {
-    if (!s.nev) return "";
-    const vallas = reformatus || !s.vallas ? "" : nyelv === "hu" ? s.vallas : vallasNev(s.vallas, nyelv);
-    const r = [vallas, s.foglalkozas].filter(Boolean).join(", ");
-    return r ? `${s.nev} (${r})` : s.nev;
-  };
-  return { nevek: [egy(a.apa), egy(a.anya)].filter(Boolean).join({ hu: " és ", ro: " și ", en: " and " }[nyelv]), reformatus };
+/** "Apa és Anya"; üres, ha egyik sincs rögzítve. */
+const szulokSor = (nyelv: Nyelv, a: IgazolasAdat) => [a.apa.nev, a.anya.nev].filter(Boolean).join({ hu: " és ", ro: " și ", en: " and " }[nyelv]);
+
+/** A szülők sora az adott nyelven ("… gyermeke" / "fiul lui …"). */
+function szarmazas(nyelv: Nyelv, a: IgazolasAdat): string {
+  const nevek = szulokSor(nyelv, a);
+  if (!nevek) return "";
+  if (nyelv === "hu") return `${nevek} gyermeke`;
+  if (nyelv === "ro") return `${a.no ? "fiica" : "fiul"} lui ${nevek}`;
+  return `${a.no ? "daughter" : "son"} of ${nevek}`;
 }
 
-/** A szülők sora az adott nyelven ("… református szülők gyermeke" / "fiul lui …"). */
-function szarmazas(nyelv: Nyelv, a: IgazolasAdat): string {
-  const sz = szulokSor(nyelv, a);
-  if (!sz) return "";
-  if (nyelv === "hu") return `${sz.nevek}${sz.reformatus ? " református szülők" : ""} gyermeke`;
-  if (nyelv === "ro") return `${a.no ? "fiica" : "fiul"} ${sz.reformatus ? "familiei reformate" : "lui"} ${sz.nevek}`;
-  return `${a.no ? "daughter" : "son"} of ${sz.nevek}${sz.reformatus ? " (both Reformed)" : ""}`;
+/** Az életkor zárójelbe való szövege; elhunytnál az, hogy hány évet élt. */
+function korSzoveg(nyelv: Nyelv, szul: string, halal = ""): string {
+  const kor = eletkorHalalkor(szul, halal || new Date().toISOString());
+  if (kor === null) return "";
+  const roAni = `${kor}${kor % 100 >= 1 && kor % 100 <= 19 ? "" : " de"} ani`;
+  if (halal) return { hu: `${kor} évet élt`, ro: `a trăit ${roAni}`, en: `lived ${kor} years` }[nyelv];
+  return { hu: `${kor} éves`, ro: roAni, en: `aged ${kor}` }[nyelv];
 }
 
 /** A vele együtt szereplő családtagok: "és felesége: X, fia: Y". */
@@ -252,35 +246,41 @@ export function nevBlokk(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): NevSor[] 
   const nevSor: NevSor = { szoveg: a.nev.toUpperCase(), nev: true };
   const cim = a.cim ? [{ szoveg: `(${a.cim})` }] : [];
   const sor = (szoveg: string) => (szoveg ? [{ szoveg }] : []);
-  const szuletett = (d: string, hely: string) =>
-    ({ hu: `aki született ${napon(d, "hu")}`, ro: `născut${a.no ? "ă" : ""} în data de ${napon(d, "ro")}`, en: `born on ${napon(d, "en")}` })[nyelv] + zar(hely);
+  const szuletett = (d: string, hely: string, halal = a.halalDatum) =>
+    ({ hu: `aki született ${napon(d, "hu")}`, ro: `născut${a.no ? "ă" : ""} în data de ${napon(d, "ro")}`, en: `born on ${napon(d, "en")}` })[nyelv] +
+    zar(hely, korSzoveg(nyelv, d, halal));
+  // magyarul a mondat a törzsszövegben folytatódik, ezért vesszővel tagoljuk
+  const vesszo = nyelv === "hu" ? "," : "";
+  const szuletesEsSzulok = (vege = vesszo): NevSor[] => {
+    const sz = szarmazas(nyelv, a);
+    return [{ szoveg: `${szuletett(a.szulDatum, a.szulHely)}${sz ? vesszo : vege}` }, ...sor(sz ? `${sz}${vege}` : "")];
+  };
 
   if (tipus === "kiiratkozas" || tipus === "kiteres" || tipus === "visszairatkozas") {
-    const szul = `${{ hu: "szül", ro: "născut(ă)", en: "born" }[nyelv]}: ${[a.szulHely, fmtDatum(a.szulDatum, nyelv) || PONTOK].filter(Boolean).join(", ")}`;
+    const szul = `${{ hu: "szül", ro: "născut(ă)", en: "born" }[nyelv]}: ${[a.szulHely, fmtDatum(a.szulDatum, nyelv) || PONTOK].filter(Boolean).join(", ")}${zar(korSzoveg(nyelv, a.szulDatum))}`;
     return [nevSor, { szoveg: szul }, { szoveg: `${{ hu: "lakcím", ro: "domiciliul", en: "address" }[nyelv]}: ${a.cim || PONTOK}` }];
   }
 
   if (tipus === "hazassag") {
-    const sajat = { nev: a.nev, vallas: a.vallas, datum: a.szulDatum, szulok: szulokSor(nyelv, a)?.nevek ?? "" };
-    const masik = { nev: a.hazastars || PONTOK, vallas: a.hazastarsVallas, datum: a.hazastarsSzulDatum, szulok: a.hazastarsSzulok };
+    const sajat = { nev: a.nev, datum: a.szulDatum, szulok: szulokSor(nyelv, a) };
+    const masik = { nev: a.hazastars || PONTOK, datum: a.hazastarsSzulDatum, szulok: a.hazastarsSzulok };
     const [ferj, feleseg] = a.no ? [masik, sajat] : [sajat, masik];
     const szemely = (p: typeof sajat, no: boolean): NevSor[] => [
       { szoveg: p.nev.toUpperCase(), nev: true },
-      ...sor(p.vallas ? (nyelv === "hu" ? `(${p.vallas})` : `${{ ro: "religia", en: "religion" }[nyelv]}: ${vallasNev(p.vallas, nyelv)}`) : ""),
+      { szoveg: { hu: `aki született ${napon(p.datum, "hu")}`, ro: `născut${no ? "ă" : ""} în data de ${napon(p.datum, "ro")}`, en: `born on ${napon(p.datum, "en")}` }[nyelv] + zar(korSzoveg(nyelv, p.datum)) },
       ...sor(p.szulok ? ({ hu: `szülei: ${p.szulok}`, ro: `${no ? "fiica" : "fiul"} lui ${p.szulok}`, en: `${no ? "daughter" : "son"} of ${p.szulok}` })[nyelv] : ""),
-      { szoveg: { hu: `aki született ${napon(p.datum, "hu")}`, ro: `născut${no ? "ă" : ""} în data de ${napon(p.datum, "ro")}`, en: `born on ${napon(p.datum, "en")}` }[nyelv] },
     ];
     return [...szemely(ferj, false), { szoveg: { hu: "és", ro: "cu numita", en: "and" }[nyelv] }, ...szemely(feleseg, true), ...cim];
   }
 
   if (tipus === "ajanlolevel") {
-    const sz = szulokSor(nyelv, a);
+    const nevek = szulokSor(nyelv, a);
     const elotte =
       nyelv === "hu"
-        ? sz
-          ? `${sz.nevek}${sz.reformatus ? " református szülők" : ""} ${a.no ? "leányát" : "fiát"}, gyülekezetünk tagját:`
+        ? nevek
+          ? `${nevek} ${a.no ? "leányát" : "fiát"}, gyülekezetünk tagját:`
           : "gyülekezetünk tagját:"
-        : sz
+        : nevek
           ? `${szarmazas(nyelv, a)}, ${nyelv === "ro" ? `${a.no ? "membră" : "membru"} al parohiei noastre:` : "a member of our congregation:"}`
           : nyelv === "ro"
             ? `${a.no ? "membra" : "membrul"} parohiei noastre:`
@@ -288,28 +288,25 @@ export function nevBlokk(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): NevSor[] 
     return [{ szoveg: elotte }, nevSor, ...cim];
   }
 
-  if (tipus === "kereszteles" || tipus === "konfirmacio" || tipus === "allampolgarsag") {
-    // a román nyomtatvány: név, lakhely, születés, majd a szülők; a magyar: szülők, név, születés
-    if (nyelv === "ro") return [nevSor, ...cim, { szoveg: szuletett(a.szulDatum, a.szulHely) }, ...sor(szarmazas(nyelv, a))];
-    return [...sor(szarmazas(nyelv, a)), nevSor, ...cim, { szoveg: `${szuletett(a.szulDatum, a.szulHely)},` }];
-  }
+  if (tipus === "kereszteles" || tipus === "konfirmacio" || tipus === "allampolgarsag") return [nevSor, ...cim, ...szuletesEsSzulok()];
 
   if (tipus === "temetes") {
     const hazas = a.hazastars
       ? { hu: `– ${a.hazastars} házastársa –`, ro: `– ${a.no ? "soția lui" : "soțul lui"} ${a.hazastars} –`, en: `– ${a.no ? "wife" : "husband"} of ${a.hazastars} –` }[nyelv]
       : "";
-    return [nevSor, ...sor(hazas), ...sor(szarmazas(nyelv, a)), { szoveg: szuletett(a.szulDatum, a.szulHely) }];
+    // az életkort a törzsszöveg mondja ki ("… éves korában")
+    return [nevSor, ...sor(hazas), { szoveg: `${{ hu: "aki született", ro: `născut${a.no ? "ă" : ""} în data de`, en: "born on" }[nyelv]} ${napon(a.szulDatum, nyelv)}${zar(a.szulHely)}` }, ...sor(szarmazas(nyelv, a))];
   }
 
-  if (tipus === "megszunes") return [nevSor, ...cim, { szoveg: szuletett(a.szulDatum, a.szulHely) }, ...sor(szarmazas(nyelv, a))];
+  if (tipus === "megszunes") return [nevSor, ...cim, ...szuletesEsSzulok()];
 
-  // egyháztagság, átiratkozás: név, vele együtt a családtagok, lakcím, származás
+  // egyháztagság, átiratkozás: név, vele együtt a családtagok, lakcím
   const egyutt = egyuttSzoveg(nyelv, a);
   return [
     nevSor,
     ...sor(egyutt ? `${{ hu: "és", ro: "și", en: "and" }[nyelv]} ${egyutt}` : ""),
     ...cim,
-    ...(tipus === "atiratkozas" ? sor(szarmazas(nyelv, a)) : []),
+    ...(tipus === "atiratkozas" ? szuletesEsSzulok(nyelv === "hu" ? "." : "") : []),
   ];
 }
 
@@ -385,7 +382,6 @@ const HU: Record<Tipus, Keszito> = {
   atiratkozas: (a) => ({
     torzs: [
       [
-        `Született ${napon(a.szulDatum, "hu")}${zar(a.szulHely)}.`,
         a.keresztDatum && `Keresztség sákramentumában részesült ${napon(a.keresztDatum, "hu")}${zar(a.keresztHely, a.keresztSzam && `keresztelési anyakönyvi szám: ${a.keresztSzam}`)}.`,
         a.keresztszulok && `Keresztszülei: ${a.keresztszulok.replace(/\.$/, "")}.`,
         a.konfDatum && `Konfirmált ${napon(a.konfDatum, "hu")}${zar(a.konfHely, a.konfSzam && `konfirmációi anyakönyvi szám: ${a.konfSzam}`)}.`,
@@ -477,7 +473,6 @@ const RO: Record<Tipus, Keszito> = {
   atiratkozas: (a) => ({
     torzs: [
       [
-        `S-a născut la data de ${napon(a.szulDatum, "ro")}${zar(a.szulHely)}.`,
         a.keresztDatum && `A fost botezat${a.no ? "ă" : ""} la data de ${napon(a.keresztDatum, "ro")}${zar(a.keresztHely, a.keresztSzam && `Registrul Botezurilor nr. ${a.keresztSzam}`)}.`,
         a.keresztszulok && `Nașii de botez: ${a.keresztszulok.replace(/\.$/, "")}.`,
         a.konfDatum && `A fost confirmat${a.no ? "ă" : ""} la data de ${napon(a.konfDatum, "ro")}${zar(a.konfHely, a.konfSzam && `nr. matricol: ${a.konfSzam}`)}.`,
@@ -569,7 +564,6 @@ const EN: Record<Tipus, Keszito> = {
   atiratkozas: (a) => ({
     torzs: [
       [
-        `Born on ${napon(a.szulDatum, "en")}${zar(a.szulHely)}.`,
         a.keresztDatum && `Baptised on ${napon(a.keresztDatum, "en")}${zar(a.keresztHely, a.keresztSzam && `register no. ${a.keresztSzam}`)}.`,
         a.keresztszulok && `Godparents: ${a.keresztszulok.replace(/\.$/, "")}.`,
         a.konfDatum && `Confirmed on ${napon(a.konfDatum, "en")}${zar(a.konfHely, a.konfSzam && `register no. ${a.konfSzam}`)}.`,
@@ -629,69 +623,48 @@ export function igazolasSzoveg(tipus: Tipus, nyelv: Nyelv, adat: IgazolasAdat): 
 
 // ---- Vonatkozó egyházi jogszabályok (az egyház törvénytárából; állami törvényt szándékosan nem idézünk) ----
 
-type Jog = "s3" | "j8tag" | "j8irat" | "j9" | "j10" | "j11" | "j12jog" | "j12kot" | "j18" | "j56";
+type Jog = "j8tag" | "j8irat" | "j9" | "j12jog" | "j18";
 
 const JOG: Record<Nyelv, Record<Jog, string>> = {
   hu: {
-    s3: "Egyházalkotmány 3. §: az egyház tagja, aki részesült a keresztségben, reformátusnak vallja magát, valamelyik református egyházközség nyilvántartott tagja, és elfogadja az egyház hitvallásait és törvényeit.",
     j8tag: "2006. évi 1. jogszabály 8. §: az egyháztag a lakóhelye szerinti egyházközséghez tartozik; a tagság szabályszerű kitéréssel, lemondással vagy fegyelmi kizárással szűnik meg.",
     j8irat: "2006. évi 1. jogszabály 8. §: a kitérés és az egyházba való áttérés írásos nyilatkozat alapján, vagy a presbitériumi vizsgálatot követő határozat szerint történik.",
     j9: "2006. évi 1. jogszabály 9. §: a véglegesen más egyházközség területére költöző egyháztag köteles kijelentkezni, majd az új egyházközségbe bejelentkezni; hathetes helybenlakás után annak tagja.",
-    j10: "2006. évi 1. jogszabály 10. §: aki más református egyházközségben is viseli az egyházi terheket, mindegyikben gyakorolhatja a tagsági jogokat, de választhatósági joga csak egyben van.",
-    j11: "2006. évi 1. jogszabály 11. §: a megkeresztelt tagok kétéves előkészítés után, legkorábban 14 évesen konfirmálnak; a konfirmáltak úrvacsoravételre jogosultak.",
     j12jog: "2006. évi 1. jogszabály 12. § a)–c): az egyháztag joga a választói és választhatósági jog (konfirmált, 18 éves, a közteherviselésben részt vevő tagnak), bármely egyházi szolgálat igénybevétele és az egyházi hatóságok védelme.",
-    j12kot: "2006. évi 1. jogszabály 12. § d)–i): az egyháztag kötelessége többek között a keresztelési, konfirmálási, esketési és temetési szolgálatok igénybevétele, gyermekei vallásos neveléséről való gondoskodás és a közterhek viselése.",
     j18: "2006. évi 1. jogszabály 18. § d): a lelkipásztor vezeti az egyházi anyakönyveket és nyilvántartásokat, és azokból kérésre egyházi ügyben vagy magánhasználatra kivonatot készít.",
-    j56: "2006. évi 1. jogszabály 56. § n): a presbitérium gondoskodik a hívek eltemetésére alkalmas temetőhelyről, és a saját temető használatáról szabályrendeletet alkot.",
   },
   ro: {
-    s3: "Statutul Bisericii Reformate, art. 3: membru este cel botezat, care se declară reformat, este înregistrat într-o parohie reformată și acceptă mărturisirile de credință și legile Bisericii.",
     j8tag: "Legea bisericească nr. 1/2006, art. 8: credinciosul aparține parohiei de la domiciliu; calitatea de membru încetează prin trecere la alt cult, renunțare sau excludere disciplinară.",
     j8irat: "Legea bisericească nr. 1/2006, art. 8: părăsirea Bisericii și trecerea în Biserică se fac pe baza unei declarații scrise sau prin hotărârea prezbiteriului în urma cercetării.",
     j9: "Legea bisericească nr. 1/2006, art. 9: cel care se mută definitiv în altă parohie are obligația de a se retrage din parohia anterioară și de a se înscrie în cea nouă; devine membru după șase săptămâni.",
-    j10: "Legea bisericească nr. 1/2006, art. 10: cel care contribuie și în altă parohie reformată își poate exercita drepturile în fiecare, dar este eligibil numai într-una.",
-    j11: "Legea bisericească nr. 1/2006, art. 11: membrii botezați sunt confirmați după doi ani de pregătire, cel mai devreme la 14 ani; cei confirmați pot lua Cina Domnului.",
     j12jog: "Legea bisericească nr. 1/2006, art. 12 lit. a)–c): membrul are drept de a alege și de a fi ales (confirmat, major, contribuabil), de a solicita orice slujbă și de a fi ocrotit de autoritățile bisericești.",
-    j12kot: "Legea bisericească nr. 1/2006, art. 12 lit. d)–i): membrul are, între altele, datoria de a solicita slujbele de botez, confirmare, cununie și înmormântare, de a-și educa religios copiii și de a contribui.",
     j18: "Legea bisericească nr. 1/2006, art. 18 lit. d): preotul ține registrele matricole și evidențele parohiei și eliberează la cerere extrase din acestea.",
-    j56: "Legea bisericească nr. 1/2006, art. 56 lit. n): prezbiteriul asigură loc de înmormântare credincioșilor și reglementează folosirea cimitirului propriu.",
   },
   en: {
-    s3: "Church Constitution, art. 3: a member is a baptised person who professes the Reformed faith, is registered with a Reformed congregation and accepts the confessions and laws of the Church.",
     j8tag: "Church Law 1/2006, §8: a member belongs to the congregation of the place of residence; membership ends by leaving for another denomination, by resignation or by disciplinary exclusion.",
     j8irat: "Church Law 1/2006, §8: leaving the Church and joining it take place by written declaration, or by decision of the presbytery after examination.",
     j9: "Church Law 1/2006, §9: a member moving permanently elsewhere must deregister and register with the new congregation, becoming its member after six weeks of residence.",
-    j10: "Church Law 1/2006, §10: a member who also contributes to another Reformed congregation may exercise rights in each, but may be elected in only one.",
-    j11: "Church Law 1/2006, §11: baptised members are confirmed after two years of preparation, at the earliest at 14; confirmed members may take Holy Communion.",
     j12jog: "Church Law 1/2006, §12 a)–c): a member may vote and stand for office (if confirmed, adult and contributing), request any church service and seek the protection of church authorities.",
-    j12kot: "Church Law 1/2006, §12 d)–i): a member's duties include seeking baptism, confirmation, marriage and burial services, the religious upbringing of children and contributing to the church.",
     j18: "Church Law 1/2006, §18 d): the minister keeps the church registers and issues extracts from them on request.",
-    j56: "Church Law 1/2006, §56 n): the presbytery provides burial places for members and regulates the use of its own cemetery.",
   },
 };
 
-const JOG_TIPUS: Record<Tipus, Jog[]> = {
-  kereszteles: ["s3", "j12kot", "j18"],
-  konfirmacio: ["j11", "j12jog", "j18"],
-  hazassag: ["j12jog", "j12kot", "j18"],
-  egyhaztagsag: ["s3", "j8tag", "j10", "j12jog", "j12kot"],
-  temetes: ["j12jog", "j56", "j18"],
+/** Jogszabály csak az elköltözés, átiratkozás és kiiratkozás iratain szerepel. */
+const JOG_TIPUS: Partial<Record<Tipus, Jog[]>> = {
   atiratkozas: ["j8tag", "j9", "j12jog", "j18"],
-  visszairatkozas: ["s3", "j8irat", "j12jog", "j12kot"],
   kiiratkozas: ["j8tag", "j8irat", "j12jog"],
   kiteres: ["j8tag", "j8irat", "j12jog"],
   megszunes: ["j8tag", "j8irat", "j12jog", "j18"],
-  allampolgarsag: ["s3", "j18"],
-  ajanlolevel: ["s3", "j12jog"],
 };
 
-export const jogszabalyok = (tipus: Tipus, nyelv: Nyelv): string[] => JOG_TIPUS[tipus].map((k) => JOG[nyelv][k]);
+export const jogszabalyok = (tipus: Tipus, nyelv: Nyelv): string[] => (JOG_TIPUS[tipus] ?? []).map((k) => JOG[nyelv][k]);
 
 /** Az ajánlólevél folytatása a név után: születés, keresztelés, konfirmáció egy mondatban ("aki … született, …"). */
 function ajanloAdatok(nyelv: Nyelv, a: IgazolasAdat): string {
-  const reszlet = (hely: string, szam: string, lelkesz: string) => {
+  const reszlet = (hely: string, szam: string, lelkesz: string, kor = "") => {
     const r = [
       hely,
+      kor,
       szam && `${{ hu: "anyakönyvi szám", ro: "nr. matricol", en: "register no." }[nyelv]}: ${szam}`,
       lelkesz && `${{ hu: "lelkipásztor", ro: "preot", en: "minister" }[nyelv]}: ${lelkesz}`,
     ].filter(Boolean);
@@ -701,17 +674,17 @@ function ajanloAdatok(nyelv: Nyelv, a: IgazolasAdat): string {
   const vegzodes = a.no ? "ă" : "";
   const esemenyek = {
     hu: [
-      `${d(a.szulDatum)} napján született${reszlet(a.szulHely, "", "")}`,
+      `${d(a.szulDatum)} napján született${reszlet(a.szulHely, "", "", korSzoveg(nyelv, a.szulDatum))}`,
       a.keresztDatum && `${d(a.keresztDatum)} napján keresztségben részesült${reszlet(a.keresztHely, a.keresztSzam, a.keresztLelkesz)}`,
       a.konfDatum && `${d(a.konfDatum)} napján Isten és a gyülekezet színe előtt hitéről fogadalmat tett (konfirmált)${reszlet(a.konfHely, a.konfSzam, a.konfLelkesz)}`,
     ],
     ro: [
-      `s-a născut la data de ${d(a.szulDatum)}${reszlet(a.szulHely, "", "")}`,
+      `s-a născut la data de ${d(a.szulDatum)}${reszlet(a.szulHely, "", "", korSzoveg(nyelv, a.szulDatum))}`,
       a.keresztDatum && `a fost botezat${vegzodes} la data de ${d(a.keresztDatum)}${reszlet(a.keresztHely, a.keresztSzam, a.keresztLelkesz)}`,
       a.konfDatum && `a depus mărturisirea de credință (confirmare) la data de ${d(a.konfDatum)}${reszlet(a.konfHely, a.konfSzam, a.konfLelkesz)}`,
     ],
     en: [
-      `was born on ${d(a.szulDatum)}${reszlet(a.szulHely, "", "")}`,
+      `was born on ${d(a.szulDatum)}${reszlet(a.szulHely, "", "", korSzoveg(nyelv, a.szulDatum))}`,
       a.keresztDatum && `was baptised on ${d(a.keresztDatum)}${reszlet(a.keresztHely, a.keresztSzam, a.keresztLelkesz)}`,
       a.konfDatum && `made a public profession of faith (confirmation) on ${d(a.konfDatum)}${reszlet(a.konfHely, a.konfSzam, a.konfLelkesz)}`,
     ],
@@ -730,23 +703,6 @@ const TISZTSEG_NEV: Record<string, Record<Nyelv, string>> = {
   NOSZOVETSEGI_ELNOK: { hu: "a nőszövetség elnöke", ro: "președinta Uniunii Femeilor", en: "president of the Women's Association" },
 };
 
-/** A leggyakoribb felekezetnevek fordítása; ami nincs a listában, úgy marad, ahogy rögzítették. */
-function vallasNev(vallas: string, nyelv: Nyelv): string {
-  if (nyelv === "hu") return vallas;
-  const k = vallas.trim().toLowerCase();
-  const talalat = [
-    [/^reform/, "reformată", "Reformed"],
-    [/ortodo/, "ortodoxă", "Orthodox"],
-    [/görög.?katol/, "greco-catolică", "Greek Catholic"],
-    [/katol/, "romano-catolică", "Roman Catholic"],
-    [/baptist/, "baptistă", "Baptist"],
-    [/pünkösd/, "penticostală", "Pentecostal"],
-    [/unit[áa]r/, "unitariană", "Unitarian"],
-    [/evang/, "evanghelică", "Lutheran"],
-  ].find(([r]) => (r as RegExp).test(k));
-  return talalat ? String(talalat[nyelv === "ro" ? 1 : 2]) : vallas;
-}
-
 export interface AdatSor {
   kulcs: string;
   felirat: string;
@@ -754,9 +710,9 @@ export interface AdatSor {
 }
 
 const FELIRAT: Record<Nyelv, Record<string, string>> = {
-  hu: { telefon: "Telefonszáma", vallas: "Vallása", csaladiAllapot: "Családi állapota", foglalkozas: "Foglalkozása", vegzettseg: "Iskolai végzettsége", tisztseg: "Egyházi tisztsége", kereszteles: "Keresztelése", keresztszulok: "Keresztszülei", konfirmacio: "Konfirmációja", hazassag: "Házasságkötése", gyermekek: "Gyermekei", testverek: "Testvérei", halal: "Elhalálozása", halalOka: "Halál oka", temetes: "Temetése", koltozes: "Költözései", befizetes: "Utolsó befizetése", tartozas: "Tartozása", adomany: "Adományai" },
-  ro: { telefon: "Telefon", vallas: "Religia", csaladiAllapot: "Starea civilă", foglalkozas: "Ocupația", vegzettseg: "Studii", tisztseg: "Funcția bisericească", kereszteles: "Botezul", keresztszulok: "Nașii de botez", konfirmacio: "Confirmarea", hazassag: "Cununia", gyermekek: "Copiii", testverek: "Frați și surori", halal: "Data decesului", halalOka: "Cauza decesului", temetes: "Înmormântarea", koltozes: "Mutări", befizetes: "Ultima contribuție achitată", tartozas: "Restanțe", adomany: "Donații" },
-  en: { telefon: "Telephone", vallas: "Religion", csaladiAllapot: "Marital status", foglalkozas: "Occupation", vegzettseg: "Education", tisztseg: "Church office", kereszteles: "Baptism", keresztszulok: "Godparents", konfirmacio: "Confirmation", hazassag: "Marriage", gyermekek: "Children", testverek: "Siblings", halal: "Date of death", halalOka: "Cause of death", temetes: "Burial", koltozes: "Moves", befizetes: "Last contribution paid", tartozas: "Arrears", adomany: "Donations" },
+  hu: { szuletes: "Született", szulok: "Szülei", telefon: "Telefonszáma", csaladiAllapot: "Családi állapota", vegzettseg: "Iskolai végzettsége", tisztseg: "Egyházi tisztsége", kereszteles: "Keresztelése", keresztszulok: "Keresztszülei", konfirmacio: "Konfirmációja", gyermekek: "Gyermekei", testverek: "Testvérei", halal: "Elhalálozása", halalOka: "Halál oka", temetes: "Temetése", koltozes: "Költözései", befizetes: "Utolsó befizetése", tartozas: "Tartozása", adomany: "Adományai" },
+  ro: { szuletes: "Data nașterii", szulok: "Părinții", telefon: "Telefon", csaladiAllapot: "Starea civilă", vegzettseg: "Studii", tisztseg: "Funcția bisericească", kereszteles: "Botezul", keresztszulok: "Nașii de botez", konfirmacio: "Confirmarea", gyermekek: "Copiii", testverek: "Frați și surori", halal: "Data decesului", halalOka: "Cauza decesului", temetes: "Înmormântarea", koltozes: "Mutări", befizetes: "Ultima contribuție achitată", tartozas: "Restanțe", adomany: "Donații" },
+  en: { szuletes: "Born", szulok: "Parents", telefon: "Telephone", csaladiAllapot: "Marital status", vegzettseg: "Education", tisztseg: "Church office", kereszteles: "Baptism", keresztszulok: "Godparents", konfirmacio: "Confirmation", gyermekek: "Children", testverek: "Siblings", halal: "Date of death", halalOka: "Cause of death", temetes: "Burial", koltozes: "Moves", befizetes: "Last contribution paid", tartozas: "Arrears", adomany: "Donations" },
 };
 
 const CSALADI_ALLAPOT: Record<string, Record<Nyelv, [string, string]>> = {
@@ -767,7 +723,10 @@ const CSALADI_ALLAPOT: Record<string, Record<Nyelv, [string, string]>> = {
   ELVALT: { hu: ["elvált", "elvált"], ro: ["divorțat", "divorțată"], en: ["divorced", "divorced"] },
 };
 
-/** A nyilvántartásban elérhető többi adat; amit a törzsszöveg már kimond, az kimarad. */
+/**
+ * A nyilvántartott adatok a lelkész által kért sorrendben: születés (életkorral), szülők, keresztelés, konfirmáció,
+ * családi állapot, házastárs, gyermekek, utolsó befizetés, utánuk a többi. Amit a szöveg már kimond, az kimarad.
+ */
 export function adatSorok(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): AdatSor[] {
   const penz = (n: number) => `${n} ${{ hu: "lej", ro: "lei", en: "RON" }[nyelv]}`;
   const cimke = (k: "szam" | "lelkesz" | "tanuk" | "vege" | "korabbi") =>
@@ -786,6 +745,9 @@ export function adatSorok(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): AdatSor[
   // a szövegben már kimondott adatok
   const benne = (...t: Tipus[]) => t.includes(tipus);
   const kimondva = {
+    // a születést csak az egyháztagsági igazolás szövege nem mondja ki
+    szuletes: tipus !== "egyhaztagsag",
+    szulok: benne("kereszteles", "konfirmacio", "allampolgarsag", "hazassag", "temetes", "megszunes", "atiratkozas", "ajanlolevel"),
     kereszteles: benne("kereszteles", "allampolgarsag", "ajanlolevel", "atiratkozas", "megszunes", "visszairatkozas"),
     keresztszulok: benne("atiratkozas"),
     konfirmacio: benne("konfirmacio", "ajanlolevel", "atiratkozas", "visszairatkozas"),
@@ -805,26 +767,25 @@ export function adatSorok(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): AdatSor[
   const tisztsegNevek = (kulcsok: string[]) => kulcsok.map((t) => TISZTSEG_NEV[t]?.[nyelv] ?? "").filter(Boolean).join(", ");
   const korabbiTisztseg = tisztsegNevek(a.korabbiTisztsegek);
 
+  // a házastárs sora: a felirat a házasság állapotához igazodik
+  const megszunt = !!a.hazassagVege || a.csaladiAllapot === "OZVEGY" || a.csaladiAllapot === "ELVALT";
+  const hazastarsFelirat = !jelenlegi
+    ? { hu: "Korábbi házassága", ro: "Căsătorie anterioară", en: "Earlier marriage" }[nyelv]
+    : megszunt
+      ? { hu: "Házastársa", ro: a.no ? "Soțul" : "Soția", en: "Spouse" }[nyelv]
+      : { hu: a.no ? "Férje" : "Felesége", ro: a.no ? "Soțul" : "Soția", en: a.no ? "Husband" : "Wife" }[nyelv];
+  const hazastarsSor = [jelenlegi, ...a.korabbiHazassagok.map((h) => hazassag(h.nev, h.hely, h.datum, h.vege))].filter(Boolean).join(" | ");
+  const ismeretlen = { hu: "ismeretlen", ro: "necunoscut", en: "unknown" }[nyelv];
+
   const ertekek: Record<string, string> = {
-    telefon: a.telefon,
-    vallas: tipus === "hazassag" || !a.vallas ? "" : vallasNev(a.vallas, nyelv),
-    csaladiAllapot: CSALADI_ALLAPOT[a.csaladiAllapot]?.[nyelv][a.no ? 1 : 0] ?? "",
-    foglalkozas: a.foglalkozas,
-    // az elemi osztályok számát lefordítjuk, a többi szabad szöveg marad
-    vegzettseg: nyelv === "hu" ? a.iskolaiVegzettseg : a.iskolaiVegzettseg.replace(/^(\d+)\s*(osztály)?$/, `$1 ${nyelv === "ro" ? "clase" : "grades"}`),
-    tisztseg: [tisztsegNevek(a.tisztsegek), korabbiTisztseg && `${cimke("korabbi")}: ${korabbiTisztseg}`].filter(Boolean).join("; "),
+    szuletes: kimondva.szuletes || !a.szulDatum ? "" : `${felsorol(nyelv, a.szulHely, a.szulDatum)}${zar(korSzoveg(nyelv, a.szulDatum, a.halalDatum))}`,
+    szulok: kimondva.szulok ? "" : szulokSor(nyelv, a),
     kereszteles: kimondva.kereszteles || !a.keresztDatum ? "" : reszletes(a.keresztHely, a.keresztDatum, a.keresztSzam, a.keresztLelkesz),
     keresztszulok: kimondva.keresztszulok ? "" : a.keresztszulok.replace(/\.$/, ""),
     konfirmacio: kimondva.konfirmacio || !a.konfDatum ? "" : reszletes(a.konfHely, a.konfDatum, a.konfSzam, a.konfLelkesz),
-    hazassag: [jelenlegi, ...a.korabbiHazassagok.map((h) => hazassag(h.nev, h.hely, h.datum, h.vege))].filter(Boolean).join(" | "),
+    csaladiAllapot: CSALADI_ALLAPOT[a.csaladiAllapot]?.[nyelv][a.no ? 1 : 0] ?? "",
+    hazastars: hazastarsSor,
     gyermekek: a.gyermekek.filter((g) => !a.egyutt.some((r) => r.nev === g.nev)).map((g) => (g.szulEv ? `${g.nev} (${g.szulEv})` : g.nev)).join(", "),
-    testverek: a.testverek.join(", "),
-    halal: kimondva.halal ? "" : fmtDatum(a.halalDatum, nyelv),
-    halalOka: a.halalOka,
-    temetes: kimondva.halal || !a.halalDatum ? "" : felsorol(nyelv, [a.temeto, a.sirhely].filter(Boolean).join(", "), a.temetesDatum),
-    koltozes: a.koltozesek
-      .map((k) => [fmtDatum(k.datum, nyelv), [k.regiCim, k.ujCim].filter(Boolean).join(" → ")].filter(Boolean).join(": "))
-      .join(" | "),
     befizetes: a.utolsoBefizetes
       ? `${{ hu: `${a.utolsoBefizetes.ev}. évre`, ro: `pentru anul ${a.utolsoBefizetes.ev}`, en: `for ${a.utolsoBefizetes.ev}` }[nyelv]}: ${penz(a.utolsoBefizetes.osszeg)}`
       : "",
@@ -834,9 +795,23 @@ export function adatSorok(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): AdatSor[
           ...a.tartozas.evek.map((e) => `${e.ev}: ${e.hianyzo}`),
         ].join(", ")})`
       : "",
+    // az elemi osztályok számát lefordítjuk, a többi szabad szöveg marad
+    vegzettseg: nyelv === "hu" ? a.iskolaiVegzettseg : a.iskolaiVegzettseg.replace(/^(\d+)\s*(osztály)?$/, `$1 ${nyelv === "ro" ? "clase" : "grades"}`),
+    tisztseg: [tisztsegNevek(a.tisztsegek), korabbiTisztseg && `${cimke("korabbi")}: ${korabbiTisztseg}`].filter(Boolean).join("; "),
+    testverek: a.testverek.join(", "),
+    halal: kimondva.halal ? "" : fmtDatum(a.halalDatum, nyelv),
+    halalOka: a.halalOka,
+    temetes: kimondva.halal || !a.halalDatum ? "" : felsorol(nyelv, [a.temeto, a.sirhely].filter(Boolean).join(", "), a.temetesDatum),
+    // csak akkor van sora, ha volt költözés
+    koltozes: a.koltozesek
+      .map((k) =>
+        [fmtDatum(k.datum, nyelv), [k.regiCim, k.ujCim].filter(Boolean).map((c) => (c === "ismeretlen" ? ismeretlen : c)).join(" → ")].filter(Boolean).join(": "),
+      )
+      .join(" | "),
     adomany: a.adomanyok.map((d) => `${d.ev}: ${penz(d.osszeg)}${d.celja ? ` (${d.celja})` : ""}`).join(", "),
+    telefon: a.telefon,
   };
   return Object.entries(ertekek)
     .filter(([, ertek]) => ertek)
-    .map(([kulcs, ertek]) => ({ kulcs, felirat: FELIRAT[nyelv][kulcs], ertek }));
+    .map(([kulcs, ertek]) => ({ kulcs, felirat: kulcs === "hazastars" ? hazastarsFelirat : FELIRAT[nyelv][kulcs], ertek }));
 }

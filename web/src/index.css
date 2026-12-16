@@ -1138,10 +1138,18 @@ button.temeto-sor { cursor: pointer; }
 .csalad-kompakt .csalad-tovabbi { margin: 2px 0 -2px; font-size: 11px; }
 
 /* Gyülekezet oldala: tisztségviselők és díjszabások kártyákban */
-.tiszt-racs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: var(--space-2); align-items: start; }
+.tema-fej { display: flex; align-items: center; gap: 14px; width: 100%; padding: 0; background: none; border: none; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.tema-fej .icon-tile { flex-shrink: 0; align-self: flex-start; }
+.tema-szoveg { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tema-cim { font-size: var(--font-size-lg); font-weight: 800; }
+.tema-osszegzes { display: flex; flex-wrap: wrap; column-gap: 20px; row-gap: 2px; font-size: var(--font-size-sm); color: var(--color-text-muted); }
+.tema-osszegzes strong { color: var(--color-text); }
+.tema-torzs { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--color-border); }
+@media (max-width: 500px) { .tema-fej { gap: 10px; } .tema-fej .icon-tile { width: 34px; height: 34px; border-radius: 10px; } .tema-cim { font-size: var(--font-size-base); } }
 .tiszt-cim { margin: 0; font-size: var(--font-size-base); font-weight: 800; }
-.tiszt-tagok { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 10px; }
-.tiszt-tag { min-width: 0; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface-alt); }
+.tiszt-szakasz { display: flex; flex-direction: column; gap: 8px; }
+.tiszt-szakasz + .tiszt-szakasz { border-top: 1px solid var(--color-border); padding-top: 14px; }
+.tiszt-sor { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; }
+.tiszt-sor + .tiszt-sor { border-top: 1px dashed var(--color-border); }
 .tiszt-jelzes { color: var(--color-accent); font-size: var(--font-size-sm); }
-.tiszt-lezaras { margin-top: 6px; padding: 0; background: none; border: none; cursor: pointer; font: inherit; font-size: var(--font-size-sm); color: var(--color-text-muted); text-decoration: underline; }
-.gyul-ket-oszlop { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: var(--space-2); align-items: start; }
+.tiszt-lezaras { flex-shrink: 0; padding: 0; background: none; border: none; cursor: pointer; font: inherit; font-size: var(--font-size-sm); color: var(--color-text-muted); text-decoration: underline; }

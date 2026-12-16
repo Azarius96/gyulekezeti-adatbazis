@@ -5,6 +5,8 @@ import { szemelyNev } from "../lib/nev";
 import { datumSzoveg, lejarat, maIso } from "../lib/tisztseg";
 import { DateInput } from "./DateInput";
 import { InlineLoader } from "./Loading";
+import { TemaKartya } from "./TemaKartya";
+import { IconHeart, IconUsers } from "./icons";
 
 interface Tisztsegviselo {
   id: string;
@@ -128,8 +130,11 @@ function UjTag({ gyulekezetId, tisztseg: alapTisztseg, megvan, onKesz }: { gyule
   );
 }
 
-/** A gyülekezet lelkipásztora, (fő)gondnoka, presbiterei és nőszövetsége, tisztségenként külön kártyán. */
-export function Tisztsegviselok({ gyulekezetId, canEdit }: { gyulekezetId: string; canEdit: boolean }) {
+/**
+ * Két témakör-kártya: az egyházközségi vezetők (lelkipásztor, gondnok, presbiterek, pótpresbiterek) és a nőszövetség.
+ * Csukva csak a fő adatok látszanak, a névsor a kártyára kattintva nyílik ki.
+ */
+export function Tisztsegviselok({ gyulekezetId, canEdit, nyitott, onValt }: { gyulekezetId: string; canEdit: boolean; nyitott: string; onValt: (kulcs: string) => void }) {
   const [adat, setAdat] = useState<{ lelkeszek: string[]; tisztsegek: Tisztsegviselo[] } | null>(null);
   const [nyitva, setNyitva] = useState<string | null>(null);
   const [hiba, setHiba] = useState<string | null>(null);
@@ -157,11 +162,14 @@ export function Tisztsegviselok({ gyulekezetId, canEdit }: { gyulekezetId: strin
 
   const lista = adat.tisztsegek;
   const eltresek = torvenyiEltresek(lista);
+  const tagjai = (kulcs: string) => lista.filter((t) => t.tisztseg === kulcs);
+  const nevek = (kulcs: string) => tagjai(kulcs).map((t) => szemelyNev(t.person)).join(", ") || "nincs rögzítve";
 
-  function kartya(cs: (typeof CSOPORTOK)[number]) {
-    const tagok = lista.filter((t) => t.tisztseg === cs.kulcs);
+  /** Egy tisztség névsora a kinyitott kártyán belül. */
+  function szakasz(cs: (typeof CSOPORTOK)[number]) {
+    const tagok = tagjai(cs.kulcs);
     return (
-      <div key={cs.kulcs} className="card stack" style={{ gap: 10 }}>
+      <div key={cs.kulcs} className="tiszt-szakasz">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
           <h3 className="tiszt-cim">
             {cs.cim} {tagok.length > 1 && <span className="badge-sm">{tagok.length}</span>}
@@ -185,21 +193,22 @@ export function Tisztsegviselok({ gyulekezetId, canEdit }: { gyulekezetId: strin
         )}
         {tagok.length === 0 && nyitva !== cs.kulcs && <span style={muted}>Nincs rögzítve.</span>}
         {tagok.length > 0 && (
-          <div className="tiszt-tagok">
+          <div>
             {tagok.map((t) => {
               const vege = lejarat(t).datum;
               const lejart = !!vege && vege <= maIso();
+              const idotartam = vege ? `${datumSzoveg(t.kezdete)} – ${datumSzoveg(vege)}` : `${datumSzoveg(t.kezdete)} óta`;
               return (
-                <div key={t.id} className="tiszt-tag">
-                  <Link to={`/szemelyek/${t.person.id}`} style={{ fontWeight: 700 }}>
-                    {szemelyNev(t.person)}
-                  </Link>
-                  {t.person.cim && <div style={muted}>{t.person.cim}</div>}
-                  {t.person.telefon && <div style={muted}>{t.person.telefon}</div>}
-                  <div style={muted}>{vege ? `${datumSzoveg(t.kezdete)} – ${datumSzoveg(vege)}` : `${datumSzoveg(t.kezdete)} óta`}</div>
-                  {lejart && <div className="tiszt-jelzes">⚠ a megbízatás lejárt</div>}
-                  {t.person.elkoltozott && <div className="tiszt-jelzes">⚠ elköltözött</div>}
-                  {VALASZTOTT.includes(t.tisztseg) && t.akadaly && <div className="tiszt-jelzes">⚠ {t.akadaly}</div>}
+                <div key={t.id} className="tiszt-sor">
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <Link to={`/szemelyek/${t.person.id}`} style={{ fontWeight: 700 }}>
+                      {szemelyNev(t.person)}
+                    </Link>
+                    <div style={muted}>{[t.person.cim, t.person.telefon, idotartam].filter(Boolean).join(" · ")}</div>
+                    {lejart && <div className="tiszt-jelzes">⚠ a megbízatás lejárt</div>}
+                    {t.person.elkoltozott && <div className="tiszt-jelzes">⚠ elköltözött</div>}
+                    {VALASZTOTT.includes(t.tisztseg) && t.akadaly && <div className="tiszt-jelzes">⚠ {t.akadaly}</div>}
+                  </div>
                   {canEdit && (
                     <button type="button" className="tiszt-lezaras" onClick={() => lezar(t)}>
                       Lezárás
@@ -215,53 +224,78 @@ export function Tisztsegviselok({ gyulekezetId, canEdit }: { gyulekezetId: strin
   }
 
   const csoport = (kulcs: string) => CSOPORTOK.find((c) => c.kulcs === kulcs)!;
-  const vanFogondnok = lista.some((t) => t.tisztseg === "FOGONDNOK");
+  const vanFogondnok = tagjai("FOGONDNOK").length > 0;
 
   return (
-    <div className="stack">
-      <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Tisztségviselők</h2>
+    <>
       {hiba && <p style={{ color: "var(--color-danger)", margin: 0 }}>{hiba}</p>}
 
-      <div className="tiszt-racs">
-        <div className="card stack" style={{ gap: 10 }}>
+      <TemaKartya
+        cim="Egyházközségi vezetők"
+        ikon={IconUsers}
+        szin="indigo"
+        nyitva={nyitott === "vezetok"}
+        onValt={() => onValt("vezetok")}
+        osszegzes={
+          <>
+            <span>Lelkipásztor: <strong>{adat.lelkeszek.join(", ") || "nincs rögzítve"}</strong></span>
+            {vanFogondnok && <span>Főgondnok: <strong>{nevek("FOGONDNOK")}</strong></span>}
+            <span>Gondnok: <strong>{nevek("GONDNOK")}</strong></span>
+            <span>Presbiterek száma: <strong>{tagjai("PRESBITER").length}</strong></span>
+            {eltresek.length > 0 && <span className="tiszt-jelzes">⚠ {eltresek.length} törvényi eltérés</span>}
+          </>
+        }
+      >
+        <div className="tiszt-szakasz">
           <h3 className="tiszt-cim">Lelkipásztor</h3>
           {adat.lelkeszek.length === 0 && <span style={muted}>Nincs rögzítve.</span>}
           {adat.lelkeszek.map((nev) => (
-            <div key={nev} className="tiszt-tag" style={{ fontWeight: 700 }}>
+            <div key={nev} style={{ fontWeight: 700 }}>
               {nev}
             </div>
           ))}
         </div>
-        {vanFogondnok && kartya(csoport("FOGONDNOK"))}
-        {kartya(csoport("GONDNOK"))}
-      </div>
+        {vanFogondnok && szakasz(csoport("FOGONDNOK"))}
+        {szakasz(csoport("GONDNOK"))}
+        {szakasz(csoport("PRESBITER"))}
+        {szakasz(csoport("POTPRESBITER"))}
 
-      {kartya(csoport("PRESBITER"))}
-      {kartya(csoport("POTPRESBITER"))}
+        {eltresek.length > 0 && (
+          <div className="tiszt-szakasz">
+            {eltresek.map((e) => (
+              <div key={e} className="tiszt-jelzes">
+                ⚠ {e}
+              </div>
+            ))}
+          </div>
+        )}
 
-      <div className="tiszt-racs">
-        {kartya(csoport("NOSZOVETSEGI_ELNOK"))}
-        {kartya(csoport("NOSZOVETSEGI_TAG"))}
-      </div>
+        <details style={muted}>
+          <summary style={{ cursor: "pointer" }}>Törvényi előírások</summary>
+          <p style={{ margin: "8px 0 0" }}>
+            A presbitereket 6 évre, a főgondnokot, gondnokot és pótpresbitereket 3 évre választják; a presbiterek fele 3 évenként cserélődik (42. §).
+            Tisztségre konfirmált, a választói névjegyzékben szereplő tag választható (17. §). A nőszövetség elnöke tanácskozási joggal vesz részt a
+            presbitériumban (48. §).
+          </p>
+        </details>
+      </TemaKartya>
 
-      {eltresek.length > 0 && (
-        <div className="card stack" style={{ gap: 6, borderColor: "var(--color-accent)" }}>
-          {eltresek.map((e) => (
-            <div key={e} className="tiszt-jelzes">
-              ⚠ {e}
-            </div>
-          ))}
-        </div>
-      )}
-
-      <details style={muted}>
-        <summary style={{ cursor: "pointer" }}>Törvényi előírások</summary>
-        <p style={{ margin: "8px 0 0" }}>
-          A presbitereket 6 évre, a főgondnokot, gondnokot és pótpresbitereket 3 évre választják; a presbiterek fele 3 évenként cserélődik (42. §).
-          Tisztségre konfirmált, a választói névjegyzékben szereplő tag választható (17. §). A nőszövetség elnöke tanácskozási joggal vesz részt a
-          presbitériumban (48. §).
-        </p>
-      </details>
-    </div>
+      <TemaKartya
+        cim="Nőszövetség"
+        ikon={IconHeart}
+        szin="pink"
+        nyitva={nyitott === "noszovetseg"}
+        onValt={() => onValt("noszovetseg")}
+        osszegzes={
+          <>
+            <span>Elnök: <strong>{nevek("NOSZOVETSEGI_ELNOK")}</strong></span>
+            <span>Tagok száma: <strong>{tagjai("NOSZOVETSEGI_TAG").length}</strong></span>
+          </>
+        }
+      >
+        {szakasz(csoport("NOSZOVETSEGI_ELNOK"))}
+        {szakasz(csoport("NOSZOVETSEGI_TAG"))}
+      </TemaKartya>
+    </>
   );
 }

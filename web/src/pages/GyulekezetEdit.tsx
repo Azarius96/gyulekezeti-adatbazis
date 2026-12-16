@@ -8,8 +8,10 @@ import { canEditGyulekezet, isAdmin } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { GyulekezetLogoSzerkeszto } from "../components/GyulekezetLogoSzerkeszto";
 import { Tisztsegviselok } from "../components/Tisztsegviselok";
+import { TemaKartya } from "../components/TemaKartya";
+import { useCimAllapot } from "../lib/useCimAllapot";
 import { AlapadatMezok, URES_ALAPADAT, alapadatBetoltes, alapadatKuldes, type AlapadatErtekek } from "../components/GyulekezetAlapadatok";
-import { IconPlus, IconCross, IconWallet, IconChevronRight, IconChevronDown } from "../components/icons";
+import { IconPlus, IconCross, IconWallet, IconChurch, IconChevronRight, IconChevronDown } from "../components/icons";
 
 interface GyulekezetData {
   id: string;
@@ -405,8 +407,10 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
   const [duesConfigs, setDuesConfigs] = useState<DuesConfig[]>([]);
   const [gravePriceConfigs, setGravePriceConfigs] = useState<GravePriceConfig[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [alapadatokNyitva, setAlapadatokNyitva] = useState(false);
   const [beallitasokHiba, setBeallitasokHiba] = useState(false);
+  // a kinyitott témakör a címben marad, így a Vissza gombbal ugyanide térünk vissza
+  const [resz, setResz] = useCimAllapot("resz", "");
+  const reszValt = (kulcs: string) => setResz(resz === kulcs ? "" : kulcs);
 
   const [alap, setAlap] = useState<AlapadatErtekek>(URES_ALAPADAT);
   const [egyhazmegyeId, setEgyhazmegyeId] = useState("");
@@ -515,28 +519,31 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
   const canEdit = canEditGyulekezet(user, gyulekezet.id);
   const admin = isAdmin(user);
 
+  // a díj-kártyák összegzése: a folyó évben érvényes díjszabás
+  const ervenyes = <T,>(csoportok: { year: number; items: T[] }[]) => csoportok.find((c) => c.year <= new Date().getFullYear()) ?? csoportok[0];
+  const ervenyesDij = ervenyes(duesYearGroups);
+  const ervenyesSir = ervenyes(sirYearGroups);
+  const nincsDij = beallitasokHiba ? "A díjszabás nem tölthető be." : "Még nincs beállítva.";
+
   return (
     <div className="stack" style={{ maxWidth: 1100 }}>
       {!embeddedId && <VisszaGomb alap="/gyulekezetek" />}
       <h1 style={{ fontSize: "var(--font-size-xl)" }}>{gyulekezet.nev}</h1>
 
       {canEdit ? (
-        <div className="card stack">
-          <button
-            type="button"
-            className="row"
-            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", alignItems: "center", gap: 6, color: "inherit" }}
-            onClick={() => setAlapadatokNyitva((v) => !v)}
-          >
-            {alapadatokNyitva ? <IconChevronDown style={{ width: 18, height: 18 }} /> : <IconChevronRight style={{ width: 18, height: 18 }} />}
-            <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Alapadatok</h2>
-            {!alapadatokNyitva && (
-              <span style={{ color: "var(--color-text-muted)", fontWeight: 400, fontSize: "var(--font-size-sm)" }}>
-                — {alap.nev}{alap.nevRo ? ` / ${alap.nevRo}` : ""}
-              </span>
-            )}
-          </button>
-          {alapadatokNyitva && (
+        <TemaKartya
+          cim="Alapadatok"
+          ikon={IconChurch}
+          szin="blue"
+          nyitva={resz === "alap"}
+          onValt={() => reszValt("alap")}
+          osszegzes={
+            <>
+              <span>{alap.nev}{alap.nevRo ? ` / ${alap.nevRo}` : ""}</span>
+              {gyulekezet.publicAddress && <span>{gyulekezet.publicAddress}</span>}
+            </>
+          }
+        >
             <form onSubmit={saveBasic} className="stack">
               <AlapadatMezok ertek={alap} onChange={setAlap} />
               <GyulekezetLogoSzerkeszto gyulekezetId={gyulekezet.id} />
@@ -555,8 +562,7 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
                 {saved ? "Mentve ✓" : saving ? "Mentés..." : "Mentés"}
               </button>
             </form>
-          )}
-        </div>
+        </TemaKartya>
       ) : (
         <div className="card stack">
           <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Alapadatok</h2>
@@ -569,16 +575,24 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
         </div>
       )}
 
-      <Tisztsegviselok key={gyulekezet.id} gyulekezetId={gyulekezet.id} canEdit={canEdit} />
+      <Tisztsegviselok key={gyulekezet.id} gyulekezetId={gyulekezet.id} canEdit={canEdit} nyitott={resz} onValt={reszValt} />
 
-      <div className="gyul-ket-oszlop">
-      <div className="card stack">
-        <div className="row" style={{ alignItems: "center", gap: 14 }}>
-          <div className="icon-tile icon-tile--green">
-            <IconWallet style={{ width: 22, height: 22 }} />
-          </div>
-          <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Egyházfenntartó díj</h2>
-        </div>
+      <TemaKartya
+        cim="Egyházfenntartói díj"
+        ikon={IconWallet}
+        szin="green"
+        nyitva={resz === "dij"}
+        onValt={() => reszValt("dij")}
+        osszegzes={
+          ervenyesDij ? (
+            <span>
+              {ervenyesDij.year}-tól: <strong>{Math.max(...ervenyesDij.items.map((c) => Number(c.osszeg)))} lej / év</strong>
+            </span>
+          ) : (
+            <span>{nincsDij}</span>
+          )
+        }
+      >
         <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
           Korsávok és a hozzájuk tartozó éves összeg (0 lej = mentesség), évjáratonként csoportosítva - minden
           évjárat attól az évtől érvényes, amíg egy újabbat fel nem vesz. Amelyik korra egy évjáratban nincs sáv
@@ -655,15 +669,26 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
             )}
           </div>
         )}
-      </div>
+      </TemaKartya>
 
-      <div className="card stack">
-        <div className="row" style={{ alignItems: "center", gap: 14 }}>
-          <div className="icon-tile icon-tile--graphite">
-            <IconCross style={{ width: 22, height: 22 }} />
-          </div>
-          <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Sírhelymegváltás díja</h2>
-        </div>
+      <TemaKartya
+        cim="Sírhelymegváltás díja"
+        ikon={IconCross}
+        szin="graphite"
+        nyitva={resz === "sirhely"}
+        onValt={() => reszValt("sirhely")}
+        osszegzes={
+          ervenyesSir ? (
+            ervenyesSir.items.map((c) => (
+              <span key={c.id}>
+                {c.ervenyessegEv} év: <strong>{Number(c.osszeg)} lej</strong>
+              </span>
+            ))
+          ) : (
+            <span>{nincsDij}</span>
+          )
+        }
+      >
         {!beallitasokHiba && gravePriceConfigs.length === 0 && <p style={{ margin: 0 }}>Még nincs beállítva díjszabás.</p>}
         <div className="stack" style={{ gap: 10 }}>
           {sirYearGroups.map((g) => (
@@ -705,9 +730,7 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
             </button>
           </>
         )}
-      </div>
-
-      </div>
+      </TemaKartya>
 
       {admin && (
         <div className="card stack" style={{ borderColor: "var(--color-danger)" }}>

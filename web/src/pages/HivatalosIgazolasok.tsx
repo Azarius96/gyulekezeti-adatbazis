@@ -269,8 +269,6 @@ export function HivatalosIgazolasok() {
   // fajta- vagy nyelvváltást és a "Szöveg frissítése" gombot).
   const [kezi, setKezi] = useState<string | null>(null);
   const [keziZaras, setKeziZaras] = useState<string | null>(null);
-  /** A táblázatból kikapcsolt adatsorok. */
-  const [kihagyott, setKihagyott] = useState<string[]>([]);
   const [mentesAllapot, setMentesAllapot] = useState<"" | "mentes" | "mentve" | "hiba">("");
 
   // Szabadon szerkeszthető tények - a rendszerből előtöltve, ha van rögzített adat, de ha nincs,
@@ -283,7 +281,7 @@ export function HivatalosIgazolasok() {
   const [hazassagHelye, setHazassagHelye] = useState("");
   const [hazastarsNev, setHazastarsNev] = useState("");
   /** A házastárs saját adatlapjáról: a házasságkötési igazoláson mindkét fél adatai szerepelnek. */
-  const [hazastars, setHazastars] = useState<{ szulDatum: string; vallas: string; szulok: string }>({ szulDatum: "", vallas: "", szulok: "" });
+  const [hazastars, setHazastars] = useState({ szulDatum: "", szulok: "" });
   const [elhalalozasDatum, setElhalalozasDatum] = useState("");
   const [temetesDatum, setTemetesDatum] = useState("");
   const [temetoNev, setTemetoNev] = useState("");
@@ -334,14 +332,13 @@ export function HivatalosIgazolasok() {
         // csak a rögzített házasság számít, a háztartásból következtetett kapcsolat nem
         const rogzitett = p.csalad.hazastarsak.filter((h) => !h.haztartasbol);
         const utolsoHazassag = rogzitett[rogzitett.length - 1];
-        setHazastars({ szulDatum: utolsoHazassag?.szuletesiDatum ?? "", vallas: "", szulok: "" });
+        setHazastars({ szulDatum: utolsoHazassag?.szuletesiDatum ?? "", szulok: "" });
         if (utolsoHazassag && !utolsoHazassag.kulso) {
           api
             .get<PersonDetail>(`/api/persons/${utolsoHazassag.id}`)
             .then((h) =>
               setHazastars({
                 szulDatum: h.szuletesiDatum ?? "",
-                vallas: h.vallas ?? "",
                 szulok: h.csalad.szulok.map((sz) => szemelyNev(sz)).join(" – "),
               }),
             )
@@ -392,11 +389,7 @@ export function HivatalosIgazolasok() {
   const szulo = (elotag: "szuloApa" | "szuloAnya", nem: "FERFI" | "NO") => {
     const e = szemelyErt ?? szemelyek.kereszteles;
     const rokon = person.csalad.szulok.find((s) => s.nem === nem);
-    return {
-      nev: e?.[`${elotag}Nev`]?.trim() || (rokon ? szemelyNev(rokon) : ""),
-      vallas: e?.[`${elotag}Vallasa`]?.trim() ?? "",
-      foglalkozas: e?.[`${elotag}Foglalkozasa`]?.trim() ?? "",
-    };
+    return { nev: e?.[`${elotag}Nev`]?.trim() || (rokon ? szemelyNev(rokon) : "") };
   };
 
   // átiratkozásnál vele együtt menő családtagok (házastárs, gyermekek) közül választhatók
@@ -459,8 +452,6 @@ export function HivatalosIgazolasok() {
     indoklas,
     // tartozás mellett nem állítjuk, hogy a kötelezettségét teljesítette
     rendezveEvig: tartozas ? null : rendezve,
-    vallas: person.vallas ?? "",
-    foglalkozas: person.foglalkozas ?? "",
     tisztsegek: person.positions.filter((p) => !p.vege).map((p) => p.tisztseg),
     gyermekek: person.csalad.gyermekek.map((g) => ({ nev: szemelyNev(g), szulEv: g.szuletesiDatum?.slice(0, 4) ?? "" })),
     utolsoBefizetes,
@@ -481,12 +472,21 @@ export function HivatalosIgazolasok() {
     testverek: person.csalad.testverek.map((t) => szemelyNev(t)),
     koltozesek: person.movingHistory
       .filter((m) => m.status !== "ELUTASITVA")
-      .map((m) => ({ datum: m.kezdemenyezve, regiCim: m.regiCim, ujCim: m.ujCim }))
+      .map((m) => {
+        // beköltözés: a bejegyzés dátuma csak a felvitel napja, a célja pedig a befogadó gyülekezet neve
+        const bekoltozes = m.ujCim === "Jelenlegi gyülekezet";
+        const celNev = m.celGyulekezet?.nev
+          ? m.celGyulekezet.nev === gyulekezet.nev ? gyulekezetNevNyelv(gyulekezet, nyelv) : teljesGyulekezetNev(m.celGyulekezet.nev)
+          : m.celEgyhaz ?? "";
+        const ujCim = bekoltozes
+          ? celNev || gyulekezetNevNyelv(gyulekezet, nyelv)
+          : [m.ujCim === "ismeretlen" && celNev ? "" : m.ujCim, celNev].filter(Boolean).join(", ");
+        return { datum: bekoltozes ? "" : m.kezdemenyezve, regiCim: m.regiCim, ujCim };
+      })
       .reverse(),
     adomanyok: person.donations.map((d) => ({ ev: d.ev, osszeg: Number(d.osszeg), celja: d.celja ?? "" })),
     halalOka: rec(temetesBejegyzes, "halalOka"),
     hazastarsSzulDatum: hazastars.szulDatum,
-    hazastarsVallas: hazastars.vallas,
     hazastarsSzulok: hazastars.szulok,
     sirhely: person.burial?.sirhely ? `${person.burial.sirhely.parcella.jelzes}/${person.burial.sirhely.jelzes}` : "",
     egyutt: csaladtagok.filter((c) => egyuttIds.includes(c.id)),
@@ -500,13 +500,13 @@ export function HivatalosIgazolasok() {
   const leiras = kezi ?? javasolt.torzs;
   const zaras = keziZaras ?? javasolt.zaras;
   const sorok = adatSorok(tipus, nyelv, adat);
-  const latszoSorok = sorok.filter((s) => !kihagyott.includes(s.kulcs));
 
   const keltHelySzoveg = nyelv === "ro" && roTelepules(gyulekezet) ? roTelepules(gyulekezet) : keltHely;
   const keltSzoveg = `${labels.kelt}: ${keltHelySzoveg}${keltHelySzoveg && keltDatum ? ", " : ""}${fmtDatum(keltDatum, nyelv)}`;
   const ev = keltDatum ? keltDatum.slice(0, 4) : String(new Date().getFullYear());
   const iktatoszamSzoveg = iktatoszam ? `${iktatoszam}/${ev}` : "";
   const cimSora = TIPUS_CIM[nyelv][tipus];
+  const jogSorok = jogszabalyok(tipus, nyelv);
   async function mentesSzemelyhez() {
     if (!person) return;
     setMentesAllapot("mentes");
@@ -672,25 +672,6 @@ export function HivatalosIgazolasok() {
             )}
           </div>
 
-          {sorok.length > 0 && (
-            <div className="field">
-              <label>Ezek az adatok kerülnek az iratra</label>
-              <div className="row" style={{ gap: 16, flexWrap: "wrap" }}>
-                {sorok.map((s) => (
-                  <label key={s.kulcs} className="row" style={{ alignItems: "center", gap: 6, cursor: "pointer" }} title={s.ertek}>
-                    <input
-                      type="checkbox"
-                      style={{ width: 18, height: 18 }}
-                      checked={!kihagyott.includes(s.kulcs)}
-                      onChange={(e) => setKihagyott((elozo) => (e.target.checked ? elozo.filter((x) => x !== s.kulcs) : [...elozo, s.kulcs]))}
-                    />
-                    <span>{s.felirat}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-
           <div className="stack" style={{ gap: 8, padding: "var(--space-2)", borderRadius: "var(--radius-sm)", background: "var(--color-surface-alt)" }}>
             <button
               type="button"
@@ -722,7 +703,7 @@ export function HivatalosIgazolasok() {
               </div>
             )}
             {alapadatokLathato && szemelyMezok && szemelyErt && (
-              <MezoLista key={mezoKulcs} defs={szemelyMezok} ertekek={szemelyErt} onChange={(e) => setSzemelyek((elozo) => ({ ...elozo, [mezoKulcs]: e }))} />
+              <MezoLista key={mezoKulcs} defs={szemelyMezok.filter((d) => !/(Vallasa|Foglalkozasa)$/.test(d.kulcs))} ertekek={szemelyErt} onChange={(e) => setSzemelyek((elozo) => ({ ...elozo, [mezoKulcs]: e }))} />
             )}
             {alapadatokLathato && (keresztDatum || konfDatum) && (
               <div className="row" style={{ alignItems: "center" }}>
@@ -912,12 +893,12 @@ export function HivatalosIgazolasok() {
           ))}
         </div>
 
-        {latszoSorok.length > 0 && (
+        {sorok.length > 0 && (
           <div style={{ marginTop: 10 }}>
             <div style={{ fontWeight: 700, marginBottom: 2 }}>{labels.adatok}:</div>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, lineHeight: 1.25 }}>
               <tbody>
-                {latszoSorok.map((s) => (
+                {sorok.map((s) => (
                   <tr key={s.kulcs} style={{ breakInside: "avoid" }}>
                     <td style={{ border: "1px solid #999", padding: "1px 8px", width: "28%", verticalAlign: "top" }}>{s.felirat}</td>
                     <td style={{ border: "1px solid #999", padding: "1px 8px" }}>{s.ertek}</td>
@@ -928,12 +909,14 @@ export function HivatalosIgazolasok() {
           </div>
         )}
 
-        <div style={{ marginTop: 10, fontSize: 10.5, lineHeight: 1.3, breakInside: "avoid" }}>
-          <div style={{ fontWeight: 700 }}>{labels.jogalap}:</div>
-          {jogszabalyok(tipus, nyelv).map((sor) => (
-            <div key={sor}>• {sor}</div>
-          ))}
-        </div>
+        {jogSorok.length > 0 && (
+          <div style={{ marginTop: 10, fontSize: 10.5, lineHeight: 1.3, breakInside: "avoid" }}>
+            <div style={{ fontWeight: 700 }}>{labels.jogalap}:</div>
+            {jogSorok.map((sor) => (
+              <div key={sor}>• {sor}</div>
+            ))}
+          </div>
+        )}
 
         {zaras.split("\n\n").filter(Boolean).map((sor, i) => (
           <p key={i} style={{ margin: "8px 0 0", whiteSpace: "pre-wrap", textAlign: "justify" }}>
