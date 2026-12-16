@@ -1,6 +1,5 @@
 import { VisszaGomb } from "../components/VisszaGomb";
-import { cimsor } from "../lib/gyulekezetCim";
-import { useGyulekezetLogo } from "../lib/gyulekezetLogo";
+import { useGyulekezetLogo, FEJLEC_CSS, fejlecHtml } from "../lib/gyulekezetLogo";
 import { useEffect, useState } from "react";
 import { PageLoader } from "../components/Loading";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -158,19 +157,6 @@ function gyulekezetNevNyelv(g: GyulekezetFejlec, nyelv: Nyelv): string {
   }
   if (nyelv === "en") return `Reformed Congregation of ${g.telepulesHu?.trim() || g.nev.replace(/i Református Egyházközség$/, "")}`;
   return teljesGyulekezetNev(g.nev);
-}
-
-/** Az ajánlólevél fejlécének egyházkerület és egyházmegye sora (a be nem osztott gyülekezetnél nincs). */
-function feljebbvalok(g: GyulekezetFejlec, nyelv: Nyelv): string[] {
-  const kerulet = g.egyhazmegye?.kerulet?.nev ?? "";
-  const megye = g.egyhazmegye?.nev ?? "";
-  const reformatus = (n: string) => (/református/i.test(n) ? n : n.replace(/ (Egyház)/, " Református $1"));
-  const sorok = {
-    hu: [reformatus(kerulet), reformatus(megye)],
-    ro: [/^Erdélyi/.test(kerulet) ? "Episcopia Reformată din Ardeal" : "", g.egyhazmegye?.nevRo?.trim() ?? ""],
-    en: [/^Erdélyi/.test(kerulet) ? "Transylvanian Reformed Church District" : "", /i Egyházmegye$/.test(megye) ? `${megye.replace(/i Egyházmegye$/, "")} Reformed Deanery` : ""],
-  }[nyelv];
-  return sorok.filter((s) => s && !/beosztatlan/i.test(s));
 }
 
 /** A nyomtatványok jobb oldali „Tárgy” sora; a kérelmező saját nyilatkozatain nincs. */
@@ -826,24 +812,13 @@ export function HivatalosIgazolasok() {
       </div>
 
       <div className="print-document" style={{ padding: 24, fontSize: 14 }}>
-        {/* fejléc a nyomtatványok szerint; a visszairatkozó kérelem a kérelmező saját levele, azon nincs */}
+        {/* a gyülekezet közös fejléce (mint a nyugtákon): balra magyarul, jobbra románul, középen a logó;
+            a visszairatkozó kérelem a kérelmező saját levele, azon nincs. A fejlecHtml minden adatot escape-el. */}
         {tipus !== "visszairatkozas" && (
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16 }}>
-            <div style={{ fontSize: 12.5, lineHeight: 1.35 }}>
-              {feljebbvalok(gyulekezet, nyelv).map((sor) => (
-                <div key={sor}>{sor}</div>
-              ))}
-              <div style={{ fontSize: 14.5, fontWeight: 700 }}>{gyulekezetNevNyelv(gyulekezet, nyelv).toUpperCase()}</div>
-              {gyulekezetNevNyelv(gyulekezet, nyelv === "ro" ? "hu" : "ro") !== gyulekezetNevNyelv(gyulekezet, nyelv) && (
-                <div>{gyulekezetNevNyelv(gyulekezet, nyelv === "ro" ? "hu" : "ro")}</div>
-              )}
-              <div>{(nyelv === "hu" ? "Lelkipásztori Hivatala" : labels.hivatal).toUpperCase()}</div>
-              <div>{cimsor(gyulekezet, nyelv) || gyulekezet.postaiCim || gyulekezet.publicAddress}</div>
-              {gyulekezet.codFiscal && <div>{labels.cuiLabel}: {gyulekezet.codFiscal}</div>}
-              {gyulekezet.publicContact && <div>{gyulekezet.publicContact}</div>}
-            </div>
-            {logo.url && <img src={logo.url} alt="" style={{ width: "22mm", height: "22mm", objectFit: "contain" }} />}
-          </div>
+          <>
+            <style>{FEJLEC_CSS}</style>
+            <div dangerouslySetInnerHTML={{ __html: fejlecHtml(gyulekezet, logo.url) }} />
+          </>
         )}
         <div style={{ marginTop: 8, minHeight: "1.4em" }}>{iktatoszamSzoveg && `${labels.iktatoszam}: ${iktatoszamSzoveg}`}</div>
 
