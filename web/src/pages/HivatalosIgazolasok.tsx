@@ -467,7 +467,6 @@ export function HivatalosIgazolasok() {
     korabbiHazassagok: hazassagok.slice(0, -1).map((h) => ({ nev: szemelyNev(h), hely: h.helye ?? "", datum: h.datuma ?? "", vege: h.vege ?? "" })),
     telefon: person.telefon ?? "",
     csaladiAllapot: person.csaladiAllapot ?? "",
-    iskolaiVegzettseg: rec(person.confirmation, "iskolaiVegzettseg"),
     korabbiTisztsegek: person.positions.filter((p) => p.vege).map((p) => p.tisztseg),
     testverek: person.csalad.testverek.map((t) => szemelyNev(t)),
     koltozesek: person.movingHistory
@@ -703,7 +702,7 @@ export function HivatalosIgazolasok() {
               </div>
             )}
             {alapadatokLathato && szemelyMezok && szemelyErt && (
-              <MezoLista key={mezoKulcs} defs={szemelyMezok.filter((d) => !/(Vallasa|Foglalkozasa)$/.test(d.kulcs))} ertekek={szemelyErt} onChange={(e) => setSzemelyek((elozo) => ({ ...elozo, [mezoKulcs]: e }))} />
+              <MezoLista key={mezoKulcs} defs={szemelyMezok.filter((d) => !/(Vallasa|Foglalkozasa|Vegzettseg)$/.test(d.kulcs))} ertekek={szemelyErt} onChange={(e) => setSzemelyek((elozo) => ({ ...elozo, [mezoKulcs]: e }))} />
             )}
             {alapadatokLathato && (keresztDatum || konfDatum) && (
               <div className="row" style={{ alignItems: "center" }}>

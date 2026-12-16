@@ -4,7 +4,7 @@
  * A magyar és a román szöveg a gyülekezet saját nyomtatványait követi (fajtánként azt a változatot, amelyik a
  * legtöbb adatot tartalmazza); az angol ezek fordítása. Felépítés: bevezető mondat, középen a név (és a
  * hozzátartozó sorok), a törzsszöveg, a nyilvántartott adatok táblázata, a kilépéssel járó iratokon a vonatkozó
- * egyházi jogszabályok, a kiállítás célja és az áldás. Vallás és foglalkozás nem kerül az iratokra. Elvek: csak rögzített tényt állítunk (ami hiányzik, annak a helyén pontsor
+ * egyházi jogszabályok, a kiállítás célja és az áldás. Vallás, foglalkozás és iskolai végzettség nem kerül az iratokra. Elvek: csak rögzített tényt állítunk (ami hiányzik, annak a helyén pontsor
  * marad), és minden adat egyszer szerepel (amit a szöveg kimond, az a táblázatból kimarad).
  *
  * Állami törvényre az iratok nem hivatkoznak (a lelkész kérése); a jogszabályi sorok az egyház törvénytárából
@@ -95,7 +95,6 @@ export interface IgazolasAdat {
   telefon: string;
   /** NOTLEN_HAJADON | HAZAS | OZVEGY | ELVALT */
   csaladiAllapot: string;
-  iskolaiVegzettseg: string;
   korabbiTisztsegek: string[];
   testverek: string[];
   koltozesek: { datum: string; regiCim: string; ujCim: string }[];
@@ -244,7 +243,8 @@ export function bevezeto(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): string {
 /** A név körüli középre igazított sorok: `elotte` a név fölött, `utana` alatta. */
 export function nevBlokk(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): NevSor[] {
   const nevSor: NevSor = { szoveg: a.nev.toUpperCase(), nev: true };
-  const cim = a.cim ? [{ szoveg: `(${a.cim})` }] : [];
+  // a jelenlegi lakcím mindig közvetlenül a születés alatt áll
+  const lakcim = a.cim ? `(${{ hu: "jelenlegi lakcíme", ro: "domiciliul actual", en: "current address" }[nyelv]}: ${a.cim})` : "";
   const sor = (szoveg: string) => (szoveg ? [{ szoveg }] : []);
   const szuletett = (d: string, hely: string, halal = a.halalDatum) =>
     ({ hu: `aki született ${napon(d, "hu")}`, ro: `născut${a.no ? "ă" : ""} în data de ${napon(d, "ro")}`, en: `born on ${napon(d, "en")}` })[nyelv] +
@@ -253,7 +253,9 @@ export function nevBlokk(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): NevSor[] 
   const vesszo = nyelv === "hu" ? "," : "";
   const szuletesEsSzulok = (vege = vesszo): NevSor[] => {
     const sz = szarmazas(nyelv, a);
-    return [{ szoveg: `${szuletett(a.szulDatum, a.szulHely)}${sz ? vesszo : vege}` }, ...sor(sz ? `${sz}${vege}` : "")];
+    const sorok = [szuletett(a.szulDatum, a.szulHely), lakcim].filter(Boolean);
+    // írásjel csak a születés-lakcím pár után és a mondatrész végén
+    return [...sorok.map((szoveg, i) => ({ szoveg: i === sorok.length - 1 ? `${szoveg}${sz ? vesszo : vege}` : szoveg })), ...sor(sz ? `${sz}${vege}` : "")];
   };
 
   if (tipus === "kiiratkozas" || tipus === "kiteres" || tipus === "visszairatkozas") {
@@ -268,9 +270,10 @@ export function nevBlokk(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): NevSor[] 
     const szemely = (p: typeof sajat, no: boolean): NevSor[] => [
       { szoveg: p.nev.toUpperCase(), nev: true },
       { szoveg: { hu: `aki született ${napon(p.datum, "hu")}`, ro: `născut${no ? "ă" : ""} în data de ${napon(p.datum, "ro")}`, en: `born on ${napon(p.datum, "en")}` }[nyelv] + zar(korSzoveg(nyelv, p.datum)) },
+      ...sor(p === sajat ? lakcim : ""),
       ...sor(p.szulok ? ({ hu: `szülei: ${p.szulok}`, ro: `${no ? "fiica" : "fiul"} lui ${p.szulok}`, en: `${no ? "daughter" : "son"} of ${p.szulok}` })[nyelv] : ""),
     ];
-    return [...szemely(ferj, false), { szoveg: { hu: "és", ro: "cu numita", en: "and" }[nyelv] }, ...szemely(feleseg, true), ...cim];
+    return [...szemely(ferj, false), { szoveg: { hu: "és", ro: "cu numita", en: "and" }[nyelv] }, ...szemely(feleseg, true)];
   }
 
   if (tipus === "ajanlolevel") {
@@ -285,10 +288,10 @@ export function nevBlokk(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): NevSor[] 
           : nyelv === "ro"
             ? `${a.no ? "membra" : "membrul"} parohiei noastre:`
             : "a member of our congregation:";
-    return [{ szoveg: elotte }, nevSor, ...cim];
+    return [{ szoveg: elotte }, nevSor, ...sor(a.cim ? `(${a.cim})` : "")];
   }
 
-  if (tipus === "kereszteles" || tipus === "konfirmacio" || tipus === "allampolgarsag") return [nevSor, ...cim, ...szuletesEsSzulok()];
+  if (tipus === "kereszteles" || tipus === "konfirmacio" || tipus === "allampolgarsag") return [nevSor, ...szuletesEsSzulok()];
 
   if (tipus === "temetes") {
     const hazas = a.hazastars
@@ -298,14 +301,13 @@ export function nevBlokk(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): NevSor[] 
     return [nevSor, ...sor(hazas), { szoveg: `${{ hu: "aki született", ro: `născut${a.no ? "ă" : ""} în data de`, en: "born on" }[nyelv]} ${napon(a.szulDatum, nyelv)}${zar(a.szulHely)}` }, ...sor(szarmazas(nyelv, a))];
   }
 
-  if (tipus === "megszunes") return [nevSor, ...cim, ...szuletesEsSzulok()];
+  if (tipus === "megszunes") return [nevSor, ...szuletesEsSzulok()];
 
-  // egyháztagság, átiratkozás: név, vele együtt a családtagok, lakcím
+  // egyháztagság, átiratkozás: név, vele együtt a családtagok (egyháztagságnál a születés és a lakcím a táblázatban van)
   const egyutt = egyuttSzoveg(nyelv, a);
   return [
     nevSor,
     ...sor(egyutt ? `${{ hu: "és", ro: "și", en: "and" }[nyelv]} ${egyutt}` : ""),
-    ...cim,
     ...(tipus === "atiratkozas" ? szuletesEsSzulok(nyelv === "hu" ? "." : "") : []),
   ];
 }
@@ -710,9 +712,9 @@ export interface AdatSor {
 }
 
 const FELIRAT: Record<Nyelv, Record<string, string>> = {
-  hu: { szuletes: "Született", szulok: "Szülei", telefon: "Telefonszáma", csaladiAllapot: "Családi állapota", vegzettseg: "Iskolai végzettsége", tisztseg: "Egyházi tisztsége", kereszteles: "Keresztelése", keresztszulok: "Keresztszülei", konfirmacio: "Konfirmációja", gyermekek: "Gyermekei", testverek: "Testvérei", halal: "Elhalálozása", halalOka: "Halál oka", temetes: "Temetése", koltozes: "Költözései", befizetes: "Utolsó befizetése", tartozas: "Tartozása", adomany: "Adományai" },
-  ro: { szuletes: "Data nașterii", szulok: "Părinții", telefon: "Telefon", csaladiAllapot: "Starea civilă", vegzettseg: "Studii", tisztseg: "Funcția bisericească", kereszteles: "Botezul", keresztszulok: "Nașii de botez", konfirmacio: "Confirmarea", gyermekek: "Copiii", testverek: "Frați și surori", halal: "Data decesului", halalOka: "Cauza decesului", temetes: "Înmormântarea", koltozes: "Mutări", befizetes: "Ultima contribuție achitată", tartozas: "Restanțe", adomany: "Donații" },
-  en: { szuletes: "Born", szulok: "Parents", telefon: "Telephone", csaladiAllapot: "Marital status", vegzettseg: "Education", tisztseg: "Church office", kereszteles: "Baptism", keresztszulok: "Godparents", konfirmacio: "Confirmation", gyermekek: "Children", testverek: "Siblings", halal: "Date of death", halalOka: "Cause of death", temetes: "Burial", koltozes: "Moves", befizetes: "Last contribution paid", tartozas: "Arrears", adomany: "Donations" },
+  hu: { szuletes: "Született", lakcim: "Jelenlegi lakcíme", szulok: "Szülei", telefon: "Telefonszáma", csaladiAllapot: "Családi állapota", tisztseg: "Egyházi tisztsége", kereszteles: "Keresztelése", keresztszulok: "Keresztszülei", konfirmacio: "Konfirmációja", gyermekek: "Gyermekei", testverek: "Testvérei", halal: "Elhalálozása", halalOka: "Halál oka", temetes: "Temetése", koltozes: "Költözései", befizetes: "Utolsó befizetése", tartozas: "Tartozása", adomany: "Adományai" },
+  ro: { szuletes: "Data nașterii", lakcim: "Domiciliul actual", szulok: "Părinții", telefon: "Telefon", csaladiAllapot: "Starea civilă", tisztseg: "Funcția bisericească", kereszteles: "Botezul", keresztszulok: "Nașii de botez", konfirmacio: "Confirmarea", gyermekek: "Copiii", testverek: "Frați și surori", halal: "Data decesului", halalOka: "Cauza decesului", temetes: "Înmormântarea", koltozes: "Mutări", befizetes: "Ultima contribuție achitată", tartozas: "Restanțe", adomany: "Donații" },
+  en: { szuletes: "Born", lakcim: "Current address", szulok: "Parents", telefon: "Telephone", csaladiAllapot: "Marital status", tisztseg: "Church office", kereszteles: "Baptism", keresztszulok: "Godparents", konfirmacio: "Confirmation", gyermekek: "Children", testverek: "Siblings", halal: "Date of death", halalOka: "Cause of death", temetes: "Burial", koltozes: "Moves", befizetes: "Last contribution paid", tartozas: "Arrears", adomany: "Donations" },
 };
 
 const CSALADI_ALLAPOT: Record<string, Record<Nyelv, [string, string]>> = {
@@ -779,6 +781,8 @@ export function adatSorok(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): AdatSor[
 
   const ertekek: Record<string, string> = {
     szuletes: kimondva.szuletes || !a.szulDatum ? "" : `${felsorol(nyelv, a.szulHely, a.szulDatum)}${zar(korSzoveg(nyelv, a.szulDatum, a.halalDatum))}`,
+    // a többi iraton a lakcím a név alatti részben áll
+    lakcim: tipus === "egyhaztagsag" && !a.halalDatum ? a.cim : "",
     szulok: kimondva.szulok ? "" : szulokSor(nyelv, a),
     kereszteles: kimondva.kereszteles || !a.keresztDatum ? "" : reszletes(a.keresztHely, a.keresztDatum, a.keresztSzam, a.keresztLelkesz),
     keresztszulok: kimondva.keresztszulok ? "" : a.keresztszulok.replace(/\.$/, ""),
@@ -795,8 +799,6 @@ export function adatSorok(tipus: Tipus, nyelv: Nyelv, a: IgazolasAdat): AdatSor[
           ...a.tartozas.evek.map((e) => `${e.ev}: ${e.hianyzo}`),
         ].join(", ")})`
       : "",
-    // az elemi osztályok számát lefordítjuk, a többi szabad szöveg marad
-    vegzettseg: nyelv === "hu" ? a.iskolaiVegzettseg : a.iskolaiVegzettseg.replace(/^(\d+)\s*(osztály)?$/, `$1 ${nyelv === "ro" ? "clase" : "grades"}`),
     tisztseg: [tisztsegNevek(a.tisztsegek), korabbiTisztseg && `${cimke("korabbi")}: ${korabbiTisztseg}`].filter(Boolean).join("; "),
     testverek: a.testverek.join(", "),
     halal: kimondva.halal ? "" : fmtDatum(a.halalDatum, nyelv),
