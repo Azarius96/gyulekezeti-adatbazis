@@ -236,7 +236,7 @@ export function Dashboard() {
               },
               { label: "Presbiterek", value: stats.presbiterek, to: `/haztartasok?tisztseg=PRESBITER,POTPRESBITER${gy}` },
               { label: "Gondnokok", value: stats.gondnokok, to: `/haztartasok?tisztseg=GONDNOK,FOGONDNOK${gy}` },
-              { label: "Nőszövetségi tagok", value: stats.noszovetseg, to: `/haztartasok?tisztseg=NOSZOVETSEGI_TAG${gy}` },
+              { label: "Nőszövetségi tagok", value: stats.noszovetseg, to: `/haztartasok?tisztseg=NOSZOVETSEGI_TAG,NOSZOVETSEGI_ELNOK${gy}` },
             ].map((row, i, arr) => {
               const rowStyle = {
                 justifyContent: "space-between",

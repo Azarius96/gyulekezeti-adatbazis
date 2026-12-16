@@ -915,6 +915,7 @@ export function NewPersonForm({
             <option value="GONDNOK">Gondnok</option>
             <option value="FOGONDNOK">Főgondnok</option>
             <option value="NOSZOVETSEGI_TAG">Nőszövetségi tag</option>
+            <option value="NOSZOVETSEGI_ELNOK">Nőszövetség elnöke</option>
           </select>
         </div>
       )}

@@ -9,6 +9,7 @@ export const TISZTSEG_EV: Record<string, number | null> = {
   GONDNOK: 3,
   FOGONDNOK: 3,
   NOSZOVETSEGI_TAG: null,
+  NOSZOVETSEGI_ELNOK: null,
 };
 
 export const TORVENY_HIVATKOZAS = "RRE törvénytár, egyházközségi törvény 42. §";

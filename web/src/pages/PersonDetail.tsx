@@ -29,6 +29,7 @@ const tisztsegLabels: Record<string, string> = {
   GONDNOK: "Gondnok",
   FOGONDNOK: "Főgondnok",
   NOSZOVETSEGI_TAG: "Nőszövetségi tag",
+  NOSZOVETSEGI_ELNOK: "Nőszövetség elnöke",
 };
 
 /** A bejegyzések szülő-nevei mögötti személyek azonosítója (az apa a férfi, az anya a női összekapcsolt szülő) - hogy a nevük kattintható legyen. */
@@ -1842,7 +1843,7 @@ function MoveAwayForm({
         <p style={{ margin: 0 }}>{done}</p>
         <div className="row" style={{ gap: 8 }}>
           <Link className="btn btn-secondary btn-sm" to={`/szemelyek/${person.id}/igazolas`}>
-            Átiratkozási igazolás letöltése (PDF)
+            {fajta === "KIIRATKOZAS" ? "Kiiratkozási / kitérési nyilatkozat letöltése (PDF)" : "Átiratkozó irat letöltése (PDF)"}
           </Link>
           <button className="btn btn-secondary btn-sm" onClick={onDone}>
             Bezárás

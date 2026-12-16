@@ -52,7 +52,7 @@ const personCreateSchema = z.object({
   kereszteles: keresztelesSchema.optional().nullable(),
   konfirmacio: konfirmacioSchema.optional().nullable(),
   koltozottHonnan: z.string().optional().nullable(),
-  tisztseg: z.enum(["PRESBITER", "POTPRESBITER", "GONDNOK", "FOGONDNOK", "NOSZOVETSEGI_TAG"]).optional().nullable(),
+  tisztseg: z.enum(["PRESBITER", "POTPRESBITER", "GONDNOK", "FOGONDNOK", "NOSZOVETSEGI_TAG", "NOSZOVETSEGI_ELNOK"]).optional().nullable(),
 });
 
 export async function personRoutes(app: FastifyInstance) {

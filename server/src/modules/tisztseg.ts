@@ -9,6 +9,7 @@ export const TISZTSEG_EV: Record<string, number | null> = {
   GONDNOK: 3,
   FOGONDNOK: 3,
   NOSZOVETSEGI_TAG: null,
+  NOSZOVETSEGI_ELNOK: null,
 };
 
 /** Dátum + n év (UTC); február 29-ből nem szökőévben február 28 lesz. */

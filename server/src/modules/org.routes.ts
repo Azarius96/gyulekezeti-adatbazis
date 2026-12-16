@@ -1,3 +1,4 @@
+import { alairoGondnok } from "./valasztok.routes.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma, auditEsemeny } from "../lib/prisma.js";
@@ -133,17 +134,13 @@ export async function orgRoutes(app: FastifyInstance) {
     // gondnok neve is - ugyanaz a lekérdezés, mint a valasztok.routes.ts suggestSigners függvényében.
     const [lelkeszRole, gondnok] = await Promise.all([
       prisma.userRole.findFirst({ where: { gyulekezetId: id, szerepKor: "LELKESZ" }, include: { user: true } }),
-      prisma.position.findFirst({
-        where: { gyulekezetId: id, tisztseg: { in: ["GONDNOK", "FOGONDNOK"] }, vege: null },
-        include: { person: true },
-        orderBy: { kezdete: "desc" },
-      }),
+      alairoGondnok(id),
     ]);
 
     return {
       ...gyulekezet,
       lelkeszNev: lelkeszRole?.user.nev ?? "",
-      gondnokNev: gondnok ? `${gondnok.person.vezeteknev} ${gondnok.person.keresztnev}` : "",
+      ...gondnok,
     };
   });
 

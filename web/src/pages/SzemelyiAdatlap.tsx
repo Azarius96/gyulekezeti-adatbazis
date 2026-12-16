@@ -27,6 +27,7 @@ const tisztsegLabels: Record<string, string> = {
   GONDNOK: "Gondnok",
   FOGONDNOK: "Főgondnok",
   NOSZOVETSEGI_TAG: "Nőszövetségi tag",
+  NOSZOVETSEGI_ELNOK: "Nőszövetség elnöke",
 };
 
 const HONAP_ROVID = ["jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.", "dec."];

@@ -1,11 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { canEditGyulekezet, isAdmin } from "../auth/scope.js";
+import { canAccessGyulekezet, canEditGyulekezet, isAdmin } from "../auth/scope.js";
 import { requireAuth } from "../auth/plugin.js";
 import { torvenyesLejarat } from "./tisztseg.js";
+import { computeEligibleVoters } from "./valasztok.routes.js";
 
-const TISZTSEGEK = ["PRESBITER", "POTPRESBITER", "GONDNOK", "FOGONDNOK", "NOSZOVETSEGI_TAG"] as const;
+const TISZTSEGEK = ["PRESBITER", "POTPRESBITER", "GONDNOK", "FOGONDNOK", "NOSZOVETSEGI_TAG", "NOSZOVETSEGI_ELNOK"] as const;
 
 /** "éééé-hh-nn" (vagy ISO) szövegből dátum; érvénytelen: undefined. */
 function datum(s: string | null | undefined): Date | null | undefined {
@@ -17,6 +18,40 @@ function datum(s: string | null | undefined): Date | null | undefined {
 
 export async function positionRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAuth);
+
+  // A gyülekezet betöltött tisztségei egy helyen (a Gyülekezetek oldal "Tisztségviselők" kártyája)
+  app.get("/api/gyulekezetek/:id/tisztsegek", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const user = req.currentUser!;
+    if (!isAdmin(user) && !(await canAccessGyulekezet(user, id))) return reply.code(403).send({ error: "Nincs jogosultság" });
+    const tisztsegek = await prisma.position.findMany({
+      where: { gyulekezetId: id, vege: null, person: { elhunyt: false, deletedAt: null } },
+      select: {
+        id: true,
+        tisztseg: true,
+        kezdete: true,
+        mandatumVege: true,
+        person: {
+          select: {
+            id: true, vezeteknev: true, keresztnev: true, leanykoriNev: true, telefon: true, elkoltozott: true,
+            householdMemberships: {
+              where: { vege: null },
+              select: { household: { select: { address: { select: { telepules: true, utca: true, hazszam: true } } } } },
+            },
+          },
+        },
+      },
+    });
+    // Tisztségre az választható, aki konfirmált és szerepel a választói névjegyzékben (17. §)
+    const { eligible } = await computeEligibleVoters(id, new Date().getFullYear());
+    const valaszto = new Set(eligible.map((e) => e.id));
+    return tisztsegek
+      .map(({ person: { householdMemberships, ...person }, ...t }) => {
+        const a = householdMemberships[0]?.household.address;
+        return { ...t, valaszto: valaszto.has(person.id), person: { ...person, cim: a ? `${a.telepules}, ${a.utca} ${a.hazszam}` : null } };
+      })
+      .sort((a, b) => `${a.person.vezeteknev} ${a.person.keresztnev}`.localeCompare(`${b.person.vezeteknev} ${b.person.keresztnev}`, "hu"));
+  });
 
   app.post("/api/positions", async (req, reply) => {
     const schema = z.object({

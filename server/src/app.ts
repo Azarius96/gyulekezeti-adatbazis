@@ -12,6 +12,7 @@ import { tovabbkepzesRoutes } from "./modules/tovabbkepzes.routes.js";
 import { personRoutes } from "./modules/person.routes.js";
 import { householdRoutes } from "./modules/household.routes.js";
 import { orgRoutes } from "./modules/org.routes.js";
+import { pecsetRoutes } from "./modules/pecset.routes.js";
 import { dashboardRoutes } from "./modules/dashboard.routes.js";
 import { importRoutes } from "./modules/import.routes.js";
 import { userRoutes } from "./modules/user.routes.js";
@@ -79,6 +80,7 @@ export async function buildApp() {
   await app.register(personRoutes);
   await app.register(householdRoutes);
   await app.register(orgRoutes);
+  await app.register(pecsetRoutes);
   await app.register(dashboardRoutes);
   await app.register(importRoutes);
   await app.register(userRoutes);

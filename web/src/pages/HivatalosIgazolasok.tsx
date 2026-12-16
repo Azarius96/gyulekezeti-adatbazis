@@ -2,29 +2,23 @@ import { cimsor } from "../lib/gyulekezetCim";
 import { useGyulekezetLogo } from "../lib/gyulekezetLogo";
 import { useEffect, useState } from "react";
 import { PageLoader } from "../components/Loading";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useSearchParams, useNavigate, Link } from "react-router-dom";
 import { api } from "../lib/api";
+import { useAuth } from "../context/AuthContext";
+import { IrasKepMezo, useIrasKep } from "../components/PecsetAlairas";
 import { burialHelye, type PersonDetail } from "../lib/types";
 import { DateInput } from "../components/DateInput";
 import { IconChevronDown, IconChevronRight } from "../components/icons";
 import { age as computeAge } from "../lib/age";
 import { szemelyNev } from "../lib/nev";
 import { MezoLista, IGAZOLAS_SZEMELY_MEZOK, szulokBol, torzsBol, type Ertekek, type MezoDef } from "../components/AnyakonyviMezok";
+import { igazolasSzoveg, fmtDatum, teljesGyulekezetNev, masFelekezet, NYILATKOZAT_TIPUSOK, type IgazolasAdat, type Nyelv, type Tipus } from "../lib/igazolasSzoveg";
 
-type Tipus =
-  | "kereszteles"
-  | "konfirmacio"
-  | "hazassag"
-  | "egyhaztagsag"
-  | "temetes"
-  | "atiratkozas"
-  | "visszairatkozas"
-  | "kiiratkozas"
-  | "allampolgarsag"
-  | "ajanlolevel";
-type Nyelv = "hu" | "ro" | "en";
-
-const NYILATKOZAT_TIPUSOK: Tipus[] = ["kiiratkozas", "visszairatkozas"];
+/**
+ * Az egyházközség nevében kiadott bizonyítványokat a lelkipásztorral együtt a (fő)gondnok is aláírja (25–26. §).
+ * Az anyakönyvi kivonatot a lelkipásztor egyedül állítja ki (18. § d).
+ */
+const GONDNOK_IS_ALAIRJA: Tipus[] = ["egyhaztagsag", "atiratkozas", "megszunes", "ajanlolevel"];
 
 /** Azoknak az igazolásoknak a szülői (temetésnél házastársi) mezői, ahol az anyakönyvi bejegyzés is tartalmazza őket. */
 const SZEMELY_MEZOK: Partial<Record<Tipus, MezoDef[]>> = {
@@ -32,25 +26,38 @@ const SZEMELY_MEZOK: Partial<Record<Tipus, MezoDef[]>> = {
   konfirmacio: IGAZOLAS_SZEMELY_MEZOK.konfirmacio,
   temetes: IGAZOLAS_SZEMELY_MEZOK.temetes,
 };
+/** Az állampolgársági igazolás a keresztelési bejegyzés szülőadatait használja. */
+const mezoTipus = (t: Tipus): Tipus => (t === "allampolgarsag" ? "kereszteles" : t);
 
-const SZEMELY_FELIRAT: Record<Nyelv, { apa: string; anya: string; hazastars: string; vallas: string; foglalkozas: string }> = {
-  hu: { apa: "Apa", anya: "Anya", hazastars: "Házastárs", vallas: "vallása", foglalkozas: "foglalkozása" },
-  ro: { apa: "Tatăl", anya: "Mama", hazastars: "Soțul/Soția", vallas: "religia", foglalkozas: "ocupația" },
-  en: { apa: "Father", anya: "Mother", hazastars: "Spouse", vallas: "religion", foglalkozas: "occupation" },
-};
+/**
+ * A személy helyzetéhez illő igazolásfajták. Az átiratkozás, kiiratkozás és visszairatkozás csak a gyülekezetből
+ * elköltözötteknél (illetve folyamatban lévő költözésnél) választható, egyháztagsági igazolást pedig csak tag kaphat.
+ */
+function valaszthatoTipusok(p: PersonDetail): Tipus[] {
+  if (p.elhunyt) return ["temetes", "kereszteles", "konfirmacio", "hazassag", "allampolgarsag"];
+  if (kilepett(p)) return ["atiratkozas", "kiiratkozas", "kiteres", "megszunes", "visszairatkozas", "kereszteles", "konfirmacio", "hazassag", "allampolgarsag"];
+  return ["egyhaztagsag", "kereszteles", "konfirmacio", "hazassag", "ajanlolevel", "allampolgarsag"];
+}
 
-/** Az igazolás táblázatának apa / anya / házastárs sorai (csak a kitöltöttek). */
-function szemelySorok(ertekek: Ertekek | undefined, nyelv: Nyelv): { label: string; value: string }[] {
-  const f = SZEMELY_FELIRAT[nyelv];
-  const t = (kulcs: string) => (ertekek?.[kulcs] ?? "").trim();
-  return [
-    { label: f.apa, nev: "szuloApaNev", vallas: "szuloApaVallasa", foglalkozas: "szuloApaFoglalkozasa" },
-    { label: f.anya, nev: "szuloAnyaNev", vallas: "szuloAnyaVallasa", foglalkozas: "szuloAnyaFoglalkozasa" },
-    { label: f.hazastars, nev: "hazastarsNeve", vallas: "", foglalkozas: "hazastarsFoglalkozasa" },
-  ].flatMap((k) => {
-    const value = [t(k.nev), t(k.vallas) && `${f.vallas}: ${t(k.vallas)}`, t(k.foglalkozas) && `${f.foglalkozas}: ${t(k.foglalkozas)}`].filter(Boolean).join(", ");
-    return value ? [{ label: k.label, value }] : [];
-  });
+const kilepett = (p: PersonDetail) => p.elkoltozott || p.movingHistory.some((m) => m.status === "FUGGOBEN");
+/** A legutóbbi (nem elutasított) kilépés - a lista a legfrissebbel kezdődik. */
+const utolsoKoltozes = (p: PersonDetail) => (kilepett(p) ? p.movingHistory.find((m) => m.status !== "ELUTASITVA") : undefined);
+
+/** Református gyülekezetnek a lelkészi hivatalához címzünk, más egyháznak a megadott néven. */
+const hivatalCim = (fogado: string) => (/egyházközség|református/i.test(fogado) ? `${fogado} Lelkipásztori Hivatala` : fogado);
+
+/** A fogadó közösség neve a rögzített költözésből. */
+const fogadoNev = (m: PersonDetail["movingHistory"][number] | undefined) =>
+  m?.celGyulekezet?.nev ? teljesGyulekezetNev(m.celGyulekezet.nev) : m?.celEgyhaz ?? "";
+
+function alapTipus(p: PersonDetail, kert: string | null): Tipus {
+  const lehet = valaszthatoTipusok(p);
+  if (kert && lehet.includes(kert as Tipus)) return kert as Tipus;
+  const m = utolsoKoltozes(p);
+  // Más felekezetnél (bármilyen fajtaként rögzítették) kitérési nyilatkozat kell, nem átiratkozó irat
+  if (m && lehet.includes("kiteres") && masFelekezet(fogadoNev(m))) return "kiteres";
+  if (m?.fajta === "KIIRATKOZAS") return "kiiratkozas";
+  return lehet[0];
 }
 
 interface GyulekezetFejlec {
@@ -67,30 +74,9 @@ interface GyulekezetFejlec {
   postaiCim: string | null;
   megyeKod?: string | null;
   lelkeszNev: string;
+  gondnokNev: string;
+  fogondnok: boolean;
 }
-
-const HONAPOK: Record<Nyelv, string[]> = {
-  hu: ["január", "február", "március", "április", "május", "június", "július", "augusztus", "szeptember", "október", "november", "december"],
-  ro: ["ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie"],
-  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
-};
-
-function fmtDate(iso: string | null | undefined, nyelv: Nyelv): string {
-  if (!iso) return "";
-  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
-  const honap = HONAPOK[nyelv][m - 1];
-  if (nyelv === "hu") return `${y}. ${honap} ${d}.`;
-  if (nyelv === "ro") return `${d} ${honap} ${y}`;
-  return `${honap} ${d}, ${y}`;
-}
-
-
-const ES: Record<Nyelv, string> = { hu: " és ", ro: " și ", en: " and " };
-const EV_SUFFIX: Record<Nyelv, (n: number) => string> = {
-  hu: (n) => `${n} év`,
-  ro: (n) => `${n} ani`,
-  en: (n) => `${n} years`,
-};
 
 const TIPUS_LABEL: Record<Tipus, string> = {
   kereszteles: "Keresztelési igazolás",
@@ -100,7 +86,9 @@ const TIPUS_LABEL: Record<Tipus, string> = {
   temetes: "Temetési igazolás",
   atiratkozas: "Átiratkozó irat",
   visszairatkozas: "Visszairatkozási kérelem",
-  kiiratkozas: "Kiiratkozási nyilatkozat",
+  kiiratkozas: "Kiiratkozási nyilatkozat (lemondás a tagságról)",
+  kiteres: "Kitérési nyilatkozat (más vallásra tér)",
+  megszunes: "Igazolás a tagság megszűnéséről",
   allampolgarsag: "Állampolgársági igazolás",
   ajanlolevel: "Ajánlólevél",
 };
@@ -110,17 +98,17 @@ const TIPUS_LABEL: Record<Tipus, string> = {
 const TARGY_ALAP: Record<Nyelv, Record<Tipus, string>> = {
   hu: {
     kereszteles: "KERESZTELÉS", konfirmacio: "KONFIRMÁCIÓ", hazassag: "HÁZASSÁGKÖTÉS", egyhaztagsag: "EGYHÁZTAGSÁG",
-    temetes: "TEMETÉS", atiratkozas: "ÁTIRATKOZÁS", visszairatkozas: "VISSZAIRATKOZÁS", kiiratkozas: "KIIRATKOZÁS",
+    temetes: "TEMETÉS", atiratkozas: "ÁTIRATKOZÁS", visszairatkozas: "VISSZAIRATKOZÁS", kiiratkozas: "KIIRATKOZÁS", kiteres: "KITÉRÉS", megszunes: "TAGSÁG MEGSZŰNÉSE",
     allampolgarsag: "ÁLLAMPOLGÁRSÁG", ajanlolevel: "LELKIPÁSZTORI AJÁNLÁS",
   },
   ro: {
     kereszteles: "BOTEZ", konfirmacio: "CONFIRMARE", hazassag: "CĂSĂTORIE", egyhaztagsag: "APARTENENȚĂ",
-    temetes: "ÎNMORMÂNTARE", atiratkozas: "TRANSFER", visszairatkozas: "REPRIMIRE", kiiratkozas: "RETRAGERE",
+    temetes: "ÎNMORMÂNTARE", atiratkozas: "TRANSFER", visszairatkozas: "REPRIMIRE", kiiratkozas: "RETRAGERE", kiteres: "TRECERE LA ALT CULT", megszunes: "ÎNCETAREA CALITĂȚII DE MEMBRU",
     allampolgarsag: "CETĂȚENIE", ajanlolevel: "RECOMANDARE",
   },
   en: {
     kereszteles: "BAPTISM", konfirmacio: "CONFIRMATION", hazassag: "MARRIAGE", egyhaztagsag: "MEMBERSHIP",
-    temetes: "FUNERAL", atiratkozas: "TRANSFER", visszairatkozas: "READMISSION", kiiratkozas: "WITHDRAWAL",
+    temetes: "FUNERAL", atiratkozas: "TRANSFER", visszairatkozas: "READMISSION", kiiratkozas: "WITHDRAWAL", kiteres: "CHANGE OF DENOMINATION", megszunes: "END OF MEMBERSHIP",
     allampolgarsag: "CITIZENSHIP", ajanlolevel: "RECOMMENDATION",
   },
 };
@@ -130,81 +118,42 @@ const TIPUS_CIM: Record<Nyelv, Record<Tipus, string>> = {
   hu: {
     kereszteles: "KERESZTELÉSI IGAZOLÁS", konfirmacio: "KONFIRMÁCIÓI IGAZOLÁS", hazassag: "HÁZASSÁGKÖTÉSI IGAZOLÁS",
     egyhaztagsag: "EGYHÁZTAGSÁGI IGAZOLÁS", temetes: "TEMETÉSI IGAZOLÁS", atiratkozas: "ÁTIRATKOZÓ IRAT",
-    visszairatkozas: "VISSZAIRATKOZÁSI KÉRELEM", kiiratkozas: "KIIRATKOZÁSI NYILATKOZAT",
+    visszairatkozas: "VISSZAIRATKOZÁSI KÉRELEM", kiiratkozas: "KIIRATKOZÁSI NYILATKOZAT", kiteres: "KITÉRÉSI NYILATKOZAT", megszunes: "IGAZOLÁS AZ EGYHÁZTAGSÁG MEGSZŰNÉSÉRŐL",
     allampolgarsag: "ÁLLAMPOLGÁRSÁGI IGAZOLÁS", ajanlolevel: "AJÁNLÓLEVÉL",
   },
   ro: {
     kereszteles: "ADEVERINȚĂ DE BOTEZ", konfirmacio: "ADEVERINȚĂ DE CONFIRMARE", hazassag: "ADEVERINȚĂ DE CĂSĂTORIE",
     egyhaztagsag: "ADEVERINȚĂ DE APARTENENȚĂ", temetes: "ADEVERINȚĂ DE ÎNMORMÂNTARE", atiratkozas: "ACT DE TRANSFER",
-    visszairatkozas: "CERERE DE REPRIMIRE", kiiratkozas: "DECLARAȚIE DE RETRAGERE",
+    visszairatkozas: "CERERE DE REPRIMIRE", kiiratkozas: "DECLARAȚIE DE RETRAGERE", kiteres: "DECLARAȚIE DE TRECERE LA ALT CULT", megszunes: "ADEVERINȚĂ DE ÎNCETARE A CALITĂȚII DE MEMBRU",
     allampolgarsag: "ADEVERINȚĂ PENTRU CETĂȚENIE", ajanlolevel: "SCRISOARE DE RECOMANDARE",
   },
   en: {
     kereszteles: "CERTIFICATE OF BAPTISM", konfirmacio: "CERTIFICATE OF CONFIRMATION", hazassag: "CERTIFICATE OF MARRIAGE",
     egyhaztagsag: "CERTIFICATE OF CHURCH MEMBERSHIP", temetes: "CERTIFICATE OF FUNERAL", atiratkozas: "TRANSFER DOCUMENT",
-    visszairatkozas: "READMISSION REQUEST", kiiratkozas: "WITHDRAWAL DECLARATION",
+    visszairatkozas: "READMISSION REQUEST", kiiratkozas: "WITHDRAWAL DECLARATION", kiteres: "DECLARATION OF CHANGE OF DENOMINATION", megszunes: "CERTIFICATE OF TERMINATION OF MEMBERSHIP",
     allampolgarsag: "CITIZENSHIP CERTIFICATE", ajanlolevel: "LETTER OF RECOMMENDATION",
   },
 };
 
-const ALDAS: Record<Nyelv, { normal: string; temetes: string }> = {
-  hu: {
-    normal: "Isten áldása kísérje életét!",
-    temetes: "Nyugodjék békességben, emléke legyen áldott!",
-  },
-  ro: {
-    normal: "Binecuvântarea lui Dumnezeu să îl/o însoțească!",
-    temetes: "Odihnească-se în pace, memoria sa să fie binecuvântată!",
-  },
-  en: {
-    normal: "May God's blessing accompany them.",
-    temetes: "May they rest in peace; their memory be blessed.",
-  },
-};
-
-function celMondat(nyelv: Nyelv, cel: string, kero?: string): string {
-  if (nyelv === "hu") return `Jelen iratot ${kero ?? "a fent nevezett"} kérésére állítottuk ki${cel ? ` ${cel} céljából` : ""}.`;
-  if (nyelv === "ro") return `Prezenta s-a eliberat la cererea susnumitului(ei)${cel ? `, pentru a servi la ${cel}` : ""}.`;
-  return `This document was issued at the request of the above-named${cel ? `, to serve for ${cel}` : ""}.`;
-}
-
 const L: Record<Nyelv, {
   nyelvNev: string; hivatal: string; iktatoszam: string; targy: string; cel: string; cimzett: string; kelt: string;
-  tisztelettel: string; lelkeszCim: string; nyomtatas: string;
-  szuletett: string; cim: string; eletkor: string; szulok: string; gyermekek: string; kereszteles: string; konfirmacio: string; cuiLabel: string;
-  alulirott: string; szul: string; lakcim: string; alairas: string; egyhazfenntarto: string; rendbenFizetve: string; hianyzik: string;
-  keresztszulok: string; anyakonyv: string; lap: string; lelkeszKeresztelt: string; allami: string;
-  csaladkonyv: string; hazassag: string; temetes: string; nincs: string;
+  tisztelettel: string; lelkeszCim: string; gondnokCim: string; fogondnokCim: string; nyomtatas: string; cuiLabel: string;
+  alulirott: string; szul: string; lakcim: string; alairas: string; pecset: string; atvette: string; szuloAlairas: string; hivatalnak: string;
 }> = {
   hu: {
     nyelvNev: "Magyar", hivatal: "Lelkészi Hivatala", iktatoszam: "Ikt. szám", targy: "Tárgy", cel: "Cél", cimzett: "Címzett", kelt: "Kelt",
-    tisztelettel: "Tisztelettel,", lelkeszCim: "lelkipásztor", nyomtatas: "Nyomtatás / PDF mentés",
-    szuletett: "Született", cim: "Cím", eletkor: "Jelenlegi életkor", szulok: "Szülők", gyermekek: "Gyermekek",
-    kereszteles: "Keresztelés", konfirmacio: "Konfirmáció", cuiLabel: "Adószám (C.U.I.)",
-    alulirott: "Alulírott:", szul: "szül.", lakcim: "lakcím", alairas: "aláírás",
-    egyhazfenntarto: "Egyházfenntartó", rendbenFizetve: "rendben fizetve", hianyzik: "hiányzik",
-    keresztszulok: "Keresztszülők", anyakonyv: "Anyakönyvi bejegyzés", lap: "lap", lelkeszKeresztelt: "Keresztelő lelkész", allami: "állami anyakönyvi szám",
-    csaladkonyv: "Családkönyv (papír)", hazassag: "Házasságkötés", temetes: "Temetés", nincs: "nincs rögzítve",
+    tisztelettel: "Tisztelettel,", lelkeszCim: "lelkipásztor", gondnokCim: "gondnok", fogondnokCim: "főgondnok", nyomtatas: "Nyomtatás / PDF mentés", cuiLabel: "Adószám (C.U.I.)",
+    alulirott: "Alulírott:", szul: "szül.", lakcim: "lakcím", alairas: "aláírás", pecset: "P. H.", atvette: "Átvettem:", szuloAlairas: "szülő / gyám aláírása", hivatalnak: "Lelkipásztori Hivatala és Presbitériuma",
   },
   ro: {
-    nyelvNev: "Română", hivatal: "Oficiul Parohial Reformat", iktatoszam: "Nr. înreg.", targy: "Subiect", cel: "Scop", cimzett: "Destinatar", kelt: "Întocmit la",
-    tisztelettel: "Cu respect,", lelkeszCim: "preot paroh", nyomtatas: "Tipărire / Salvare PDF",
-    szuletett: "Născut(ă)", cim: "Adresă", eletkor: "Vârsta actuală", szulok: "Părinți", gyermekek: "Copii",
-    kereszteles: "Botez", konfirmacio: "Confirmare", cuiLabel: "C.U.I.",
-    alulirott: "Subsemnatul(a):", szul: "n.", lakcim: "adresa", alairas: "semnătura",
-    egyhazfenntarto: "Contribuția de întreținere", rendbenFizetve: "achitată la zi", hianyzik: "restanță",
-    keresztszulok: "Nași", anyakonyv: "Înregistrare în registru", lap: "pag.", lelkeszKeresztelt: "Preot oficiant", allami: "nr. certificat de naștere",
-    csaladkonyv: "Registrul de familii (pe hârtie)", hazassag: "Căsătorie", temetes: "Înmormântare", nincs: "nu este înregistrat",
+    nyelvNev: "Română", hivatal: "Oficiul Parohial Reformat", iktatoszam: "Nr. Reg.", targy: "Subiect", cel: "Scop", cimzett: "Destinatar", kelt: "Întocmit la",
+    tisztelettel: "Cu respect,", lelkeszCim: "preot paroh", gondnokCim: "curator", fogondnokCim: "prim-curator", nyomtatas: "Tipărire / Salvare PDF", cuiLabel: "C.U.I.",
+    alulirott: "Subsemnatul(a):", szul: "n.", lakcim: "adresa", alairas: "semnătura", pecset: "L. S.", atvette: "Am primit:", szuloAlairas: "semnătura părintelui / tutorelui", hivatalnak: "Oficiul Parohial și Consiliul Presbiterial",
   },
   en: {
     nyelvNev: "English", hivatal: "Pastoral Office", iktatoszam: "Reg. No.", targy: "Subject", cel: "Purpose", cimzett: "Addressed to", kelt: "Issued at",
-    tisztelettel: "Sincerely,", lelkeszCim: "minister", nyomtatas: "Print / Save as PDF",
-    szuletett: "Born", cim: "Address", eletkor: "Current age", szulok: "Parents", gyermekek: "Children",
-    kereszteles: "Baptism", konfirmacio: "Confirmation", cuiLabel: "Tax ID (C.U.I.)",
-    alulirott: "The undersigned:", szul: "b.", lakcim: "address", alairas: "signature",
-    egyhazfenntarto: "Membership dues", rendbenFizetve: "paid up to date", hianyzik: "outstanding",
-    keresztszulok: "Godparents", anyakonyv: "Register entry", lap: "p.", lelkeszKeresztelt: "Officiating minister", allami: "civil birth certificate no.",
-    csaladkonyv: "Family register (paper)", hazassag: "Marriage", temetes: "Funeral", nincs: "not recorded",
+    tisztelettel: "Sincerely,", lelkeszCim: "minister", gondnokCim: "churchwarden", fogondnokCim: "chief churchwarden", nyomtatas: "Print / Save as PDF", cuiLabel: "Tax ID (C.U.I.)",
+    alulirott: "The undersigned:", szul: "b.", lakcim: "address", alairas: "signature", pecset: "(seal)", atvette: "Received by:", szuloAlairas: "signature of parent / guardian", hivatalnak: "Pastoral Office and Presbytery",
   },
 };
 
@@ -215,163 +164,28 @@ function roTelepules(g: GyulekezetFejlec): string {
   return g.telepulesRo?.trim() || (g.romanCim ? g.romanCim.split(",")[0].trim() : "");
 }
 
+/** A gyülekezet neve a dokumentum nyelvén. */
 function gyulekezetNevNyelv(g: GyulekezetFejlec, nyelv: Nyelv): string {
   if (nyelv === "ro") {
     if (g.nevRo?.trim()) return g.nevRo.trim();
     const telepules = roTelepules(g);
     return telepules ? `Parohia Reformată ${telepules}` : g.nev;
   }
-  return g.nev;
-}
-
-interface Ctx {
-  nev: string;
-  szuletesiDatum: (nv: Nyelv) => string;
-  szuletesiHely: string;
-  szuloNevek: (nv: Nyelv) => string;
-  gyermekNevek: string;
-  gyulekezetNev: (nv: Nyelv) => string;
-  keresztelesDatum: (nv: Nyelv) => string;
-  keresztelesHelye: string;
-  konfirmacioDatum: (nv: Nyelv) => string;
-  konfirmacioHelye: string;
-  hazassagDatum: (nv: Nyelv) => string;
-  hazassagHelye: string;
-  hazastarsNev: string;
-  cim: string;
-  tagsagRendben: boolean;
-  elhalalozasDatum: (nv: Nyelv) => string;
-  temetesDatum: (nv: Nyelv) => string;
-  temetoNev: string;
-}
-
-/** Egyetlen, minden igazolástípusra jó, semleges nyitómondat - a korábbi, típusonként (és
- * nyelvenként) külön megfogalmazott mondatok helyett. A típus-specifikus tényeket (keresztelés,
- * konfirmáció, házasság, temetés dátuma/helye stb.) már úgyis megmutatja az Alapadatok táblázat,
- * a Tárgy pedig jelzi, miről szól az irat - ez a mondat csak egy biztonságos, mindig igaz
- * kiindulópont, amit a felhasználó a konkrét esetre szabva szabadon kiegészít. */
-function altalanosSzoveg(nyelv: Nyelv, ctx: Ctx, anyakonyviSzam: string): string {
-  if (nyelv === "hu") {
-    const bevezeto = anyakonyviSzam ? `Anyakönyvünk ${anyakonyviSzam}-as bejegyzése alapján igazolom` : "Ezennel igazolom";
-    return `${bevezeto}, hogy ${ctx.nev}, aki ${ctx.szuletesiDatum("hu")}-án született, gyülekezetünk nyilvántartásában szerepel.`;
-  }
-  if (nyelv === "ro") {
-    const bevezeto = anyakonyviSzam ? `Pe baza înregistrării nr. ${anyakonyviSzam} din registrul nostru, se adeverește` : "Prin prezenta se adeverește";
-    return `${bevezeto} că ${ctx.nev}, născut(ă) la data de ${ctx.szuletesiDatum("ro")}, figurează în evidențele parohiei noastre.`;
-  }
-  const bevezeto = anyakonyviSzam ? `Based on entry no. ${anyakonyviSzam} in our register, this is to certify` : "This is to certify";
-  return `${bevezeto} that ${ctx.nev}, born on ${ctx.szuletesiDatum("en")}, is recorded in the registers of our congregation.`;
-}
-
-/** A kiiratkozási/visszairatkozási nyilatkozat első személyű, a nyilatkozó saját szavaival
- * megfogalmazott szövege - ezért nem a `bekezdesek()` (lelkész által kiállított igazolások)
- * mintáját követi, hanem az "Alulírott ... kérem ..." formát, ahogy a valódi nyomtatványok is. */
-function nyilatkozatSzoveg(tipus: "kiiratkozas" | "visszairatkozas", nyelv: Nyelv, ctx: Ctx, indoklas: string): string[] {
-  if (tipus === "kiiratkozas") {
-    if (nyelv === "hu")
-      return [
-        `Tisztelettel kérem a ${ctx.gyulekezetNev("hu")} nyilvántartásából való kiírásomat.${indoklas ? ` Kiiratkozásom oka: ${indoklas}.` : ""}`,
-        `Tudatában vagyok annak, hogy ez által a ${ctx.gyulekezetNev("hu")} egyházközségben minden jogom érvényét veszíti.`,
-      ];
-    if (nyelv === "ro")
-      return [
-        `Vă rog respectuos să dispuneți retragerea mea din evidența ${ctx.gyulekezetNev("ro")}.${indoklas ? ` Motivul retragerii: ${indoklas}.` : ""}`,
-        `Sunt conștient(ă) că prin aceasta îmi pierd toate drepturile în cadrul parohiei.`,
-      ];
-    return [
-      `I respectfully request my withdrawal from the register of ${ctx.gyulekezetNev("en")}.${indoklas ? ` Reason for withdrawal: ${indoklas}.` : ""}`,
-      `I am aware that by doing so I forfeit all my rights within the congregation.`,
-    ];
-  }
-  // visszairatkozas
-  if (nyelv === "hu")
-    return [
-      `Alulírott korábban gyülekezetünk tagja voltam.${indoklas ? ` ${indoklas}` : ""}`,
-      `Fenti döntésemet átgondoltam és megbántam, ezért tisztelettel kérem a ${ctx.gyulekezetNev("hu")} közösségébe való visszafogadásomat.`,
-    ];
-  if (nyelv === "ro")
-    return [
-      `Subsemnatul(a) am fost anterior membru al parohiei noastre.${indoklas ? ` ${indoklas}` : ""}`,
-      `Am regretat decizia luată și vă rog respectuos să dispuneți reprimirea mea în comunitatea ${ctx.gyulekezetNev("ro")}.`,
-    ];
-  return [
-    `The undersigned was previously a member of our congregation.${indoklas ? ` ${indoklas}` : ""}`,
-    `Having reconsidered that decision, I respectfully request to be readmitted into the community of ${ctx.gyulekezetNev("en")}.`,
-  ];
-}
-
-function AdatSor({ label, value }: { label: string; value: string }) {
-  return (
-    <tr>
-      <td style={{ padding: "2px 12px 2px 0", fontWeight: 600, verticalAlign: "top", whiteSpace: "nowrap" }}>{label}</td>
-      <td style={{ padding: "2px 0" }}>{value || "—"}</td>
-    </tr>
-  );
-}
-
-interface Tenyek {
-  keresztDatum: string;
-  keresztHely: string;
-  konfDatum: string;
-  konfHely: string;
-  hazassagDatum: string;
-  hazassagHelye: string;
-  hazastarsNev: string;
-  elhalalozasDatum: string;
-  temetesDatum: string;
-  temetoNev: string;
+  if (nyelv === "en") return `Reformed Congregation of ${g.telepulesHu?.trim() || g.nev.replace(/i Református Egyházközség$/, "")}`;
+  return teljesGyulekezetNev(g.nev);
 }
 
 /** Szöveges mező kiolvasása egy (laza típusú) anyakönyvi rekordból. */
-function rec(o: Record<string, unknown> | null | undefined, k: string): string {
-  const v = o ? o[k] : null;
+function rec(o: unknown, k: string): string {
+  const v = o ? (o as Record<string, unknown>)[k] : null;
   return typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "";
 }
 
-/** Az anyakönyvi bejegyzés hivatkozása: "1983/4, 1. lap" (sorszám, lapszám). */
-function anyakonyviHivatkozas(o: Record<string, unknown> | null | undefined, lapJel: string): string {
+/** Az anyakönyvi bejegyzés száma ("1983/4" alakban, ha az év külön van rögzítve). */
+function bejegyzesSzam(o: unknown): string {
   const szam = rec(o, "anyakonyviSzam");
   const ev = rec(o, "anyakonyviEv");
-  const lap = rec(o, "lapszam");
-  const elso = szam && ev && !szam.includes("/") ? `${szam}/${ev}` : szam;
-  return [elso, lap ? `${lap}. ${lapJel}` : ""].filter(Boolean).join(", ");
-}
-
-function buildCtx(person: PersonDetail, gyulekezet: GyulekezetFejlec, t: Tenyek): Ctx {
-  const hm = person.householdMemberships[0];
-  const cim = hm ? `${hm.household.address.telepules}, ${hm.household.address.utca} ${hm.household.address.hazszam}` : "";
-  return {
-    nev: `${szemelyNev(person)}`,
-    szuletesiDatum: (nv) => fmtDate(person.szuletesiDatum, nv),
-    szuletesiHely: person.szuletesiHely ?? "",
-    szuloNevek: (nv) => person.csalad.szulok.map((s) => `${szemelyNev(s)}`).join(ES[nv]),
-    gyermekNevek: person.csalad.gyermekek.map((g) => `${szemelyNev(g)}`).join(", "),
-    gyulekezetNev: (nv) => gyulekezetNevNyelv(gyulekezet, nv),
-    keresztelesDatum: (nv) => fmtDate(t.keresztDatum, nv),
-    keresztelesHelye: t.keresztHely,
-    konfirmacioDatum: (nv) => fmtDate(t.konfDatum, nv),
-    konfirmacioHelye: t.konfHely,
-    hazassagDatum: (nv) => fmtDate(t.hazassagDatum, nv),
-    hazassagHelye: t.hazassagHelye,
-    hazastarsNev: t.hazastarsNev,
-    cim,
-    tagsagRendben: person.fizetveIdenre && !person.tobbEveElmaradt,
-    elhalalozasDatum: (nv) => fmtDate(t.elhalalozasDatum, nv),
-    temetesDatum: (nv) => fmtDate(t.temetesDatum, nv),
-    temetoNev: t.temetoNev,
-  };
-}
-
-/** Az adatokból összeállított javasolt szöveg - ez csak a kiinduló alapértelmezés a szabadon
- * szerkeszthető "Leírás szövege" mezőhöz, amit a felhasználó bármikor teljesen átírhat, hogy a
- * saját megfogalmazását, a pontos anyakönyvi hivatkozásokat stb. maga töltse ki. */
-function computeDefaultLeiras(tipus: Tipus, nyelv: Nyelv, ctx: Ctx, cel: string, indoklas: string, anyakonyviSzam: string): string {
-  if (NYILATKOZAT_TIPUSOK.includes(tipus)) {
-    return nyilatkozatSzoveg(tipus as "kiiratkozas" | "visszairatkozas", nyelv, ctx, indoklas).join("\n\n");
-  }
-  // A címzett magában a fejlécben jelenik meg (lásd lejjebb), a szövegtörzs ettől függetlenül
-  // mindig ugyanaz az egy általános mondat.
-  return [altalanosSzoveg(nyelv, ctx, anyakonyviSzam), celMondat(nyelv, cel), ALDAS[nyelv][tipus === "temetes" ? "temetes" : "normal"]].join("\n\n");
+  return szam && ev && !szam.includes("/") ? `${szam}/${ev}` : szam;
 }
 
 interface HianyzoEv {
@@ -379,29 +193,50 @@ interface HianyzoEv {
   hianyzo: number;
 }
 
-/** Az egyházfenntartói járulék fizetési státusza az Alapadatok táblázathoz - ha a pontos,
- * évenkénti hiányzó összegeket ismerjük (lásd `/api/persons/:id/hianyzo-evek`), pontosan
- * megnevezzük, mely évre mennyi hiányzik; ha ez az adat nem elérhető (pl. esperesként csak
- * megtekintési joga van), a rendszer általános "több éve elmaradt" jelzésére hagyatkozunk. */
-function egyhazfenntartoSzoveg(nyelv: Nyelv, hianyzoEvek: HianyzoEv[] | null, tobbEveElmaradt: boolean): string {
-  const labels = L[nyelv];
-  if (hianyzoEvek !== null) {
-    if (hianyzoEvek.length === 0) return labels.rendbenFizetve;
-    const lista = hianyzoEvek.map((e) => `${e.ev}: ${e.hianyzo} lej`).join(", ");
-    return `${labels.hianyzik}: ${lista}`;
-  }
-  if (tobbEveElmaradt) {
-    return { hu: "több évre elmaradással", ro: "cu restanțe pe mai mulți ani", en: "in arrears for multiple years" }[nyelv];
-  }
-  return labels.rendbenFizetve;
+/**
+ * Melyik év december 31-ig mondható rendezettnek az egyházfenntartói járulék. Csak akkor állítunk bármit, ha a
+ * személynek van befizetése és a hiányzó évek ismertek; folyó évnél régebbi elmaradás mellett semmit.
+ */
+function rendezveEvig(p: PersonDetail, hianyzo: HianyzoEv[] | null, ev: number): number | null {
+  if (!hianyzo || p.duesPayments.length === 0) return null;
+  if (hianyzo.length === 0) return p.fizetveIdenre ? ev : ev - 1;
+  return Math.min(...hianyzo.map((h) => h.ev)) >= ev ? ev - 1 : null;
+}
+
+/** Nevek összevetése ékezetek és kis-/nagybetű nélkül ("Szabo Laszlo" = "Szabó László"). */
+const nevKulcs = (nev: string) => nev.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
+
+/** Aláírásvonal a névvel; ha van aláíráskép, a vonal fölé kerül. */
+function Alairasvonal({ nev, cim, kep }: { nev: string; cim: string; kep?: string | null }) {
+  return (
+    <div style={{ display: "inline-block", textAlign: "center", width: 220, breakInside: "avoid" }}>
+      <div style={{ height: "14mm", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+        {kep && <img src={kep} alt="" style={{ maxHeight: "16mm", maxWidth: "100%", marginBottom: "-2mm" }} />}
+      </div>
+      <div style={{ borderTop: "1px solid #000", paddingTop: 4, minHeight: "1.4em" }}>{nev}</div>
+      <div style={{ fontStyle: "italic" }}>{cim}</div>
+    </div>
+  );
+}
+
+/** A pecsét képe (kb. 34 mm, mint a valódi), ennek hiányában a helyét jelölő betűk. */
+function Pecset({ kep, felirat }: { kep: string | null; felirat: string }) {
+  return kep ? <img src={kep} alt="" style={{ width: "34mm", height: "34mm", objectFit: "contain", mixBlendMode: "multiply" }} /> : <div>{felirat}</div>;
 }
 
 export function HivatalosIgazolasok() {
   const { id } = useParams<{ id: string }>();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [person, setPerson] = useState<PersonDetail | null>(null);
   const [gyulekezet, setGyulekezet] = useState<GyulekezetFejlec | null>(null);
   const logo = useGyulekezetLogo(gyulekezet?.id);
+  // Pecsétet és aláírást csak a gyülekezet lelkésze tehet az iratra
+  const lelkesze = !!gyulekezet && !!user?.roles.some((r) => r.szerepKor === "LELKESZ" && r.gyulekezetId === gyulekezet.id);
+  const [pecset, setPecset] = useIrasKep(lelkesze ? `/api/gyulekezetek/${gyulekezet!.id}/pecset` : null);
+  const [alairas, setAlairas] = useIrasKep(lelkesze ? "/api/me/alairas" : null);
+  const [hitelesitve, setHitelesitve] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [tipus, setTipus] = useState<Tipus>("egyhaztagsag");
@@ -410,22 +245,23 @@ export function HivatalosIgazolasok() {
   const [indoklas, setIndoklas] = useState("");
   const [iktatoszam, setIktatoszam] = useState("");
   const [cimzett, setCimzett] = useState("");
+  const [fogado, setFogado] = useState("");
+  const [egyuttIds, setEgyuttIds] = useState<string[]>([]);
   const [keltHely, setKeltHely] = useState("");
   const [keltDatum, setKeltDatum] = useState(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   });
   const [lelkeszNev, setLelkeszNev] = useState("");
+  const [gondnokNev, setGondnokNev] = useState("");
+  const [gondnokIs, setGondnokIs] = useState(true);
   const [alapadatokLathato, setAlapadatokLathato] = useState(true);
   const [anyakonyviSzam, setAnyakonyviSzam] = useState("");
   // Amíg a felhasználó nem írt bele, az anyakönyvi szám a kiválasztott igazolástípusnak megfelelő rögzített bejegyzésből töltődik elő.
   const [anyakonyviKezzel, setAnyakonyviKezzel] = useState(false);
-  // A leírás szövege szabadon szerkeszthető - típus-/nyelvváltáskor (és minden mögöttes adat
-  // változásakor) egy javasolt alapszöveggel töltjük fel, DE amint a felhasználó belenyúl a
-  // mezőbe, `leirasKezzelSzerkesztve` igazra vált, és onnantól semmi nem írja felül a kézi
-  // szerkesztést - csak az explicit "Szöveg frissítése" gomb.
-  const [leiras, setLeiras] = useState("");
-  const [leirasKezzelSzerkesztve, setLeirasKezzelSzerkesztve] = useState(false);
+  // A szöveg a fenti adatokból áll elő; amint a felhasználó belenyúl, onnantól semmi nem írja felül (kivéve a
+  // fajta- vagy nyelvváltást és a "Szöveg frissítése" gombot).
+  const [kezi, setKezi] = useState<string | null>(null);
   const [mentesAllapot, setMentesAllapot] = useState<"" | "mentes" | "mentve" | "hiba">("");
 
   // Szabadon szerkeszthető tények - a rendszerből előtöltve, ha van rögzített adat, de ha nincs,
@@ -442,47 +278,21 @@ export function HivatalosIgazolasok() {
   const [temetoNev, setTemetoNev] = useState("");
   // Az apa, anya (és temetésnél a házastárs) adatai igazolástípusonként, a megfelelő anyakönyvi bejegyzésből előtöltve
   const [szemelyek, setSzemelyek] = useState<Partial<Record<Tipus, Ertekek>>>({});
-  // Az egyházfenntartó pontos, évenkénti hiányzó összegei - `null`, amíg be nem töltődött, vagy ha
-  // a felhasználónak csak megtekintési (nem szerkesztési) joga van az illetőhöz, ilyenkor csak az
-  // általános "több éve elmaradt" jelzésre hagyatkozunk.
+  // Az egyházfenntartó évenkénti hiányzó összegei - `null`, amíg be nem töltődött, vagy ha a felhasználónak csak
+  // megtekintési joga van.
   const [hianyzoEvek, setHianyzoEvek] = useState<HianyzoEv[] | null>(null);
 
-  const isNyilatkozat = NYILATKOZAT_TIPUSOK.includes(tipus);
-  const targy = TARGY_ALAP[nyelv][tipus];
-
-  function refreshLeiras() {
-    if (!person || !gyulekezet) return;
-    const ctx = buildCtx(person, gyulekezet, {
-      keresztDatum, keresztHely, konfDatum, konfHely, hazassagDatum, hazassagHelye, hazastarsNev,
-      elhalalozasDatum, temetesDatum, temetoNev,
-    });
-    setLeiras(computeDefaultLeiras(tipus, nyelv, ctx, cel, indoklas, anyakonyviSzam));
-    setLeirasKezzelSzerkesztve(false);
-  }
-
-  // Típus- vagy nyelvváltáskor (illetve az adatok betöltésekor) mindig visszaáll a javasolt
-  // alapértelmezésre - ez egy tudatos váltás, indokolt felülírni a korábbi szöveget.
   useEffect(() => {
-    refreshLeiras();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tipus, nyelv, person, gyulekezet]);
-
-  // A mögöttes tények (Cél, Indoklás, Címzett, anyakönyvi szám, keresztelés/konfirmáció/házasság/
-  // temetés dátuma és helye) változása is frissíti a javasolt szöveget - de csakis addig, amíg a
-  // felhasználó kézzel nem nyúlt bele a mezőbe. Onnantól a kézi szerkesztés érintetlen marad.
-  useEffect(() => {
-    if (leirasKezzelSzerkesztve) return;
-    refreshLeiras();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cel, indoklas, cimzett, anyakonyviSzam, keresztDatum, keresztHely, konfDatum, konfHely, hazassagDatum, hazassagHelye, hazastarsNev, elhalalozasDatum, temetesDatum, temetoNev]);
+    setKezi(null);
+  }, [tipus, nyelv]);
 
   useEffect(() => {
     if (!person || anyakonyviKezzel) return;
     let szam = "";
-    if (tipus === "kereszteles") szam = anyakonyviHivatkozas(person.baptism, "lap").replace(/, \d+\. lap$/, "");
-    else if (tipus === "konfirmacio") szam = anyakonyviHivatkozas(person.confirmation, "lap").replace(/, \d+\. lap$/, "");
+    if (tipus === "kereszteles" || tipus === "allampolgarsag") szam = bejegyzesSzam(person.baptism);
+    else if (tipus === "konfirmacio") szam = bejegyzesSzam(person.confirmation);
     else if (tipus === "hazassag") szam = person.csalad.hazastarsak[person.csalad.hazastarsak.length - 1]?.anyakonyviSzam ?? "";
-    else if (tipus === "temetes") szam = rec(person.burial as unknown as Record<string, unknown> | null, "sorszam");
+    else if (tipus === "temetes") szam = rec(person.burial, "sorszam");
     setAnyakonyviSzam(szam);
   }, [tipus, person, anyakonyviKezzel]);
 
@@ -492,14 +302,19 @@ export function HivatalosIgazolasok() {
       .get<PersonDetail>(`/api/persons/${id}`)
       .then((p) => {
         setPerson(p);
+        setTipus(alapTipus(p, params.get("tipus")));
+        // Kilépőnél a fogadó gyülekezet, a címzett és az indok a rögzített költözésből
+        const koltozes = utolsoKoltozes(p);
+        const cel = fogadoNev(koltozes);
+        setFogado(cel);
+        setCimzett(hivatalCim(cel));
+        if (koltozes && koltozes.fajta !== "ELKOLTOZES") setIndoklas(koltozes.indoklas ?? "");
         // Külön, önálló hívás - ha nincs szerkesztési jog (pl. esperesként csak megtekinti), ez a
         // hívás 403-at ad, de ettől a fő adatbetöltés még sikeresen lezajlik.
         api
           .get<{ evek: HianyzoEv[] }>(`/api/persons/${id}/hianyzo-evek`)
           .then((res) => setHianyzoEvek(res.evek))
           .catch(() => setHianyzoEvek(null));
-        const hm = p.householdMemberships[0];
-        setKeltHely(hm?.household.address.telepules ?? "");
         setKeresztDatum(p.baptism?.datuma.slice(0, 10) ?? "");
         setKeresztHely(p.baptism?.helye ?? "");
         setKonfDatum(p.confirmation?.datuma.slice(0, 10) ?? "");
@@ -523,31 +338,91 @@ export function HivatalosIgazolasok() {
       .then((g) => {
         setGyulekezet(g);
         setLelkeszNev(g.lelkeszNev);
+        setGondnokNev(g.gondnokNev);
+        setKeltHely(g.telepulesHu?.trim() || g.nev.replace(/i Református Egyházközség$/, ""));
       })
       .catch(() => setError("Nem sikerült betölteni a személy adatait"));
   }, [id]);
 
+  // Ha a bejelentkezett felhasználó a gyülekezet lelkésze, ő írja alá
+  useEffect(() => {
+    // a saját (ékezetes) névalak maradjon, ha a fiók neve csak ékezetekben tér el
+    if (lelkesze && user && gyulekezet && nevKulcs(gyulekezet.lelkeszNev) !== nevKulcs(user.nev)) setLelkeszNev(user.nev);
+  }, [lelkesze, gyulekezet?.id]);
+
   if (error) return <p style={{ color: "var(--color-danger)" }}>{error}</p>;
   if (!person || !gyulekezet) return <PageLoader />;
 
-  const eletkor = computeAge(person.szuletesiDatum);
-  const ctx = buildCtx(person, gyulekezet, {
-    keresztDatum, keresztHely, konfDatum, konfHely, hazassagDatum, hazassagHelye, hazastarsNev,
-    elhalalozasDatum, temetesDatum, temetoNev,
-  });
-
+  const lehetsegesTipusok = valaszthatoTipusok(person);
+  const isNyilatkozat = NYILATKOZAT_TIPUSOK.includes(tipus);
   const labels = L[nyelv];
-  const szemelyMezok = SZEMELY_MEZOK[tipus];
-  const szuloSorok = szemelyMezok ? szemelySorok(szemelyek[tipus], nyelv) : [];
+  const targy = TARGY_ALAP[nyelv][tipus];
+  const mezoKulcs = mezoTipus(tipus);
+  const szemelyMezok = SZEMELY_MEZOK[mezoKulcs];
+  const szemelyErt = szemelyek[mezoKulcs];
+
+  // a szülők: az igazoláson szerkeszthető mezőkből, ennek hiányában a családi kapcsolatokból
+  const szulo = (elotag: "szuloApa" | "szuloAnya", nem: "FERFI" | "NO") => {
+    const e = szemelyErt ?? szemelyek.kereszteles;
+    const rokon = person.csalad.szulok.find((s) => s.nem === nem);
+    return {
+      nev: e?.[`${elotag}Nev`]?.trim() || (rokon ? szemelyNev(rokon) : ""),
+      vallas: e?.[`${elotag}Vallasa`]?.trim() ?? "",
+      foglalkozas: e?.[`${elotag}Foglalkozasa`]?.trim() ?? "",
+    };
+  };
+
+  // átiratkozásnál vele együtt menő családtagok (házastárs, gyermekek) közül választhatók
+  const csaladtagok = [
+    ...person.csalad.hazastarsak.filter((h) => !h.vege).map((h) => ({ id: h.id ?? h.marriageId, nev: szemelyNev(h), kapcsolat: "hazastars" as const, no: person.nem === "FERFI" })),
+    ...person.csalad.gyermekek.map((g) => ({ id: g.id, nev: szemelyNev(g), kapcsolat: "gyermek" as const, no: g.nem === "NO" })),
+  ];
+
+  const hm = person.householdMemberships[0];
+  const eletkor = computeAge(person.szuletesiDatum);
+  const rendezve = eletkor === null || eletkor >= 18 ? rendezveEvig(person, hianyzoEvek, Number(keltDatum.slice(0, 4)) || new Date().getFullYear()) : null;
+  const adat: IgazolasAdat = {
+    nev: szemelyNev(person),
+    no: person.nem === "NO",
+    szulHely: person.szuletesiHely ?? "",
+    szulDatum: person.szuletesiDatum ?? "",
+    cim: hm ? `${hm.household.address.telepules}, ${hm.household.address.utca} ${hm.household.address.hazszam}` : "",
+    gyulekezet: gyulekezetNevNyelv(gyulekezet, nyelv),
+    apa: szulo("szuloApa", "FERFI"),
+    anya: szulo("szuloAnya", "NO"),
+    hazastars: tipus === "temetes" ? szemelyErt?.hazastarsNeve?.trim() || hazastarsNev : hazastarsNev,
+    anyakonyviSzam,
+    keresztDatum,
+    keresztHely,
+    keresztLelkesz: rec(person.baptism, "lelkeszNeve"),
+    keresztszulok: rec(person.baptism, "keresztszulok"),
+    konfDatum,
+    konfHely,
+    hazassagDatum,
+    hazassagHely: hazassagHelye,
+    halalDatum: elhalalozasDatum,
+    temetesDatum,
+    temeto: temetoNev,
+    cel,
+    indoklas,
+    rendezveEvig: rendezve,
+    egyutt: csaladtagok.filter((c) => egyuttIds.includes(c.id)),
+    fogado,
+  };
+  // az aláírás csak a saját név fölé kerülhet
+  const pecsetKep = hitelesitve ? pecset : null;
+  const alairasKep = hitelesitve && user && nevKulcs(lelkeszNev) === nevKulcs(user.nev) ? alairas : null;
+  const gondnokSor = gondnokIs && GONDNOK_IS_ALAIRJA.includes(tipus);
+  const javasolt = igazolasSzoveg(tipus, nyelv, adat);
+  const leiras = kezi ?? javasolt;
+
   const keltHelySzoveg = nyelv === "ro" && roTelepules(gyulekezet) ? roTelepules(gyulekezet) : keltHely;
-  const keltSzoveg = `${labels.kelt} ${keltHelySzoveg}${keltHelySzoveg && keltDatum ? ", " : ""}${fmtDate(keltDatum, nyelv)}`;
+  const keltSzoveg = `${labels.kelt}: ${keltHelySzoveg}${keltHelySzoveg && keltDatum ? ", " : ""}${fmtDatum(keltDatum, nyelv)}`;
   const ev = keltDatum ? keltDatum.slice(0, 4) : String(new Date().getFullYear());
   const iktatoszamSzoveg = iktatoszam ? `${iktatoszam}/${ev}` : "";
   const cimSora = TIPUS_CIM[nyelv][tipus];
-  // Durva, karakterszám-alapú becslés arra, hogy a szöveg valószínűleg túllógna-e egy A4 oldalon -
-  // nem pixelpontos mérés, de a korábban tesztelt, még biztosan egy oldalra férő tartalmakhoz (kb.
-  // 500 karakter a legírásban) képest bőséges tartalékkal figyelmeztet, mielőtt túl hosszúra nőne.
-  const leirasTulHosszu = leiras.length > 900;
+  // Durva, karakterszám-alapú becslés arra, hogy a szöveg túllógna-e egy A4 oldalon.
+  const leirasTulHosszu = leiras.length > 1800;
 
   async function mentesSzemelyhez() {
     if (!person) return;
@@ -577,9 +452,9 @@ export function HivatalosIgazolasok() {
         <div className="card stack">
           <div className="row">
             <div className="field" style={{ flex: 1 }}>
-              <label>{labels.targy} (határozza meg az igazolás fajtáját és szövegét)</label>
+              <label>{labels.targy} (ettől függ az igazolás fajtája és szövege)</label>
               <select value={tipus} onChange={(e) => setTipus(e.target.value as Tipus)}>
-                {(Object.keys(TIPUS_LABEL) as Tipus[]).map((t) => (
+                {lehetsegesTipusok.map((t) => (
                   <option key={t} value={t}>
                     {TARGY_ALAP[nyelv][t]} — {TIPUS_LABEL[t]}
                   </option>
@@ -602,19 +477,65 @@ export function HivatalosIgazolasok() {
             </div>
           </div>
 
-          {!isNyilatkozat && (
+          {!isNyilatkozat && tipus !== "atiratkozas" && tipus !== "megszunes" && (
             <div className="row">
               <div className="field" style={{ flex: 1 }}>
                 <label>{labels.cel} (mire kéri az igazoltatott)</label>
                 <input value={cel} onChange={(e) => setCel(e.target.value)} placeholder="pl. iskolába beiratkozás" />
               </div>
-              {(tipus === "kereszteles" || tipus === "konfirmacio" || tipus === "hazassag" || tipus === "allampolgarsag") && (
+              {(tipus === "kereszteles" || tipus === "konfirmacio" || tipus === "hazassag" || tipus === "temetes" || tipus === "allampolgarsag") && (
                 <div className="field" style={{ flex: 1 }}>
                   <label>Anyakönyvi szám (a helyi anyakönyv bejegyzése)</label>
                   <input value={anyakonyviSzam} onChange={(e) => { setAnyakonyviSzam(e.target.value); setAnyakonyviKezzel(true); }} placeholder="pl. 1/2008" />
                 </div>
               )}
             </div>
+          )}
+
+          {(tipus === "atiratkozas" || tipus === "kiteres" || tipus === "megszunes") && (
+            <>
+              <div className="field">
+                <label>{tipus === "atiratkozas" ? "Fogadó gyülekezet" : "Az egyház / felekezet, amelyhez csatlakozik"}</label>
+                <input
+                  value={fogado}
+                  onChange={(e) => {
+                    setFogado(e.target.value);
+                    setCimzett(hivatalCim(e.target.value));
+                  }}
+                  placeholder={tipus === "atiratkozas" ? "pl. Kolozsvári Belvárosi Református Egyházközség" : "pl. Ortodox egyház, Gyulafehérvár"}
+                />
+              </div>
+              {tipus === "atiratkozas" && masFelekezet(fogado) && (
+                <p style={{ margin: 0, color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>
+                  Más felekezetbe nem átiratkozás történik, hanem kitérés: válassza a „Kitérési nyilatkozat” vagy az „Igazolás a tagság megszűnéséről” fajtát.
+                </p>
+              )}
+              {tipus === "atiratkozas" && csaladtagok.length > 0 && (
+                <div className="field">
+                  <label>Vele együtt átiratkozik</label>
+                  <div className="row" style={{ gap: 16 }}>
+                    {csaladtagok.map((c) => (
+                      <label key={c.id} className="row" style={{ alignItems: "center", gap: 6, cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          style={{ width: 18, height: 18 }}
+                          checked={egyuttIds.includes(c.id)}
+                          onChange={(e) => setEgyuttIds((elozo) => (e.target.checked ? [...elozo, c.id] : elozo.filter((x) => x !== c.id)))}
+                        />
+                        <span>{c.nev}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {isNyilatkozat && eletkor !== null && eletkor < 18 && (
+            <p style={{ margin: 0, color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>
+              Kiskorú ({eletkor} éves): a 489/2006. törvény 3. § (2) bekezdése szerint a 16. évét betöltött gyermek maga dönt a vallásáról; 14 és 16 év között
+              a vallása csak a beleegyezésével változtatható meg; 14 év alatt a szülők döntenek. 16 év alatt az iratra szülői aláírás is kerül.
+            </p>
           )}
 
           {isNyilatkozat && (
@@ -631,24 +552,32 @@ export function HivatalosIgazolasok() {
           <div className="field">
             <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
               <label style={{ margin: 0 }}>Leírás szövege (szabadon szerkeszthető, ez kerül a nyomtatott szövegbe)</label>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={refreshLeiras}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setKezi(null)}>
                 Szöveg frissítése a fenti adatok alapján
               </button>
             </div>
             <textarea
-              rows={8}
+              rows={10}
               value={leiras}
-              onChange={(e) => {
-                setLeiras(e.target.value);
-                setLeirasKezzelSzerkesztve(true);
-              }}
+              onChange={(e) => setKezi(e.target.value)}
               style={{ fontFamily: "inherit" }}
             />
             <p style={{ margin: "4px 0 0", fontSize: "var(--font-size-sm)", color: "var(--color-text-muted)" }}>
-              {leirasKezzelSzerkesztve
+              {kezi !== null
                 ? "Kézzel szerkesztve - a fenti mezők módosítása innentől nem írja felül. A \"Szöveg frissítése\" gomb visszaállítja az automatikus követést."
-                : "A fenti mezők (Cél, Anyakönyvi szám, Alapadatok stb.) módosítása automatikusan frissíti ezt a szöveget, amíg kézzel nem szerkeszti."}
+                : "A fenti mezők módosítása automatikusan frissíti ezt a szöveget, amíg kézzel nem szerkeszti."}
             </p>
+            {leiras.includes("……") && (
+              <p style={{ margin: "4px 0 0", color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>
+                Hiányzó adat: a pontsorok helyére írja be (a fenti mezőkben vagy közvetlenül a szövegben).
+              </p>
+            )}
+            {(tipus === "egyhaztagsag" || tipus === "atiratkozas" || tipus === "megszunes") && hianyzoEvek && hianyzoEvek.length > 0 && (
+              <p style={{ margin: "4px 0 0", color: "var(--color-accent)", fontSize: "var(--font-size-sm)" }}>
+                Egyházfenntartói hátralék: {hianyzoEvek.map((h) => `${h.ev}: ${h.hianyzo} lej`).join(", ")}
+                {rendezve ? "" : " - a szöveg nem állítja, hogy a kötelezettségét teljesítette."}
+              </p>
+            )}
             {leirasTulHosszu && (
               <p style={{ margin: "4px 0 0", color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>
                 Figyelem: ez a szöveg elég hosszú ahhoz, hogy nyomtatáskor túllógjon egy A4 oldalon - érdemes rövidíteni.
@@ -686,8 +615,8 @@ export function HivatalosIgazolasok() {
                 </div>
               </div>
             )}
-            {alapadatokLathato && szemelyMezok && szemelyek[tipus] && (
-              <MezoLista key={tipus} defs={szemelyMezok} ertekek={szemelyek[tipus]!} onChange={(e) => setSzemelyek((elozo) => ({ ...elozo, [tipus]: e }))} />
+            {alapadatokLathato && szemelyMezok && szemelyErt && (
+              <MezoLista key={mezoKulcs} defs={szemelyMezok} ertekek={szemelyErt} onChange={(e) => setSzemelyek((elozo) => ({ ...elozo, [mezoKulcs]: e }))} />
             )}
             {alapadatokLathato && (keresztDatum || konfDatum) && (
               <div className="row" style={{ alignItems: "center" }}>
@@ -737,7 +666,7 @@ export function HivatalosIgazolasok() {
             </div>
           )}
 
-          {(tipus === "egyhaztagsag" || tipus === "atiratkozas") && (
+          {(tipus === "egyhaztagsag" || tipus === "atiratkozas" || tipus === "megszunes") && (
             <div className="field">
               <label>{labels.cimzett} (üresen hagyható)</label>
               <input
@@ -746,6 +675,24 @@ export function HivatalosIgazolasok() {
                 placeholder="pl. Kolozsvári Református Egyházközség Lelkipásztori Hivatalának"
               />
             </div>
+          )}
+          {lelkesze && (
+            <div className="stack" style={{ gap: 8 }}>
+              <label className="row" style={{ alignItems: "center", gap: 8, cursor: "pointer" }}>
+                <input type="checkbox" style={{ width: 18, height: 18 }} checked={hitelesitve} onChange={(e) => setHitelesitve(e.target.checked)} />
+                <span>Pecsét és aláírás rákerül az iratra</span>
+              </label>
+              <div className="row">
+                <IrasKepMezo cimke="Pecsét (a gyülekezeté)" url={`/api/gyulekezetek/${gyulekezet.id}/pecset`} kep={pecset} onValtozas={setPecset} />
+                <IrasKepMezo cimke="Aláírásom (csak én érem el)" url="/api/me/alairas" kep={alairas} onValtozas={setAlairas} />
+              </div>
+            </div>
+          )}
+          {GONDNOK_IS_ALAIRJA.includes(tipus) && (
+            <label className="row" style={{ alignItems: "center", gap: 8, cursor: "pointer" }}>
+              <input type="checkbox" style={{ width: 18, height: 18 }} checked={gondnokIs} onChange={(e) => setGondnokIs(e.target.checked)} />
+              <span>A (fő)gondnok aláírássora is rákerül (egyházközségi törvény 25–26. §)</span>
+            </label>
           )}
           <div className="row">
             <div className="field" style={{ flex: 1 }}>
@@ -756,10 +703,14 @@ export function HivatalosIgazolasok() {
               <label>Kelt dátuma</label>
               <DateInput value={keltDatum} onChange={(e) => setKeltDatum(e.target.value)} />
             </div>
-            {!isNyilatkozat && (
+            <div className="field" style={{ flex: 1 }}>
+              <label>Lelkész neve</label>
+              <input value={lelkeszNev} onChange={(e) => setLelkeszNev(e.target.value)} />
+            </div>
+            {gondnokSor && (
               <div className="field" style={{ flex: 1 }}>
-                <label>Lelkész neve</label>
-                <input value={lelkeszNev} onChange={(e) => setLelkeszNev(e.target.value)} />
+                <label>{gyulekezet.fogondnok ? "Főgondnok neve" : "Gondnok neve"}</label>
+                <input value={gondnokNev} onChange={(e) => setGondnokNev(e.target.value)} />
               </div>
             )}
           </div>
@@ -789,7 +740,17 @@ export function HivatalosIgazolasok() {
             {labels.targy}: {targy}
           </div>
         </div>
-        {cimzett && (
+        {/* a saját nevében tett nyilatkozat a saját gyülekezetnek szól, az átiratkozó irat a fogadónak */}
+        {isNyilatkozat && (
+          <p style={{ margin: "8px 0 0" }}>
+            <strong>{labels.cimzett}:</strong>
+            <br />
+            {adat.gyulekezet}
+            <br />
+            {labels.hivatalnak}
+          </p>
+        )}
+        {!isNyilatkozat && cimzett && (tipus === "atiratkozas" || tipus === "egyhaztagsag" || tipus === "megszunes") && (
           <p style={{ margin: "8px 0 0" }}>
             <strong>{labels.cimzett}:</strong>
             <br />
@@ -799,103 +760,49 @@ export function HivatalosIgazolasok() {
 
         <h2 style={{ textAlign: "center", margin: "16px 0" }}>{cimSora}</h2>
 
-        {isNyilatkozat ? (
-          <div style={{ lineHeight: 1.5 }}>
+        {isNyilatkozat && (
+          <div style={{ lineHeight: 1.45 }}>
             <p style={{ margin: 0 }}>{labels.alulirott}</p>
-            <p style={{ textAlign: "center", fontWeight: 700, fontSize: "1.1em", margin: "6px 0" }}>{ctx.nev.toUpperCase()}</p>
+            <p style={{ textAlign: "center", fontWeight: 700, fontSize: "1.1em", margin: "6px 0" }}>{adat.nev.toUpperCase()}</p>
             <p style={{ textAlign: "center", margin: 0 }}>
-              {labels.szul}: {ctx.szuletesiHely || "—"}, {ctx.szuletesiDatum(nyelv)}
+              {labels.szul}: {adat.szulHely || "……………"}, {fmtDatum(adat.szulDatum, nyelv) || "……………"}
               <br />
-              {labels.lakcim}: {ctx.cim}
+              {labels.lakcim}: {adat.cim || "……………"}
             </p>
-            {leiras.split("\n\n").map((sor, i) => (
-              <p key={i} style={{ margin: "10px 0 0", whiteSpace: "pre-wrap" }}>
-                {sor}
-              </p>
-            ))}
           </div>
-        ) : (
-          <>
-            <div style={{ lineHeight: 1.5 }}>
-              {leiras.split("\n\n").map((sor, i) => (
-                <p key={i} style={{ margin: 0, whiteSpace: "pre-wrap" }}>
-                  {sor}
-                </p>
-              ))}
-            </div>
-
-            {alapadatokLathato && (
-              <table style={{ marginTop: 12, borderCollapse: "collapse" }}>
-                <tbody>
-                  <AdatSor label={labels.szuletett} value={[ctx.szuletesiHely, ctx.szuletesiDatum(nyelv)].filter(Boolean).join(", ")} />
-                  <AdatSor label={labels.eletkor} value={eletkor !== null ? EV_SUFFIX[nyelv](eletkor) : ""} />
-                  <AdatSor label={labels.cim} value={ctx.cim} />
-                  {szuloSorok.length > 0 ? (
-                    szuloSorok.map((sor) => <AdatSor key={sor.label} label={sor.label} value={sor.value} />)
-                  ) : (
-                    <AdatSor label={labels.szulok} value={ctx.szuloNevek(nyelv) || [rec(person.baptism, "szuloApaNev") || rec(person.confirmation, "szuloApaNev"), rec(person.baptism, "szuloAnyaNev") || rec(person.confirmation, "szuloAnyaNev")].filter(Boolean).join(ES[nyelv])} />
-                  )}
-                  <AdatSor label={labels.gyermekek} value={ctx.gyermekNevek} />
-                  <AdatSor
-                    label={labels.kereszteles}
-                    value={
-                      keresztDatum
-                        ? `${ctx.keresztelesDatum(nyelv)}${keresztHely ? `, ${keresztHely}` : ""} — ${labels.anyakonyv}: ${[anyakonyviHivatkozas(person.baptism, labels.lap), rec(person.baptism, "allamiAnyakonyviSzam") ? `(${labels.allami}: ${rec(person.baptism, "allamiAnyakonyviSzam")})` : ""].filter(Boolean).join(" ") || labels.nincs}`
-                        : ""
-                    }
-                  />
-                  {tipus === "kereszteles" && rec(person.baptism, "keresztszulok") && <AdatSor label={labels.keresztszulok} value={rec(person.baptism, "keresztszulok")} />}
-                  {tipus === "kereszteles" && rec(person.baptism, "lelkeszNeve") && <AdatSor label={labels.lelkeszKeresztelt} value={rec(person.baptism, "lelkeszNeve")} />}
-                  <AdatSor
-                    label={labels.konfirmacio}
-                    value={konfDatum ? `${ctx.konfirmacioDatum(nyelv)}${konfHely ? `, ${konfHely}` : ""} — ${labels.anyakonyv}: ${anyakonyviHivatkozas(person.confirmation, labels.lap) || labels.nincs}` : ""}
-                  />
-                  {tipus === "hazassag" && (
-                    <AdatSor
-                      label={labels.hazassag}
-                      value={
-                        hazassagDatum
-                          ? `${fmtDate(hazassagDatum, nyelv)}${hazassagHelye ? `, ${hazassagHelye}` : ""}${hazastarsNev ? ` (${hazastarsNev})` : ""} — ${labels.anyakonyv}: ${anyakonyviSzam || labels.nincs}`
-                          : ""
-                      }
-                    />
-                  )}
-                  {tipus === "temetes" && (
-                    <AdatSor
-                      label={labels.temetes}
-                      value={
-                        temetesDatum
-                          ? `${fmtDate(temetesDatum, nyelv)}${temetoNev ? `, ${temetoNev}` : ""} — ${labels.anyakonyv}: ${[rec(person.burial as unknown as Record<string, unknown> | null, "sorszam"), rec(person.burial as unknown as Record<string, unknown> | null, "lapszam") ? `${rec(person.burial as unknown as Record<string, unknown> | null, "lapszam")}. ${labels.lap}` : ""].filter(Boolean).join(", ") || labels.nincs}`
-                          : ""
-                      }
-                    />
-                  )}
-                  <AdatSor
-                    label={labels.csaladkonyv}
-                    value={rec(person.householdMemberships[0]?.household as unknown as Record<string, unknown> | undefined, "csaladkonyviSzam") || rec(person.baptism, "csaladkonyviSzam") || labels.nincs}
-                  />
-                  <AdatSor label={labels.egyhazfenntarto} value={egyhazfenntartoSzoveg(nyelv, hianyzoEvek, person.tobbEveElmaradt)} />
-                </tbody>
-              </table>
-            )}
-          </>
         )}
+        <div style={{ lineHeight: isNyilatkozat ? 1.45 : 1.6 }}>
+          {leiras.split("\n\n").map((sor, i) => (
+            <p key={i} style={{ margin: `${isNyilatkozat ? 7 : 10}px 0 0`, whiteSpace: "pre-wrap", textAlign: "justify" }}>
+              {sor}
+            </p>
+          ))}
+        </div>
 
-        <div style={{ marginTop: 24 }}>
+        <div style={{ marginTop: isNyilatkozat ? 14 : 24 }}>
           <p style={{ margin: 0 }}>{keltSzoveg}</p>
           {isNyilatkozat ? (
-            <div style={{ textAlign: "right", marginTop: 24 }}>
-              <div style={{ display: "inline-block", textAlign: "center", width: 220 }}>
-                <div style={{ borderTop: "1px solid #000", paddingTop: 4 }}>{ctx.nev}</div>
-                <div style={{ fontStyle: "italic" }}>{labels.alairas}</div>
+            <>
+              <div className="row" style={{ justifyContent: "flex-end", gap: 24, marginTop: 4 }}>
+                {eletkor !== null && eletkor < 16 && <Alairasvonal nev="" cim={labels.szuloAlairas} />}
+                <Alairasvonal nev={adat.nev} cim={labels.alairas} />
               </div>
-            </div>
+              {/* a lelkész az átvételt igazolja */}
+              <p style={{ margin: "6px 0 0" }}>{labels.atvette}</p>
+              <div className="row" style={{ justifyContent: "flex-start", alignItems: "flex-end", gap: 24 }}>
+                <Alairasvonal nev={lelkeszNev} cim={labels.lelkeszCim} kep={alairasKep} />
+                <Pecset kep={pecsetKep} felirat={labels.pecset} />
+              </div>
+            </>
           ) : (
-            <div style={{ textAlign: "right", marginTop: 14 }}>
-              <p style={{ margin: 0 }}>{labels.tisztelettel}</p>
-              <div style={{ display: "inline-block", textAlign: "center", width: 220, marginTop: 24 }}>
-                <div style={{ borderTop: "1px solid #000", paddingTop: 4 }}>{lelkeszNev}</div>
-                <div style={{ fontStyle: "italic" }}>{labels.lelkeszCim}</div>
+            <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end", marginTop: 14 }}>
+              {gondnokSor && <Alairasvonal nev={gondnokNev} cim={gyulekezet.fogondnok ? labels.fogondnokCim : labels.gondnokCim} />}
+              <div style={{ paddingLeft: gondnokSor ? 0 : "14%" }}>
+                <Pecset kep={pecsetKep} felirat={labels.pecset} />
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <p style={{ margin: 0 }}>{labels.tisztelettel}</p>
+                <Alairasvonal nev={lelkeszNev} cim={labels.lelkeszCim} kep={alairasKep} />
               </div>
             </div>
           )}

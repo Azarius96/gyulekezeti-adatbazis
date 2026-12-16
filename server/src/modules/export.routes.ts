@@ -24,6 +24,7 @@ const tisztsegLabels: Record<string, string> = {
   GONDNOK: "Gondnok",
   FOGONDNOK: "Főgondnok",
   NOSZOVETSEGI_TAG: "Nőszövetségi tag",
+  NOSZOVETSEGI_ELNOK: "Nőszövetség elnöke",
 };
 
 function fmtDate(d: Date | null | undefined): string {

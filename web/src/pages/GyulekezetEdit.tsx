@@ -6,6 +6,7 @@ import { api, ApiError } from "../lib/api";
 import { canEditGyulekezet, isAdmin } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { GyulekezetLogoSzerkeszto } from "../components/GyulekezetLogoSzerkeszto";
+import { Tisztsegviselok } from "../components/Tisztsegviselok";
 import { AlapadatMezok, URES_ALAPADAT, alapadatBetoltes, alapadatKuldes, type AlapadatErtekek } from "../components/GyulekezetAlapadatok";
 import { IconPlus, IconCross, IconWallet, IconChevronRight, IconChevronDown } from "../components/icons";
 
@@ -566,6 +567,8 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
           </div>
         </div>
       )}
+
+      <Tisztsegviselok key={gyulekezet.id} gyulekezetId={gyulekezet.id} canEdit={canEdit} />
 
       <div className="card stack">
         <div className="row" style={{ alignItems: "center", gap: 14 }}>

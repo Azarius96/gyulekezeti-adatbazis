@@ -103,7 +103,7 @@ export async function dashboardRoutes(app: FastifyInstance) {
     const [presbiterek, gondnokok, noszovetseg] = await Promise.all([
       prisma.position.count({ where: { tisztseg: { in: ["PRESBITER", "POTPRESBITER"] }, vege: null, person: { elhunyt: false, elkoltozott: false }, ...(gyulekezetIds ? { gyulekezetId: { in: gyulekezetIds } } : {}) } }),
       prisma.position.count({ where: { tisztseg: { in: ["GONDNOK", "FOGONDNOK"] }, vege: null, person: { elhunyt: false, elkoltozott: false }, ...(gyulekezetIds ? { gyulekezetId: { in: gyulekezetIds } } : {}) } }),
-      prisma.position.count({ where: { tisztseg: "NOSZOVETSEGI_TAG", vege: null, person: { elhunyt: false, elkoltozott: false }, ...(gyulekezetIds ? { gyulekezetId: { in: gyulekezetIds } } : {}) } }),
+      prisma.position.count({ where: { tisztseg: { in: ["NOSZOVETSEGI_TAG", "NOSZOVETSEGI_ELNOK"] }, vege: null, person: { elhunyt: false, elkoltozott: false }, ...(gyulekezetIds ? { gyulekezetId: { in: gyulekezetIds } } : {}) } }),
     ]);
 
     const gyulekezetIdEkkorFilter = gyulekezetIds ? { in: gyulekezetIds } : undefined;

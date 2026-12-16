@@ -120,6 +120,7 @@ export async function resolveGyulekezetId(model: string, row: Record<string, unk
     case "GiftOccasion":
     case "GiftRecipient":
     case "GyulekezetLogo":
+    case "GyulekezetPecset":
       return (row.gyulekezetId as string | null) ?? null;
     case "MovingRequest":
       return (row.forrasGyulekezetId as string | null) ?? (row.celGyulekezetId as string | null) ?? null;

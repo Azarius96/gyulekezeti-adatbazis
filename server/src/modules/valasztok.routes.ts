@@ -104,14 +104,21 @@ export async function suggestSigners(gyulekezetId: string) {
     where: { gyulekezetId, szerepKor: "LELKESZ" },
     include: { user: true },
   });
-  const gondnok = await prisma.position.findFirst({
-    where: { gyulekezetId, tisztseg: { in: ["GONDNOK", "FOGONDNOK"] }, vege: null },
+  const gondnok = await alairoGondnok(gyulekezetId);
+  return { lelkeszNev: lelkeszRole?.user.nev ?? "", ...gondnok };
+}
+
+/** A lelkipásztorral együtt aláíró: a főgondnok, ennek hiányában a gondnok (egyházközségi törvény 25–26. §). */
+export async function alairoGondnok(gyulekezetId: string) {
+  const sorok = await prisma.position.findMany({
+    where: { gyulekezetId, tisztseg: { in: ["GONDNOK", "FOGONDNOK"] }, vege: null, person: { elhunyt: false, deletedAt: null } },
     include: { person: true },
     orderBy: { kezdete: "desc" },
   });
+  const g = sorok.find((s) => s.tisztseg === "FOGONDNOK") ?? sorok[0];
   return {
-    lelkeszNev: lelkeszRole?.user.nev ?? "",
-    gondnokNev: gondnok ? `${gondnok.person.vezeteknev} ${gondnok.person.keresztnev}` : "",
+    gondnokNev: g ? `${g.person.vezeteknev} ${g.person.keresztnev}` : "",
+    fogondnok: g?.tisztseg === "FOGONDNOK",
   };
 }
 
