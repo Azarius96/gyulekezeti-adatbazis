@@ -24,11 +24,21 @@ import {
   IconDownload,
   IconClock,
   IconTrash,
+  IconLedger,
+  IconInbox,
+  IconBox,
+  IconLeltar,
+  IconNotebook,
 } from "./icons";
 
 const navItems = [
   { to: "/haztartasok", label: "Háztartások", icon: IconHome, tone: "orange" },
   { to: "/penzugyek", label: "Pénzügyek", icon: IconWallet, tone: "green" },
+  { to: "/konyveles", label: "Könyvelés", icon: IconLedger, tone: "teal" },
+  { to: "/iktato", label: "Iktató", icon: IconInbox, tone: "indigo" },
+  { to: "/raktar", label: "Raktár", icon: IconBox, tone: "pink" },
+  { to: "/leltar", label: "Leltár", icon: IconLeltar, tone: "orange" },
+  { to: "/munkanaplo", label: "Munkanapló", icon: IconNotebook, tone: "blue" },
   { to: "/temeto", label: "Temető", icon: IconCross, tone: "graphite" },
   { to: "/anyakonyvek", label: "Anyakönyvek", icon: IconBook, tone: "purple" },
   { to: "/dokumentumok", label: "Letölthető dokumentumok", end: false, icon: IconDownload, tone: "muted" },

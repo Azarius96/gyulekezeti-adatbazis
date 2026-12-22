@@ -105,8 +105,7 @@ export async function backupRoutes(app: FastifyInstance) {
     if (!buffer) return reply.code(400).send({ error: "Nem érkezett fájl" });
     try {
       const snapshot = parseGyulekezetSnapshot(buffer);
-      const result = await restoreGyulekezetData(id, snapshot);
-      return { ok: true, preRestoreBackup: result.preRestoreBackup };
+      return { ok: true, ...(await restoreGyulekezetData(id, snapshot)) };
     } catch (err) {
       return reply.code(400).send({ error: err instanceof Error ? err.message : "A visszaállítás sikertelen" });
     }

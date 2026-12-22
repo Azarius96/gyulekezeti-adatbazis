@@ -31,13 +31,24 @@ import { auditRoutes } from "./modules/audit.routes.js";
 import { trashRoutes } from "./modules/trash.routes.js";
 import { movingRoutes } from "./modules/moving.routes.js";
 import { giftsRoutes } from "./modules/gifts.routes.js";
+import { konyvelesRoutes } from "./modules/konyveles.routes.js";
+import { iktatoRoutes } from "./modules/iktato.routes.js";
+import { utalvanyRoutes } from "./modules/utalvany.routes.js";
+import { elszamolasRoutes } from "./modules/elszamolas.routes.js";
+import { raktarRoutes } from "./modules/raktar.routes.js";
+import { munkanaploRoutes } from "./modules/munkanaplo.routes.js";
+import { leltarRoutes } from "./modules/leltar.routes.js";
 import { publicRoutes } from "./modules/public.routes.js";
 import { withRequestContext } from "./lib/requestContext.js";
+import { altalanosHibakezelo } from "./lib/hibakezelo.js";
 
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS ?? "http://localhost:5173").split(",");
 
 export async function buildApp() {
   const app = Fastify({ logger: true, trustProxy: true });
+
+  // Váratlan hibánál a kliens csak általános üzenetet kap (részletek csak a szerver naplójában, ld. lib/hibakezelo.ts)
+  app.setErrorHandler(altalanosHibakezelo);
 
   // A kérés teljes életciklusát átfogó kontextus, hogy a Prisma audit-naplózó rétege (lib/prisma.ts)
   // bármely mélyen futó adatbázis-műveletnél tudja, KI hajtja azt végre - ennek a legelső hook-nak
@@ -100,6 +111,13 @@ export async function buildApp() {
   await app.register(movingRoutes);
   await app.register(tovabbkepzesRoutes);
   await app.register(giftsRoutes);
+  await app.register(konyvelesRoutes);
+  await app.register(iktatoRoutes);
+  await app.register(utalvanyRoutes);
+  await app.register(elszamolasRoutes);
+  await app.register(raktarRoutes);
+  await app.register(munkanaploRoutes);
+  await app.register(leltarRoutes);
   await app.register(publicRoutes);
 
   app.get("/api/health", async () => ({ ok: true }));

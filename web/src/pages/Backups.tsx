@@ -300,8 +300,12 @@ function GyulekezetenkentiMentes() {
     setRestoring(true);
     setError(null);
     try {
-      await uploadFile(`/api/backups/gyulekezet/${gyulekezetId}/restore`, pendingFile);
-      setSuccess(`${gyulekezetNev} adatai visszaállítva.`);
+      const er = (await uploadFile(`/api/backups/gyulekezet/${gyulekezetId}/restore`, pendingFile)) as { kihagyott?: number; megtartottSzemelyek?: number };
+      setSuccess(
+        `${gyulekezetNev} adatai visszaállítva.` +
+          (er.kihagyott ? ` ${er.kihagyott} bejegyzés kimaradt, mert azóta másik gyülekezethez tartozik (pl. átköltözött személy adatai).` : "") +
+          (er.megtartottSzemelyek ? ` ${er.megtartottSzemelyek} személy, aki a mentés óta került ide, változatlanul megmaradt.` : "")
+      );
       setShowRestore(false);
       setConfirmText("");
       setPendingFile(null);
@@ -318,7 +322,8 @@ function GyulekezetenkentiMentes() {
         <strong>Gyülekezetenkénti mentés</strong>
         <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0", fontSize: "var(--font-size-sm)" }}>
           Egy adott gyülekezet teljes adatállománya (személyek, háztartások, egyházfenntartó,
-          anyakönyvi események, temető stb.) külön fájlba menthető és külön is visszaállítható -
+          anyakönyvi események, temető, ajándékok, könyvelés, iktató, raktár, munkanapló, leltár stb.;
+          a logó és a pecsét képe nem része) külön fájlba menthető és külön is visszaállítható -
           anélkül, hogy bármelyik másik gyülekezetet érintené. Visszaállítás előtt itt is
           automatikusan készül egy teljes adatbázis-mentés.
         </p>
@@ -363,7 +368,11 @@ function GyulekezetenkentiMentes() {
           </strong>
           <span style={{ fontSize: "var(--font-size-sm)" }}>
             A mentés óta hozzáadott adatok, amik a fájlban nem szerepelnek, eltávolításra kerülnek (a
-            törölhető típusok a papírkosárba, nem véglegesen). A megerősítéshez írja be:{" "}
+            törölhető típusok a papírkosárba, nem véglegesen). A számozott iratok (iktatás, utalvány,
+            elszámolás, raktári bizonylat, selejtezés) sztornózva megmaradnak; a számlák, nyitóegyenlegek,
+            költségvetési és kézi számadási sorok érintetlenek maradnak. Amit a régebbi mentésfájl még nem
+            tartalmaz, ahhoz a visszaállítás nem nyúl. A mentés óta átköltözött tagok adatai, az azóta máshonnan
+            ideköltözött személyek és az ajándékok nem törlődnek. A megerősítéshez írja be:{" "}
             <strong>VISSZAÁLLÍTOM</strong>
           </span>
           <div className="row" style={{ alignItems: "center" }}>

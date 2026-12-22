@@ -17,6 +17,11 @@ const GyulekezetEdit = lazy(() => import("./pages/GyulekezetEdit").then((m) => (
 const GyulekezetSetup = lazy(() => import("./pages/GyulekezetSetup").then((m) => ({ default: m.GyulekezetSetup })));
 const Szervezet = lazy(() => import("./pages/Szervezet").then((m) => ({ default: m.Szervezet })));
 const Penzugyek = lazy(() => import("./pages/Penzugyek").then((m) => ({ default: m.Penzugyek })));
+const Konyveles = lazy(() => import("./pages/Konyveles").then((m) => ({ default: m.Konyveles })));
+const Iktato = lazy(() => import("./pages/Iktato").then((m) => ({ default: m.Iktato })));
+const Leltar = lazy(() => import("./pages/Leltar").then((m) => ({ default: m.Leltar })));
+const Raktar = lazy(() => import("./pages/Raktar").then((m) => ({ default: m.Raktar })));
+const Munkanaplo = lazy(() => import("./pages/Munkanaplo").then((m) => ({ default: m.Munkanaplo })));
 const Temeto = lazy(() => import("./pages/Temeto").then((m) => ({ default: m.Temeto })));
 const Anyakonyvek = lazy(() => import("./pages/Anyakonyvek").then((m) => ({ default: m.Anyakonyvek })));
 const Backups = lazy(() => import("./pages/Backups").then((m) => ({ default: m.Backups })));
@@ -64,6 +69,11 @@ function AppRoutes() {
         <Route path="gyulekezet-setup" element={<GyulekezetSetup />} />
         <Route path="szervezet" element={<Szervezet />} />
         <Route path="penzugyek" element={<Penzugyek />} />
+        <Route path="konyveles" element={<Konyveles />} />
+        <Route path="iktato" element={<Iktato />} />
+        <Route path="raktar" element={<Raktar />} />
+        <Route path="leltar" element={<Leltar />} />
+        <Route path="munkanaplo" element={<Munkanaplo />} />
         <Route path="temeto" element={<Temeto />} />
         <Route path="anyakonyvek" element={<Anyakonyvek />} />
         <Route path="mentesek" element={<Backups />} />

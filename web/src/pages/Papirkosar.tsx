@@ -25,6 +25,22 @@ const ENTITY_LABELS: Record<string, string> = {
   Sirhely: "Sírhely",
   ChurchDuesConfig: "Egyházfenntartói korsáv",
   GravePriceConfig: "Sírhelyár",
+  PenzSzamla: "Pénzszámla",
+  PenzSzamlaEv: "Nyitóegyenleg",
+  KonyvelesiTetel: "Könyvelési tétel",
+  KoltsegvetesSor: "Költségvetési sor",
+  KoltsegvetesJovahagyas: "Költségvetés / számadás jóváhagyása",
+  SzamadasKezi: "Számadás kézi sora",
+  IktatoTetel: "Iktatott irat",
+  Utalvany: "Utalvány",
+  Elszamolas: "Elszámolás",
+  ElszamolasTetel: "Elszámolás tétele",
+  RaktarCikk: "Raktári anyag",
+  RaktarBizonylat: "Raktári bizonylat",
+  LeltarTargy: "Leltári tárgy",
+  MunkanaploIstentisztelet: "Munkanapló – istentisztelet",
+  MunkanaploKatekezis: "Munkanapló – katekézis",
+  MunkanaploCsaladlatogatas: "Munkanapló – családlátogatás",
 };
 
 function fmtDateTime(iso: string): string {

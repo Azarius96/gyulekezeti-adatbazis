@@ -298,3 +298,144 @@ export function IconMapPin(props: IconProps) {
     props
   );
 }
+
+/* ---- Könyvelés / Iktató / Raktár / Munkanapló modulok ikonjai ---- */
+
+/** Főkönyv: vonalas hasáb oszlopokkal és egy érmével (Könyvelés). */
+export function IconLedger(props: IconProps) {
+  return base(
+    <>
+      <path d="M6 3.5h10.5A1.5 1.5 0 0 1 18 5v14.5A1.5 1.5 0 0 1 16.5 21H6a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 6 3.5Z" />
+      <path d="M8 8h6.5M8 11.5h6.5M8 15h3" />
+      <circle cx="16.5" cy="16.5" r="3.6" fill="var(--color-bg, #0e1a38)" />
+      <path d="M16.5 15v3M15.4 16.5h2.2" />
+    </>,
+    props
+  );
+}
+
+/** Beérkező irat: tálca a lehulló lappal (Iktató). */
+export function IconInbox(props: IconProps) {
+  return base(
+    <>
+      <path d="M3.5 13.5 6 5.8A1.5 1.5 0 0 1 7.4 4.8h9.2a1.5 1.5 0 0 1 1.4 1L20.5 13.5" />
+      <path d="M3.5 13.5V18a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5v-4.5h-5.2a3.3 3.3 0 0 1-6.6 0H3.5Z" />
+      <path d="M9 8.8h6" />
+    </>,
+    props
+  );
+}
+
+/** Raktári doboz (Raktár). */
+export function IconBox(props: IconProps) {
+  return base(
+    <>
+      <path d="M3.8 7.5 12 3.5l8.2 4v9L12 20.5l-8.2-4Z" />
+      <path d="M3.8 7.5 12 11.5l8.2-4M12 11.5v9" />
+      <path d="m7.9 5.5 8.2 4" />
+    </>,
+    props
+  );
+}
+
+/** Jegyzetfüzet tollal (Munkanapló). */
+/** Vagyonleltár: felírótábla pipált listával. */
+export function IconLeltar(props: IconProps) {
+  return base(
+    <>
+      <path d="M9 4.5H6.5A1.5 1.5 0 0 0 5 6v13.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H15" />
+      <path d="M9.5 3h5a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.5.5h-5a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5Z" />
+      <path d="m8 11 1.2 1.2L11.3 10M13.5 11.3H16M8 16l1.2 1.2 2.1-2.2M13.5 16.3H16" />
+    </>,
+    props
+  );
+}
+
+export function IconNotebook(props: IconProps) {
+  return base(
+    <>
+      <path d="M7 3.5h9.5A1.5 1.5 0 0 1 18 5v14.5a1.5 1.5 0 0 1-1.5 1.5H7a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 7 3.5Z" />
+      <path d="M9 3.5v17M3.5 7.5H7M3.5 12H7M3.5 16.5H7" />
+      <path d="M12 8h3.5M12 11.5h3.5" />
+    </>,
+    props
+  );
+}
+
+export function IconTrendUp(props: IconProps) {
+  return base(
+    <>
+      <path d="m4 16.5 5.5-5.5 3.5 3.5L20 7.5" />
+      <path d="M14.5 7.5H20V13" />
+    </>,
+    props
+  );
+}
+
+export function IconTrendDown(props: IconProps) {
+  return base(
+    <>
+      <path d="m4 7.5 5.5 5.5 3.5-3.5 7 7" />
+      <path d="M14.5 16.5H20V11" />
+    </>,
+    props
+  );
+}
+
+/** Mérleg (egyenleg). */
+export function IconScale(props: IconProps) {
+  return base(
+    <>
+      <path d="M12 4v16M8 20h8" />
+      <path d="M5 7.5h14" />
+      <path d="m5 7.5-2.5 6a2.8 2.8 0 0 0 5 0Z" />
+      <path d="m19 7.5-2.5 6a2.8 2.8 0 0 0 5 0Z" />
+    </>,
+    props
+  );
+}
+
+export function IconAlertTriangle(props: IconProps) {
+  return base(
+    <>
+      <path d="M12 4.2 21 19.5H3Z" />
+      <path d="M12 10v4.2M12 16.9v.1" />
+    </>,
+    props
+  );
+}
+
+export function IconCheck(props: IconProps) {
+  return base(<path d="m5 12.5 4.5 4.5L19 7.5" />, props);
+}
+
+export function IconPrinter(props: IconProps) {
+  return base(
+    <>
+      <path d="M7 9V4h10v5" />
+      <path d="M7 17.5H5.5A1.5 1.5 0 0 1 4 16v-5.5A1.5 1.5 0 0 1 5.5 9h13a1.5 1.5 0 0 1 1.5 1.5V16a1.5 1.5 0 0 1-1.5 1.5H17" />
+      <rect x="7" y="14" width="10" height="6.5" rx="1" />
+    </>,
+    props
+  );
+}
+
+export function IconPencil(props: IconProps) {
+  return base(
+    <>
+      <path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17Z" />
+      <path d="m14 7 3 3" />
+    </>,
+    props
+  );
+}
+
+export function IconInfo(props: IconProps) {
+  return base(
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 11v5M12 7.8v.1" />
+    </>,
+    props
+  );
+}

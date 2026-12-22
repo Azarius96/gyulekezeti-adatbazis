@@ -63,6 +63,24 @@ const AUDITED_MODELS = new Set([
   "TeendoTeljesites",
   "UserRole",
   "Tovabbkepzes",
+  "PenzSzamla",
+  "PenzSzamlaEv",
+  "KonyvelesiTetel",
+  "KoltsegvetesSor",
+  "KoltsegvetesJovahagyas",
+  "SzamadasKezi",
+  "IktatoTetel",
+  "Utalvany",
+  "Elszamolas",
+  "ElszamolasTetel",
+  "RaktarCikk",
+  "RaktarBizonylat",
+  "RaktarSor",
+  "MunkanaploIstentisztelet",
+  "MunkanaploKatekezis",
+  "MunkanaploCsaladlatogatas",
+  "LeltarTargy",
+  "LeltarSelejtezes",
 ]);
 
 // Ezeknél a ".delete()" hívás valódi törlés helyett a "deletedAt" mezőt állítja be - a séma
@@ -82,7 +100,23 @@ export const SOFT_DELETE_MODELS = new Set([
   "GravePriceConfig",
   "User",
   "Tovabbkepzes",
+  "KonyvelesiTetel",
+  "ElszamolasTetel",
+  "RaktarCikk",
+  "RaktarSor",
+  "MunkanaploIstentisztelet",
+  "MunkanaploKatekezis",
+  "MunkanaploCsaladlatogatas",
+  "LeltarTargy",
 ]);
+
+/**
+ * Feltétel-töredék ("...TORLOTTEKKEL"), amely a puha törlés automatikus szűrőjét KIKAPCSOLJA az adott lekérdezésen: a `deletedAt`
+ * kulcs jelen van (ezért az excludeDeletedByDefault nem szűr), az értéke undefined (ezért a Prisma figyelmen kívül hagyja, tehát a
+ * papírkosárban lévő sorok is beleszámítanak). Sorszámkiosztáshoz kell: a papírkosárba tett sor sorszáma ne kerüljön újra kiosztásra,
+ * így a visszaállítás sosem ütközik egy közben felvett újjal.
+ */
+export const TORLOTTEKKEL = { deletedAt: undefined } as const;
 
 function modelDelegateName(model: string): string {
   return model.charAt(0).toLowerCase() + model.slice(1);
@@ -121,7 +155,30 @@ export async function resolveGyulekezetId(model: string, row: Record<string, unk
     case "GiftRecipient":
     case "GyulekezetLogo":
     case "GyulekezetPecset":
+    case "PenzSzamla":
+    case "KonyvelesiTetel":
+    case "KoltsegvetesSor":
+    case "KoltsegvetesJovahagyas":
+    case "SzamadasKezi":
+    case "IktatoTetel":
+    case "Utalvany":
+    case "Elszamolas":
+    case "ElszamolasTetel":
+    case "RaktarCikk":
+    case "RaktarBizonylat":
+    case "RaktarSor":
+    case "MunkanaploIstentisztelet":
+    case "MunkanaploKatekezis":
+    case "MunkanaploCsaladlatogatas":
+    case "LeltarTargy":
+    case "LeltarSelejtezes":
       return (row.gyulekezetId as string | null) ?? null;
+    case "PenzSzamlaEv": {
+      const szamlaId = row.szamlaId as string | undefined;
+      if (!szamlaId) return null;
+      const sz = await rawPrisma.penzSzamla.findUnique({ where: { id: szamlaId }, select: { gyulekezetId: true } });
+      return sz?.gyulekezetId ?? null;
+    }
     case "MovingRequest":
       return (row.forrasGyulekezetId as string | null) ?? (row.celGyulekezetId as string | null) ?? null;
     case "DuesPayment":

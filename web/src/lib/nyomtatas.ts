@@ -8,6 +8,9 @@
 
 let eltakarit: (() => void) | null = null;
 
+/** A nyomtatandó dokumentum alapstílusa (a lapozás mérése is ezt használja, hogy ugyanazt mérje, ami nyomtatódik). */
+export const NYOMTATAS_ALAP_CSS = ":host { all: initial; } .lap { display: block; line-height: normal; color: #000; background: #fff; }";
+
 /** `css` a dokumentum saját stílusa (a teljes lapra a `.lap` választóval), `oldal` a @page tartalma. */
 export function nyomtatDokumentum({ cim, css, torzs, oldal }: { cim: string; css: string; torzs: string; oldal: string }) {
   eltakarit?.();
@@ -15,7 +18,7 @@ export function nyomtatDokumentum({ cim, css, torzs, oldal }: { cim: string; css
   const doboz = document.createElement("div");
   doboz.id = "nyomtatando";
   const arnyek = doboz.attachShadow({ mode: "open" });
-  arnyek.innerHTML = `<style>:host { all: initial; } .lap { display: block; line-height: normal; color: #000; background: #fff; } ${css}</style><div class="lap" lang="hu">${torzs}</div>`;
+  arnyek.innerHTML = `<style>${NYOMTATAS_ALAP_CSS} ${css}</style><div class="lap" lang="hu">${torzs}</div>`;
 
   const stilus = document.createElement("style");
   stilus.textContent = `

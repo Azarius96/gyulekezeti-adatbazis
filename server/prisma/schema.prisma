@@ -58,6 +58,21 @@ model Gyulekezet {
   teendoTeljesitesek TeendoTeljesites[]
   giftOccasions     GiftOccasion[]
 
+  penzSzamlak PenzSzamla[]
+  konyvelesiTetelek KonyvelesiTetel[]
+  koltsegvetesSorok KoltsegvetesSor[]
+  koltsegvetesJovahagyasok KoltsegvetesJovahagyas[]
+  szamadasKezik SzamadasKezi[]
+  iktatoTetelek IktatoTetel[]
+  leltarTargyak LeltarTargy[]
+  utalvanyok Utalvany[]
+  elszamolasok Elszamolas[]
+  raktarCikkek RaktarCikk[]
+  raktarBizonylatok RaktarBizonylat[]
+  munkanaploIstentiszteletek MunkanaploIstentisztelet[]
+  munkanaploKatekezisek MunkanaploKatekezis[]
+  munkanaploCsaladlatogatasok MunkanaploCsaladlatogatas[]
+
   // publikus profil
   publicSlug        String?  @unique
   publicDescription String?
@@ -781,4 +796,447 @@ model FelhasznaloAlairas {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   adat      String
   frissitve DateTime @updatedAt
+}
+
+// ---------- Pénzügyi könyvelés (kassza, bankszámlák, költségvetés, számadás) ----------
+// Az EREK könyvelési csomagja (Adatok_2027.xlsx) alapján: a készpénzt és minden bankszámlát külön könyvelünk, a számadás
+// 134 soros hivatalos táblájának (ld. server/src/lib/szamadasTabla.ts) tételkódjai szerint.
+
+enum PenzSzamlaTipus {
+  KASSZA
+  BANK
+}
+
+enum KonyvelesIrany {
+  BEVETEL
+  KIADAS
+}
+
+// Egy "zseb": a kassza (kod "K") vagy egy bankszámla (kod "A", "B", ... - a hivatalos nyomtatványok betűjele).
+model PenzSzamla {
+  id           String          @id @default(cuid())
+  gyulekezet   Gyulekezet      @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  tipus        PenzSzamlaTipus
+  kod          String
+  nev          String
+  bankNev      String?
+  iban         String?
+  valuta       String          @default("RON")
+  aktiv        Boolean         @default(true)
+
+  evek           PenzSzamlaEv[]
+  tetelek        KonyvelesiTetel[] @relation("TetelSzamla")
+  partnerTetelek KonyvelesiTetel[] @relation("TetelPartner")
+
+  createdAt DateTime @default(now())
+
+  @@unique([gyulekezetId, kod])
+}
+
+// A számla évenkénti nyitóegyenlege (az előző év leadott számadásának záró egyenlege).
+model PenzSzamlaEv {
+  id            String     @id @default(cuid())
+  szamla        PenzSzamla @relation(fields: [szamlaId], references: [id], onDelete: Cascade)
+  szamlaId      String
+  ev            Int
+  kezdoEgyenleg Decimal    @default(0) @db.Decimal(14, 2)
+
+  @@unique([szamlaId, ev])
+}
+
+// Egy könyvelt bevétel vagy kiadás. Átvezetésnél (kassza <-> bank, bank <-> bank) a `tetelKod` üres, a `partnerSzamla` a másik
+// "zseb", és a két oldalt a közös `parosId` köti össze; az átvezetés nem számít bele a számadásba.
+model KonyvelesiTetel {
+  id              String         @id @default(cuid())
+  gyulekezet      Gyulekezet     @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId    String
+  szamla          PenzSzamla     @relation("TetelSzamla", fields: [szamlaId], references: [id])
+  szamlaId        String
+  ev              Int
+  datum           DateTime       @db.Date
+  // A könyvelés sorrendje (azonos napon belül és a hónap/év listáin); az Excel sorrendjét követi.
+  sor             Int            @default(0)
+  irany           KonyvelesIrany
+  osszeg          Decimal        @db.Decimal(14, 2)
+  tetelKod        String?
+  partnerSzamla   PenzSzamla?    @relation("TetelPartner", fields: [partnerSzamlaId], references: [id])
+  partnerSzamlaId String?
+  parosId         String?
+  iratszam        String?
+  iratTipus       String?
+  nev             String?
+  megjegyzes      String?
+  magyarazat      String?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([gyulekezetId, ev, szamlaId, datum])
+  @@index([parosId])
+}
+
+// A költségvetés tételei: verzio 0 = kezdő költségvetés, 1-3 = az 1.-3. módosítás (a módosítás a kezdőhöz ADÓDÓ különbözet).
+model KoltsegvetesSor {
+  id           String     @id @default(cuid())
+  gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  ev           Int
+  verzio       Int
+  tetelKod     String
+  osszeg       Decimal    @default(0) @db.Decimal(14, 2)
+
+  @@unique([gyulekezetId, ev, verzio, tetelKod])
+}
+
+// A presbitérium jóváhagyása: tipus = KV0 | KV1 | KV2 | KV3 (költségvetés, módosítások) | SZAMADAS.
+model KoltsegvetesJovahagyas {
+  id             String     @id @default(cuid())
+  gyulekezet     Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId   String
+  ev             Int
+  tipus          String
+  gyulesDatuma   DateTime?  @db.Date
+  hatarozatSzam  String?
+  iktatoszam     String?
+  emeiIktatoszam String?
+
+  @@unique([gyulekezetId, ev, tipus])
+}
+
+// A számadás kézzel beírt sorai: év végi tartozások (117-127. sor) és kintlevőségek (129-133. sor).
+model SzamadasKezi {
+  id           String     @id @default(cuid())
+  gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  ev           Int
+  sor          Int
+  osszeg       Decimal    @default(0) @db.Decimal(14, 2)
+  megjegyzes   String?
+
+  @@unique([gyulekezetId, ev, sor])
+}
+
+enum IktatoIrany {
+  ERKEZETT
+  KULDOTT
+}
+
+// Az iktatókönyv egy sora (az Iktato.xlsx "Iktato" lapja). Évente újrakezdődő számozás gyülekezetenként; a válasz az előző sor
+// iktatószámát kapja. A sorok SOHA nem törlődnek (a sorszámozásban nem lehet lyuk): a tévesen felvett tétel "sztornó" lesz,
+// és az iktatókönyvben továbbra is látszik. Ezért a modell szándékosan nincs a puha törlős (papírkosaras) modellek között.
+model IktatoTetel {
+  id              String      @id @default(cuid())
+  gyulekezet      Gyulekezet  @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId    String
+  ev              Int
+  // a sor sorszáma az évben (a felvitel sorrendje); az iktatószám ettől független, mert a válasz ugyanazt a számot kapja
+  sor             Int
+  szam            Int
+  datum           DateTime    @db.Date
+  irany           IktatoIrany @default(ERKEZETT)
+  kuldoIktatoszam String?
+  kuldoKelte      DateTime?   @db.Date
+  cim             String
+  targy           String
+  // az iratgyűjtő (ügykör) kulcsa az ugykorJegyzek.ts-ből (a, b, d, ...); üres, ha az irat nem kerül iratgyűjtőbe
+  iratgyujto      String?
+  gyujtoSorszam   Int?
+  lapok           Int         @default(1)
+  // a mellékletek száma és az ügy elintézésének dátuma (nem kötelező)
+  mellekletekSzama Int?
+  elintezesDatuma  DateTime?  @db.Date
+  valaszE         Boolean     @default(false)
+  megjegyzes      String?
+  hivatkozas      String?
+  sztorno         Boolean     @default(false)
+  sztornoOk       String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([gyulekezetId, ev, sor])
+  @@index([gyulekezetId, ev, szam])
+}
+
+// ---------- Kifizetési utalvány / bevételi elismervény (Dispoziţie de plată - încasare către casierie) ----------
+
+enum UtalvanyTipus {
+  KIFIZETES
+  BEVETELEZES
+}
+
+// A számozás évente és típusonként (kifizetés / bevételezés) külön fut, ahogy a Dispozitie de plata_2027.xlsx "Nr" oszlopa.
+// A tétel nem törölhető (a sorszám már papírra kerülhetett), csak sztornózható.
+model Utalvany {
+  id           String        @id @default(cuid())
+  gyulekezet   Gyulekezet    @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  ev           Int
+  tipus        UtalvanyTipus
+  sorszam      Int
+  datum        DateTime      @db.Date
+  nev          String?
+  tisztseg     String?
+  osszeg       Decimal       @db.Decimal(14, 2)
+  cel          String?
+  // személyazonosító okmány (CI, BI, útlevél stb.): csak kifizetésnél töltendő
+  okmanyTipus  String?
+  okmanySzeria String?
+  okmanySzam   String?
+  megjegyzes   String?
+  sztorno      Boolean       @default(false)
+  sztornoOk    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([gyulekezetId, ev, tipus, sorszam])
+  @@index([gyulekezetId, ev, datum])
+}
+
+// ---------- Elszámolás (Decont de cheltuieli) ----------
+
+model Elszamolas {
+  id           String     @id @default(cuid())
+  gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  ev           Int
+  sorszam      Int
+  datum        DateTime   @db.Date
+  nev          String
+  jelleg       String?
+  elolegOsszeg Decimal    @default(0) @db.Decimal(14, 2)
+  megjegyzes   String?
+  sztorno      Boolean    @default(false)
+  sztornoOk    String?
+
+  tetelek ElszamolasTetel[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([gyulekezetId, ev, sorszam])
+  @@index([gyulekezetId, ev, datum])
+}
+
+model ElszamolasTetel {
+  id           String     @id @default(cuid())
+  elszamolas   Elszamolas @relation(fields: [elszamolasId], references: [id], onDelete: Cascade)
+  elszamolasId String
+  gyulekezetId String
+  sor          Int
+  iratSzam     String?
+  irat         String?
+  iratDatum    DateTime?  @db.Date
+  kiallito     String?
+  magyarazat   String?
+  osszeg       Decimal    @db.Decimal(14, 2)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  // Puha törlés: a törölt tételsor a papírkosárból visszaállítható (a sor eredeti sorszámával)
+  deletedAt DateTime?
+
+  @@index([elszamolasId, sor])
+}
+
+// ---------- Anyagraktár (Anyagraktarkonyv.xlsx) ----------
+
+enum RaktarIrany {
+  BEVETEL
+  KIADAS
+}
+
+// A készletlap egy sora: az Excelben az egységár a cikk azonosításának része, ezért a mozgás után az ár nem módosítható.
+model RaktarCikk {
+  id           String     @id @default(cuid())
+  gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  nev          String
+  megjegyzes   String?
+  mertekEgyseg String
+  egysegar     Decimal    @db.Decimal(14, 2)
+  // a vagyonleltári jelentés tárgycsoportja (szabad szöveg)
+  targycsoport String?
+
+  sorok RaktarSor[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([gyulekezetId, nev])
+}
+
+// Egy bevételezési bizonylat vagy kiadási utalvány: évente és irányonként külön számozott (pl. 2027/3).
+model RaktarBizonylat {
+  id           String      @id @default(cuid())
+  gyulekezet   Gyulekezet  @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  ev           Int
+  irany        RaktarIrany
+  sorszam      Int
+  datum        DateTime    @db.Date
+  // bevételnél "kitől vettük be", kiadásnál "kinek adtuk ki"
+  partner      String?
+  megjegyzes   String?
+  sztorno      Boolean     @default(false)
+  sztornoOk    String?
+
+  sorok RaktarSor[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([gyulekezetId, ev, irany, sorszam])
+  @@index([gyulekezetId, datum])
+}
+
+model RaktarSor {
+  id           String          @id @default(cuid())
+  bizonylat    RaktarBizonylat @relation(fields: [bizonylatId], references: [id], onDelete: Cascade)
+  bizonylatId  String
+  gyulekezetId String
+  sor          Int
+  cikk         RaktarCikk      @relation(fields: [cikkId], references: [id])
+  cikkId       String
+  mennyiseg    Decimal         @db.Decimal(14, 3)
+  // az egységár a mozgás idejéből (a cikk ára a mozgások után nem módosítható, így egyezik a készletlappal)
+  egysegar     Decimal         @db.Decimal(14, 2)
+  megjegyzes   String?
+  // Puha törlés: a bizonylat módosításakor lecserélt sorok a papírkosárba kerülnek (onnan a bizonylat végére visszaállíthatók)
+  deletedAt    DateTime?
+
+  @@index([bizonylatId, sor])
+  @@index([cikkId])
+}
+
+// ---------- Lelkipásztori munkanapló (3 rész: istentisztelet, katekézis, családlátogatás) ----------
+// FIGYELEM: a hivatalos "Munkanapló_lelkészi jelentések.xlsx" nem állt rendelkezésre, az elrendezés az egyházkerületi
+// adminisztrációs szabályzat (14. Egyházi adminisztráció, VI. pont) alapján készült; a hivatalos fájllal egyeztethető.
+
+model MunkanaploIstentisztelet {
+  id           String     @id @default(cuid())
+  gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  datum        DateTime   @db.Date
+  ido          String?
+  alkalom      String
+  szolgalo     String?
+  hely         String?
+  igehely      String?
+  tema         String?
+  resztvevok   Int?
+  urvacsorazok Int?
+  adomany      Decimal?   @db.Decimal(14, 2)
+  megjegyzes   String?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([gyulekezetId, datum])
+}
+
+model MunkanaploKatekezis {
+  id           String     @id @default(cuid())
+  gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  datum        DateTime   @db.Date
+  csoport      String
+  szolgalo     String?
+  tema         String?
+  jelenlevok   Int?
+  megjegyzes   String?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([gyulekezetId, datum])
+}
+
+model MunkanaploCsaladlatogatas {
+  id           String     @id @default(cuid())
+  gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  datum        DateTime   @db.Date
+  // a család / személy neve (szabad szöveg); a személyId csak a nyilvántartás személyéhez köti (nincs külső kulcs, hogy a személy törlése ne akadályozza)
+  csalad       String
+  szemelyId    String?
+  cim          String?
+  szolgalo     String?
+  cel          String?
+  megjegyzes   String?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([gyulekezetId, datum])
+}
+
+// ---------- Vagyonleltár (leltárkönyv) - az egyházkerületi adminisztrációs szabályzat X. pontja szerint ----------
+
+// A leltár három csoportja. A leltári szám a csoporttól függetlenül, gyülekezetenként egyedi.
+enum LeltarCsoport {
+  INGATLAN
+  INGOSAG
+  KIS_ERTEKU
+}
+
+// Egy leltári tárgy. A leltárból semmi nem "tűnik el": leírni csak presbiteri határozattal (selejtezés, LeltarSelejtezes)
+// lehet; a puha törlés (papírkosár) kizárólag a tévesen felvett tételre való.
+model LeltarTargy {
+  id              String        @id @default(cuid())
+  gyulekezet      Gyulekezet    @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId    String
+  leltariSzam     Int
+  csoport         LeltarCsoport
+  megnevezes      String
+  // leírás, ismertetőjegyek
+  leiras          String?
+  mertekEgyseg    String        @default("db")
+  mennyiseg       Decimal       @db.Decimal(14, 3)
+  // egységérték lejben (az érték = mennyiség x egységérték)
+  egysegErtek     Decimal       @db.Decimal(14, 2)
+  // a régi tárgyaknál a beszerzés ideje ismeretlen lehet
+  beszerzesDatuma DateTime?     @db.Date
+  // vásárlás, adomány, örökség, visszaszolgáltatás stb.
+  beszerzesModja  String?
+  hely            String?
+  megjegyzes      String?
+  // klenódium, textília, történeti értékű irat vagy könyv: selejtezése tilos
+  vedett          Boolean       @default(false)
+
+  selejtezesek LeltarSelejtezes[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([gyulekezetId, leltariSzam])
+  @@index([gyulekezetId, csoport])
+}
+
+// Selejtezés (leírás a leltárból) presbiteri határozattal. Nem törölhető, a tévesen rögzített sztornózható.
+model LeltarSelejtezes {
+  id               String      @id @default(cuid())
+  targy            LeltarTargy @relation(fields: [targyId], references: [id], onDelete: Cascade)
+  targyId          String
+  gyulekezetId     String
+  mennyiseg        Decimal     @db.Decimal(14, 3)
+  hatarozatSzam    String
+  hatarozatDatuma  DateTime    @db.Date
+  ok               String?
+  sztorno          Boolean     @default(false)
+  sztornoOk        String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([targyId])
+  @@index([gyulekezetId, hatarozatDatuma])
 }

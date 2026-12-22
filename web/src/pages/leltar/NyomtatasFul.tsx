@@ -1,0 +1,83 @@
+import { useState } from "react";
+import { api, API_BASE } from "../../lib/api";
+import { datumRo, hibaSzoveg, Kartya, NyomtatGomb } from "../../lib/gyulEv";
+import { Uzenet } from "../../components/ui/Modul";
+import { hatarozatok, type LeltarValasz } from "./common";
+import {
+  leltarKonyv, leltarSzamRegiszter, leltariv, selejtezesiJegyzokonyv, vagyonleltarJelentes,
+  type LeltarivAdat, type VagyonleltarAdat,
+} from "./nyomtatvanyok";
+
+/** Az évi leltár alapértelmezett napja: a mai nap, ha a választott év a folyó év, különben december 31. */
+function alapDatum(ev: number): string {
+  const ma = new Date().toISOString().slice(0, 10);
+  return ma.startsWith(String(ev)) ? ma : `${ev}-12-31`;
+}
+
+/** Nyomtatási központ és elektronikus másolat (CSV). */
+export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, adat }: { gyulekezetId: string; gyulekezetNev: string; ev: number; adat: LeltarValasz }) {
+  const [datum, setDatum] = useState(() => alapDatum(ev));
+  const [hatarozatKulcs, setHatarozatKulcs] = useState("");
+  const [hiba, setHiba] = useState<string | null>(null);
+  const lista = hatarozatok(adat.targyak);
+  const hatarozat = lista.find((h) => h.kulcs === hatarozatKulcs);
+  const ures = adat.targyak.length === 0;
+  const evbenVan = datum.startsWith(String(ev));
+
+  async function lekerEsNyomtat<T>(url: string, nyomtat: (a: T) => void) {
+    setHiba(null);
+    try {
+      nyomtat(await api.get<T>(url));
+    } catch (e) {
+      setHiba(hibaSzoveg(e));
+    }
+  }
+
+  return (
+    <div className="stack">
+      <div className="kv-nyomtat-racs">
+        <Kartya cim="Leltárív / Lista de inventariere" leiras="Az évi leltározás íve a választott napon meglévő tárgyakról (az addig selejtezettek nélkül), tárgycsoportonként, bizottsági aláírásokkal.">
+          <div className="field">
+            <label>Leltározás napja</label>
+            <input type="date" value={datum} onChange={(e) => e.target.value && setDatum(e.target.value)} />
+          </div>
+          <NyomtatGomb onClick={() => lekerEsNyomtat<LeltarivAdat>(`/api/leltar/leltariv?gyulekezetId=${gyulekezetId}&datum=${datum}`, (a) => leltariv(gyulekezetNev, a))} disabled={ures} />
+        </Kartya>
+
+        <Kartya cim="Vagyonleltári jelentés" leiras={`Tárgycsoportonként: előző évi egyenleg, bevétel, kiadás, egyenleg (az anyagraktári készletekkel). A(z) ${ev}. évre, ${datumRo(evbenVan ? datum : alapDatum(ev))} állapot szerint.`}>
+          <NyomtatGomb
+            onClick={() =>
+              lekerEsNyomtat<VagyonleltarAdat>(`/api/leltar/vagyonleltar?gyulekezetId=${gyulekezetId}&ev=${ev}&datum=${evbenVan ? datum : alapDatum(ev)}`, (a) => vagyonleltarJelentes(gyulekezetNev, a))
+            }
+          />
+        </Kartya>
+
+        <Kartya cim="Leltárkönyv" leiras="Minden leltári tárgy tárgycsoportonként, a selejtezések határozatával; számozott lapok, hitelesítő záradék.">
+          <NyomtatGomb onClick={() => leltarKonyv(gyulekezetNev, adat.targyak)} disabled={ures} />
+        </Kartya>
+
+        <Kartya cim="Leltárszám-regiszter" leiras="A leltári számok sorrendben, megnevezéssel és hellyel.">
+          <NyomtatGomb onClick={() => leltarSzamRegiszter(gyulekezetNev, adat.targyak)} disabled={ures} />
+        </Kartya>
+
+        <Kartya cim="Selejtezési jegyzőkönyv" leiras="Egy presbiteri határozathoz tartozó selejtezett tárgyak, aláírássorokkal.">
+          <div className="field" style={{ minWidth: 220 }}>
+            <label>Határozat</label>
+            <select value={hatarozatKulcs} onChange={(e) => setHatarozatKulcs(e.target.value)}>
+              <option value="">— válassz —</option>
+              {lista.map((h) => (
+                <option key={h.kulcs} value={h.kulcs}>{h.szam} – {datumRo(h.datum)}</option>
+              ))}
+            </select>
+          </div>
+          <NyomtatGomb onClick={() => hatarozat && selejtezesiJegyzokonyv(gyulekezetNev, hatarozat)} disabled={!hatarozat} />
+        </Kartya>
+
+        <Kartya cim="Elektronikus másolat (CSV)" leiras="A teljes leltár táblázatkezelőben megnyitható fájlban. Az elektronikus másolat megőrzése kötelező: évente mentsd el a leltározás után.">
+          <a className="btn" href={`${API_BASE}/api/leltar/export?gyulekezetId=${gyulekezetId}`}>CSV letöltése</a>
+        </Kartya>
+      </div>
+      {hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
+    </div>
+  );
+}

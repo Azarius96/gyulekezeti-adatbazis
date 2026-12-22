@@ -211,6 +211,58 @@ async function listTrash(accessible: string[] | "ALL"): Promise<TrashItem[]> {
     });
   }
 
+  const konyvelesiTetelek = await prisma.konyvelesiTetel.findMany({
+    where: { deletedAt: { not: null }, ...(gyulekezetFilter ? { gyulekezetId: gyulekezetFilter } : {}) },
+    include: { gyulekezet: { select: { nev: true } }, szamla: { select: { kod: true } } },
+  });
+  for (const t of konyvelesiTetelek) {
+    items.push({
+      entity: "KonyvelesiTetel",
+      id: t.id,
+      deletedAt: t.deletedAt!.toISOString(),
+      label: `Könyvelés ${t.szamla.kod}: ${t.datum.toISOString().slice(0, 10)} ${t.irany === "BEVETEL" ? "bevétel" : "kiadás"} ${t.osszeg} lej${t.nev ? ` – ${t.nev}` : ""}`,
+      gyulekezetId: t.gyulekezetId,
+      gyulekezetNev: t.gyulekezet.nev,
+    });
+  }
+
+  // Raktár (anyag) és munkanapló: puha törlésű sorok
+  const raktarCikkek = await prisma.raktarCikk.findMany({
+    where: { deletedAt: { not: null }, ...(gyulekezetFilter ? { gyulekezetId: gyulekezetFilter } : {}) },
+    include: { gyulekezet: { select: { nev: true } } },
+  });
+  for (const c of raktarCikkek) {
+    items.push({ entity: "RaktarCikk", id: c.id, deletedAt: c.deletedAt!.toISOString(), label: `Raktár: ${c.nev}${c.megjegyzes ? ` – ${c.megjegyzes}` : ""} (${c.egysegar} lej/${c.mertekEgyseg})`, gyulekezetId: c.gyulekezetId, gyulekezetNev: c.gyulekezet.nev });
+  }
+  // Elszámolás tételsorai (puha törlés). A raktári bizonylat módosításakor lecserélt sorok (RaktarSor) SZÁNDÉKOSAN nincsenek itt:
+  // felülírt változatok, nem törlések - visszaállítva megdupláznák a készletet (ld. raktar.routes.ts).
+  const elszTetelek = await prisma.elszamolasTetel.findMany({
+    where: { deletedAt: { not: null }, ...(gyulekezetFilter ? { gyulekezetId: gyulekezetFilter } : {}) },
+    include: { elszamolas: { select: { ev: true, sorszam: true, nev: true, gyulekezet: { select: { nev: true } } } } },
+  });
+  for (const t of elszTetelek) {
+    items.push({
+      entity: "ElszamolasTetel", id: t.id, deletedAt: t.deletedAt!.toISOString(),
+      label: `Elszámolás ${t.elszamolas.ev}/${t.elszamolas.sorszam} (${t.elszamolas.nev}) – ${t.sor}. tétel: ${t.magyarazat ?? t.irat ?? "(nincs megnevezés)"}, ${t.osszeg} lej`,
+      gyulekezetId: t.gyulekezetId, gyulekezetNev: t.elszamolas.gyulekezet.nev,
+    });
+  }
+  // Vagyonleltár: csak a tévesen felvett, törölt tárgyak (a selejtezett tárgy NEM törölt, a leltárkönyvben marad)
+  for (const t of await prisma.leltarTargy.findMany({ where: { deletedAt: { not: null }, ...(gyulekezetFilter ? { gyulekezetId: gyulekezetFilter } : {}) }, include: { gyulekezet: { select: { nev: true } } } })) {
+    items.push({ entity: "LeltarTargy", id: t.id, deletedAt: t.deletedAt!.toISOString(), label: `Leltár ${t.leltariSzam}. – ${t.megnevezes}`, gyulekezetId: t.gyulekezetId, gyulekezetNev: t.gyulekezet.nev });
+  }
+  const naploWhere = { deletedAt: { not: null }, ...(gyulekezetFilter ? { gyulekezetId: gyulekezetFilter } : {}) };
+  const naploDatum = (d: Date) => d.toISOString().slice(0, 10);
+  for (const s of await prisma.munkanaploIstentisztelet.findMany({ where: naploWhere, include: { gyulekezet: { select: { nev: true } } } })) {
+    items.push({ entity: "MunkanaploIstentisztelet", id: s.id, deletedAt: s.deletedAt!.toISOString(), label: `Munkanapló – istentisztelet: ${naploDatum(s.datum)} ${s.tema ?? s.alkalom}`, gyulekezetId: s.gyulekezetId, gyulekezetNev: s.gyulekezet.nev });
+  }
+  for (const s of await prisma.munkanaploKatekezis.findMany({ where: naploWhere, include: { gyulekezet: { select: { nev: true } } } })) {
+    items.push({ entity: "MunkanaploKatekezis", id: s.id, deletedAt: s.deletedAt!.toISOString(), label: `Munkanapló – katekézis: ${naploDatum(s.datum)} ${s.csoport}`, gyulekezetId: s.gyulekezetId, gyulekezetNev: s.gyulekezet.nev });
+  }
+  for (const s of await prisma.munkanaploCsaladlatogatas.findMany({ where: naploWhere, include: { gyulekezet: { select: { nev: true } } } })) {
+    items.push({ entity: "MunkanaploCsaladlatogatas", id: s.id, deletedAt: s.deletedAt!.toISOString(), label: `Munkanapló – családlátogatás: ${naploDatum(s.datum)} ${s.csalad}`, gyulekezetId: s.gyulekezetId, gyulekezetNev: s.gyulekezet.nev });
+  }
+
   items.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
   return items;
 }
@@ -228,6 +280,13 @@ const RESTORABLE_MODEL_DELEGATE: Record<string, string> = {
   Sirhely: "sirhely",
   ChurchDuesConfig: "churchDuesConfig",
   GravePriceConfig: "gravePriceConfig",
+  KonyvelesiTetel: "konyvelesiTetel",
+  ElszamolasTetel: "elszamolasTetel",
+  RaktarCikk: "raktarCikk",
+  MunkanaploIstentisztelet: "munkanaploIstentisztelet",
+  MunkanaploKatekezis: "munkanaploKatekezis",
+  MunkanaploCsaladlatogatas: "munkanaploCsaladlatogatas",
+  LeltarTargy: "leltarTargy",
 };
 
 export async function trashRoutes(app: FastifyInstance) {
@@ -254,7 +313,17 @@ export async function trashRoutes(app: FastifyInstance) {
       return reply.code(403).send({ error: "Nincs jogosultság" });
     }
 
+    // A sztornózott elszámolás tételei nem módosíthatók: a törölt sor sem állítható vissza, amíg a sztornó fennáll
+    if (entity === "ElszamolasTetel") {
+      const e = await prismaIncludingDeleted.elszamolas.findUnique({ where: { id: row.elszamolasId } });
+      if (e?.sztorno) return reply.code(409).send({ error: "Az elszámolás sztornózva van; előbb állítsd vissza a sztornót" });
+    }
     const restored = await (prisma as unknown as Record<string, any>)[delegate].update({ where: { id }, data: { deletedAt: null } });
+    // Az átvezetés két oldala egyszerre törlődik, ezért egyszerre is áll vissza (különben a Hibák egy fél átvezetést jeleznének).
+    if (entity === "KonyvelesiTetel" && row.parosId) {
+      const parok = await prismaIncludingDeleted.konyvelesiTetel.findMany({ where: { parosId: row.parosId, deletedAt: { not: null }, NOT: { id } } });
+      for (const par of parok) await prisma.konyvelesiTetel.update({ where: { id: par.id }, data: { deletedAt: null } });
+    }
     return restored;
   });
 }
