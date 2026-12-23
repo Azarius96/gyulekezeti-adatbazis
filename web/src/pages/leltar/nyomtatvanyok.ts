@@ -37,13 +37,13 @@ const nyomtat = (cim: string, torzs: string, fekvo: boolean) =>
   nyomtatDokumentum({ cim, css: CSS, torzs, oldal: fekvo ? "size: A4 landscape; margin: 10mm;" : "size: A4 portrait; margin: 10mm 12mm;" });
 
 const lablec = (oldal: number, oldalDb: number) =>
-  `<div class="laplab-sor"><span>Készítette / <span class="ro">Întocmit</span>: ______________________</span><span>${oldal}. oldal / ${oldalDb}</span></div>`;
+  `<div class="laplab-sor"><span>Készítette / <span class="ro">Întocmit</span>: <span data-alair="keszito" data-vonalban>______________________</span></span><span>${oldal}. oldal / ${oldalDb}</span></div>`;
 
 const fej = (gyulekezetNev: string, cim: string, alcim: string) =>
   `<p class="egyseg">${esc(gyulekezetNev)}</p><h1>${cim}</h1><p class="alcim">${alcim}</p>`;
 
 const alairas = (...nevek: [string, string][]) =>
-  `<div class="alairas">${nevek.map(([hu, ro]) => `<div>${hu}<br/><span class="ro">${ro}</span></div>`).join("")}</div>`;
+  `<div class="alairas">${nevek.map(([hu, ro]) => `<div${hu === "Lelkipásztor" ? ' data-alair="lelkesz" data-pecset' : ""}>${hu}<br/><span class="ro">${ro}</span></div>`).join("")}</div>`;
 
 const osszead = (ertekek: number[]) => ertekek.reduce((o, v) => o + Math.round(v * 100), 0) / 100;
 

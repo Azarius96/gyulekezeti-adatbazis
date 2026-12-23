@@ -195,6 +195,14 @@ function KategoriaLista({ kategoria, ev, gyulekezetId }: { kategoria: "mentes" |
   );
 }
 
+/** Az összesítő sorai témánként (a `rows` sorrendje szerint). */
+const CSOPORTOK = [
+  { cim: "Befolyt", tol: 0, ig: 2 },
+  { cim: "Egyházfenntartás erre az évre", tol: 2, ig: 6 },
+  { cim: "Korábbi tartozás", tol: 6, ig: 8 },
+  { cim: "Mentesség és kedvezmény", tol: 8, ig: 10 },
+];
+
 function Osszesito({ gyulekezetId }: { gyulekezetId: string; showGyulekezetNev: boolean }) {
   const [lista, setLista] = useCimAllapot("lista", "");
   const nyitott = lista === "mentes" || lista === "kedvezmenyes" ? lista : null;
@@ -235,46 +243,43 @@ function Osszesito({ gyulekezetId }: { gyulekezetId: string; showGyulekezetNev: 
 
   return (
     <div className="stack">
-      <div className="card row" style={{ alignItems: "flex-end" }}>
-        <div className="field" style={{ width: 110 }}>
-          <label>Év</label>
+      <form className="eszkozsav" onSubmit={(e) => { e.preventDefault(); load(); }}>
+        <label className="eszkozsav-kor">
+          Év
           <input type="number" value={ev} onChange={(e) => setEv(e.target.value)} />
-        </div>
-        <FieldButton className="btn" onClick={load} disabled={loading}>
+        </label>
+        <button type="submit" className="btn btn-secondary" disabled={loading}>
           {loading ? "Betöltés..." : "Frissítés"}
-        </FieldButton>
-      </div>
+        </button>
+      </form>
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
       {data && (
-        <div className="card stack" style={{ padding: 0, gap: 0, maxWidth: 720 }}>
-          {rows.map((r) => (
-            <div key={r.label}>
-              {"kategoria" in r && r.kategoria ? (
-                <button
-                  type="button"
-                  className="esemeny-kicsi"
-                  onClick={() => setLista(nyitott === r.kategoria ? "" : r.kategoria)}
-                  style={{ justifyContent: "space-between", padding: "9px 16px", borderTop: 0, borderBottom: "1px solid var(--color-border)", alignItems: "center", fontSize: "var(--font-size-sm)" }}
-                  title="Kattints a névsor megnyitásához"
-                >
-                  <span style={{ color: "var(--color-primary-dark)", textDecoration: "underline" }}>
-                    {r.label} {nyitott === r.kategoria ? "▾" : "▸"}
-                  </span>
-                  <strong>{r.value}</strong>
-                </button>
-              ) : (
-                <div className="adat-sor">
-                  <span>{r.label}</span>
-                  <strong>{r.value}</strong>
+        <div className="osszesito-racs">
+          {CSOPORTOK.map((cs) => (
+            <div key={cs.cim} className="card stack osszesito-kartya">
+              <h2>{cs.cim}</h2>
+              {rows.slice(cs.tol, cs.ig).map((r) => (
+                <div key={r.label}>
+                  {"kategoria" in r && r.kategoria ? (
+                    <button type="button" className="adat-gomb" onClick={() => setLista(nyitott === r.kategoria ? "" : r.kategoria)} title="Kattints a névsor megnyitásához" aria-expanded={nyitott === r.kategoria}>
+                      <span>
+                        {r.label} {nyitott === r.kategoria ? "▾" : "▸"}
+                      </span>
+                      <strong>{r.value}</strong>
+                    </button>
+                  ) : (
+                    <div className="adat-sor">
+                      <span>{r.label}</span>
+                      <strong>{r.value}</strong>
+                    </div>
+                  )}
                 </div>
-              )}
-              {"kategoria" in r && r.kategoria && nyitott === r.kategoria && (
-                <KategoriaLista kategoria={r.kategoria} ev={data.ev} gyulekezetId={gyulekezetId} />
-              )}
+              ))}
             </div>
           ))}
         </div>
       )}
+      {data && nyitott && <KategoriaLista kategoria={nyitott} ev={data.ev} gyulekezetId={gyulekezetId} />}
 
       {data && <ElmaradasTablazat data={data} />}
     </div>

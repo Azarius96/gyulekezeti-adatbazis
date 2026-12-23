@@ -56,7 +56,7 @@ const LAP = { css: CSS, szelessegMm: 190, magassagMm: 273 };
 
 /** A lapok lábléce (az Excel nyomtatványai szerint): „Készítette:” és az oldalszám. */
 const lablec = (oldal: number) =>
-  `<div class="laplab-sor"><span>Készítette: ______________________ <span class="ro" style="display:inline">/ Întocmit de</span></span><span>${oldal}. oldal</span></div>`;
+  `<div class="laplab-sor"><span>Készítette: <span data-alair="keszito" data-vonalban>______________________</span> <span class="ro" style="display:inline">/ Întocmit de</span></span><span>${oldal}. oldal</span></div>`;
 
 /** 2023. május 3. (a pecséten a hosszú dátum, ahogy a mintában). */
 const datumSzamos = (iso: string) => iso.replace(/-/g, ".");
@@ -109,7 +109,7 @@ export function nyomtathatoIktato(gyulekezetNev: string, ev: number, tetelek: Ik
       sorok: tbody.length ? tbody : ['<tr><td colspan="8" style="padding:12px">Nincs iktatott irat.</td></tr>'],
       zaro: lezaro
         ? `<div class="lezaras">Lezárva ${ev}. december 31-én. <span class="ro" style="display:inline">/ Încheiat la 31 decembrie ${ev}.</span>
-            <div class="alairas"><div>Lelkipásztor<span class="ro">Preot</span></div><div>Főgondnok (gondnok)<span class="ro">Curator</span></div></div></div>`
+            <div class="alairas"><div data-alair="lelkesz" data-pecset>Lelkipásztor<span class="ro">Preot</span></div><div>Főgondnok (gondnok)<span class="ro">Curator</span></div></div></div>`
         : undefined,
       lablec,
     }),

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { HitelesitesSav } from "../components/HitelesitesSav";
 import { useSearchParams } from "react-router-dom";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
@@ -67,6 +68,7 @@ export function Iktato() {
       {!gyulekezet && <PageLoader compact />}
       {hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
       {gyulekezet && !hiba && ful !== "ugykor" && (!ugykorok || !adat) && <PageLoader compact />}
+      {gyulekezet && ful === "nyomtatas" && <HitelesitesSav gyulekezetId={gyulekezetId} />}
       {gyulekezet && ful === "ugykor" && <UgykorFul adat={ugykorok} />}
       {gyulekezet && ugykorok && adat && ful === "konyv" && (
         <Iktatokonyv key={`${gyulekezetId}-${ev}`} gyulekezetId={gyulekezetId} gyulekezetNev={gyulekezet.nev} ev={ev} adat={adat} iratgyujtok={ugykorok.iratgyujtok} szerkeszthet={szerkeszthet} betolt={betolt} />

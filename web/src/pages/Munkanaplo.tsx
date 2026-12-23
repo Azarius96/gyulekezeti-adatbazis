@@ -1,4 +1,5 @@
 import { OldalFej, useGyulEv } from "../lib/gyulEv";
+import { HitelesitesSav } from "../components/HitelesitesSav";
 import { PageLoader } from "../components/Loading";
 import { Uzenet } from "../components/ui/Modul";
 import { IconNotebook } from "../components/icons";
@@ -44,6 +45,7 @@ export function Munkanaplo() {
         ful={g.ful}
         setFul={g.setFul}
       />
+      {g.gyulekezet && g.ful !== "adatlap" && g.ful !== "statisztika" && <HitelesitesSav gyulekezetId={g.gyulekezetId} />}
       {g.ful === "istentisztelet" && <SugoKartya key="sz" melyik="szolgalat" />}
       {g.ful === "katekezis" && <SugoKartya key="kat" melyik="katekezis" />}
       {g.ful === "csaladlatogatas" && <SugoKartya key="lat" melyik="latogatas" />}

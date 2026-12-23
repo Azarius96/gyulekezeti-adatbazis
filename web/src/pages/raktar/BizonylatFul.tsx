@@ -52,7 +52,8 @@ export function BizonylatFul({
   const [javaslatok, javaslatokUjra] = useJavaslatok<Elozmenyek>(gyulekezetId, "raktar", szerkeszthet);
   useEffect(() => setUrlap(uresUrlap(ev, emlekDatum(gyulekezetId, "raktar", ev))), [ev, gyulekezetId, irany]);
 
-  const lista = adat.bizonylatok.filter((b) => b.irany === irany);
+  // a legfrissebb felül
+  const lista = adat.bizonylatok.filter((b) => b.irany === irany).sort((a, b) => b.datum.localeCompare(a.datum) || b.sorszam - a.sorszam);
   const cikkMap = useMemo(() => new Map(cikkek.map((c) => [c.id, c])), [cikkek]);
   const szerk = urlap.id ? lista.find((b) => b.id === urlap.id) : undefined;
   const vegosszeg = urlap.sorok.reduce((o, s) => {

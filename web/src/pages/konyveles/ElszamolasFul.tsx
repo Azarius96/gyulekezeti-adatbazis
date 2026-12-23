@@ -88,7 +88,8 @@ export function ElszamolasFul({ gyulekezetId, gyulekezetNev, ev, szerkeszthet }:
     setTetel(uresTetel(emlek<{ irat: string }>(gyulekezetId, "elszamolas").irat ?? "Fact"));
   }, [gyulekezetId, ev]);
 
-  const lista = adat?.elszamolasok ?? [];
+  // a legfrissebb felül
+  const lista = [...(adat?.elszamolasok ?? [])].sort((a, b) => b.datum.localeCompare(a.datum) || b.sorszam - a.sorszam);
   const e = nyitott ? lista.find((x) => x.id === nyitott) : undefined;
   useEffect(() => {
     if (!e?.id || !ugrikTetelre.current) return;

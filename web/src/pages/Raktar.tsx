@@ -1,4 +1,5 @@
 import { OldalFej, useGyulEv } from "../lib/gyulEv";
+import { HitelesitesSav } from "../components/HitelesitesSav";
 import { PageLoader } from "../components/Loading";
 import { Uzenet } from "../components/ui/Modul";
 import { IconBox } from "../components/icons";
@@ -44,6 +45,7 @@ export function Raktar() {
         setFul={g.setFul}
       />
       {(!g.gyulekezet || (!cikkHiba && !bizHiba && (!cikkek || (!adat && g.ful !== "keszlet" && g.ful !== "nyomtatas")))) && <PageLoader compact />}
+      {g.gyulekezet && <HitelesitesSav gyulekezetId={g.gyulekezetId} />}
       {(cikkHiba || bizHiba) && <Uzenet tone="hiba">{cikkHiba ?? bizHiba}</Uzenet>}
       {g.gyulekezet && cikkek && g.ful === "keszlet" && <KeszletFul key={g.gyulekezetId} gyulekezetId={g.gyulekezetId} cikkek={cikkek} szerkeszthet={g.szerkeszthet} betolt={mind} />}
       {g.gyulekezet && cikkek && adat && (g.ful === "bevetel" || g.ful === "kiadas") && (

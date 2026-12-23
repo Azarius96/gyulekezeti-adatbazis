@@ -135,8 +135,8 @@ export interface DuesResult {
 }
 
 /** A kedvezményes díjat fizetők színe (indigó-lila): elkülönül a részben fizetettek narancsától és a mentesek zöldjétől. */
-export const KEDVEZMENY_FG = "#b4a8ff";
-export const KEDVEZMENY_BG = "rgba(125, 122, 255, 0.2)";
+export const KEDVEZMENY_FG = "#6842c2";
+export const KEDVEZMENY_BG = "rgba(104, 66, 194, 0.12)";
 
 /** Mentesség = zöld, kedvezmény = indigó, egyébként nincs kiemelés. */
 export function duesColor(d: DuesResult): { bg: string; fg: string } | null {

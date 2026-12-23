@@ -94,7 +94,7 @@ export function jelentesCsoportok({ evFelirat, ertekek: v, d }: JelentesBemenet)
     <div class="cim">${esc(`${nevelo} ${nev} REFORMÁTUS EGYHÁZKÖZSÉG`.toLocaleUpperCase("hu-HU"))}</div>
     <div class="ev">${esc(evFelirat)}. ÉVI ÉLETÉRŐL</div>
     <div class="targy">${targyalta("a presbitérium", "presbiteriDatum", "presbiteriHatarozat")}${targyalta("az egyházközségi közgyűlés", "kozgyulesDatum", "kozgyulesHatarozat")}</div>
-    <div class="alairok"><div>${t("lelkipasztor")}<br>Lelkipásztor</div><div>${t("gondnokNev")}<br>${vagy("gondnokCim", "Gondnok")}</div></div>
+    <div class="alairok"><div data-alair="lelkesz" data-pecset data-nev="${t("lelkipasztor").replace(/"/g, "&quot;")}">${t("lelkipasztor")}<br>Lelkipásztor</div><div>${t("gondnokNev")}<br>${vagy("gondnokCim", "Gondnok")}</div></div>
     <div class="verzio">v 1.0b</div>
   </div>`;
 

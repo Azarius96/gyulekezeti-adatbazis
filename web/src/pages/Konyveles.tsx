@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { HitelesitesSav } from "../components/HitelesitesSav";
 import { useSearchParams } from "react-router-dom";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
@@ -112,6 +113,7 @@ export function Konyveles() {
       />
 
       {/* Az utalvány és az elszámolás nem a számlák tábláját használja, ezért a táblától függetlenül is megnyílik */}
+      {gyulekezet && ful !== "attekintes" && ful !== "hibak" && ful !== "excel" && <HitelesitesSav gyulekezetId={gyulekezetId} />}
       {gyulekezet && ful === "utalvany" && <UtalvanyFul gyulekezetId={gyulekezetId} gyulekezetNev={gyulekezet.nev} ev={ev} szerkeszthet={szerkeszthet} />}
       {gyulekezet && ful === "elszamolas" && <ElszamolasFul gyulekezetId={gyulekezetId} gyulekezetNev={gyulekezet.nev} ev={ev} szerkeszthet={szerkeszthet} />}
 

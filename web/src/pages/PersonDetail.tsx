@@ -2169,8 +2169,7 @@ export function PersonDetail() {
                 flexWrap: "wrap",
                 padding: "10px 14px",
                 borderRadius: "var(--radius-sm)",
-                background: "var(--color-primary-light)",
-                border: "1.5px solid var(--color-primary)",
+                background: "var(--color-surface)",
                 textDecoration: "none",
                 color: "var(--color-text)",
               }}

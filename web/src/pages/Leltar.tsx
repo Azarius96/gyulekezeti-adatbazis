@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { HitelesitesSav } from "../components/HitelesitesSav";
 import { OldalFej, useGyulEv } from "../lib/gyulEv";
 import { PageLoader } from "../components/Loading";
 import { Uzenet } from "../components/ui/Modul";
@@ -43,6 +44,7 @@ export function Leltar() {
       />
       {(!g.gyulekezet || (!adat && !hiba)) && <PageLoader compact />}
       {hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
+      {g.gyulekezet && g.ful === "nyomtatas" && <HitelesitesSav gyulekezetId={g.gyulekezetId} />}
       {g.gyulekezet && adat && g.ful === "targyak" && (
         <TargyakFul
           key={g.gyulekezetId}

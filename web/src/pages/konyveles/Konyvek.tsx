@@ -236,6 +236,8 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
     () => sorok.filter(({ t }) => (!fixIrany || t.irany === fixIrany) && (!honap || Number(t.datum.slice(5, 7)) === honap)),
     [sorok, fixIrany, honap],
   );
+  // A képernyőn a legfrissebb tétel van felül; a nyomtatványok (és az egyenleg számítása) a könyv időrendjét követik
+  const megjelenitett = useMemo(() => [...lathato].reverse(), [lathato]);
   const listaBevetel = kerek(lathato.filter(({ t }) => t.irany === "BEVETEL").reduce((o, { t }) => o + t.osszeg, 0));
   const listaKiadas = kerek(lathato.filter(({ t }) => t.irany === "KIADAS").reduce((o, { t }) => o + t.osszeg, 0));
   const listaAtvezetes = kerek(lathato.filter(({ t }) => atvezetes(t)).reduce((o, { t }) => o + t.osszeg, 0));
@@ -963,13 +965,6 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
             </tr>
           </thead>
           <tbody>
-            {!fixIrany && (
-              <tr className="kv-nyito">
-                <td colSpan={8} className="kv-lg">{honap ? `Egyenleg ${HONAPOK[honap - 1]} elején` : "Nyitóegyenleg"}</td>
-                <td className="r">{penz(honapNyito)}</td>
-                <td />
-              </tr>
-            )}
             {lathato.length === 0 && (
               <UresSor
                 colSpan={(fixIrany ? 8 : 9) + (fixIrany === "BEVETEL" ? 0 : 1)}
@@ -988,9 +983,9 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
                 )}
               </UresSor>
             )}
-            {lathato.map(({ t, egyenleg }, i) => (
+            {megjelenitett.map(({ t, egyenleg }, i) => (
               <Fragment key={t.id}>
-              {!honap && t.datum.slice(0, 7) !== lathato[i - 1]?.t.datum.slice(0, 7) && (() => {
+              {!honap && t.datum.slice(0, 7) !== megjelenitett[i - 1]?.t.datum.slice(0, 7) && (() => {
                 const havi = lathato.filter((x) => x.t.datum.slice(0, 7) === t.datum.slice(0, 7));
                 const o = (irany: Urlap["irany"]) => kerek(havi.filter((x) => x.t.irany === irany).reduce((a, x) => a + x.t.osszeg, 0));
                 return (
@@ -1059,6 +1054,13 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
               </tr>
               </Fragment>
             ))}
+            {!fixIrany && (
+              <tr className="kv-nyito">
+                <td colSpan={8} className="kv-lg">{honap ? `Egyenleg ${HONAPOK[honap - 1]} elején` : "Nyitóegyenleg"}</td>
+                <td className="r">{penz(honapNyito)}</td>
+                <td />
+              </tr>
+            )}
           </tbody>
           {lathato.length > 0 && (
             <tfoot>

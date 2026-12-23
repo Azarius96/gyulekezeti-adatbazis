@@ -102,7 +102,8 @@ export function UtalvanyFul({ gyulekezetId, gyulekezetNev, ev, szerkeszthet }: {
     setUrlap(uresUrlap(ev, emlekDatum(gyulekezetId, "utalvany", ev)));
   }, [ev, gyulekezetId, tipus, auto]);
 
-  const lista = (adat?.tetelek ?? []).filter((t) => t.tipus === tipus);
+  // a legfrissebb felül
+  const lista = (adat?.tetelek ?? []).filter((t) => t.tipus === tipus).sort((a, b) => b.datum.localeCompare(a.datum) || b.sorszam - a.sorszam);
   const osszesen = lista.filter((t) => !t.sztorno).reduce((o, t) => o + Math.round(t.osszeg * 100), 0) / 100;
   const szerk = urlap.id ? lista.find((t) => t.id === urlap.id) : undefined;
   const c = CIMKE[tipus];

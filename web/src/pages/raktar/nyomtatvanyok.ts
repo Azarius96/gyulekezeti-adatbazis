@@ -119,7 +119,7 @@ export function anyagraktarKonyvNyomtat(gyulekezetNev: string, k: KonyvAdat) {
           <tr class="ossz"><td></td><td></td><td></td><td>${l.atvitel ? "Átvitel a következő lapra:" : ""}</td><td></td><td></td><td class="r">${l.atvitel ? l.atvitel.mennyiseg : ""}</td><td></td><td></td><td class="r">${l.atvitel ? lej(l.atvitel.ertek) : ""}</td></tr>
         </tbody>
       </table>
-      <div class="lablec"><div>Készítette:</div><div>Ellenőrizte:</div></div>
+      <div class="lablec"><div>Készítette: <span data-alair="keszito" data-vonalban></span></div><div>Ellenőrizte:</div></div>
     </div>`;
   });
   nyomtat(`Anyagraktárkönyv – ${k.cikk.megnevezes}`, lapok.join(""), true);
@@ -193,7 +193,7 @@ export function vagyonleltarNyomtat(gyulekezetNev: string, v: VagyonleltarAdat) 
         <thead><tr><th>Tárgycsoport</th><th style="width:17%">Előző évi<br/>egyenleg<br/>a.</th><th style="width:17%">Bejövetel<br/>/Bevétel<br/>b.</th><th style="width:17%">Kiadás<br/>/Törlés<br/>c.</th><th style="width:17%">Egyenleg<br/>a+b-c</th></tr></thead>
         <tbody>${v.sorok.map((s) => sor(s)).join("") || '<tr><td colspan="5" style="padding:8mm">Nincs adat.</td></tr>'}${sor(v.osszes, true)}</tbody>
       </table>
-      <div class="lablec" style="margin-top:14mm"><div>Készítette:</div><div>Ellenőrizte:</div></div>
+      <div class="lablec" style="margin-top:14mm"><div>Készítette: <span data-alair="keszito" data-vonalban></span></div><div>Ellenőrizte:</div></div>
     </div>`,
     true,
   );

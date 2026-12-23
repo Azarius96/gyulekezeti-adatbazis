@@ -6,7 +6,7 @@ import { lakcimSzoveg } from "../lib/gyulekezetCim";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
 import { QuickPay } from "../components/QuickPay";
 import { useReloadOnPayment } from "../context/PaymentSessionContext";
-import { IconDownload, IconUsers, IconMapPin, IconBook, IconWallet } from "../components/icons";
+import { IconDownload, IconUsers, IconMapPin, IconBook, IconWallet, IconSearch } from "../components/icons";
 import { DateInput } from "../components/DateInput";
 import { Kombo, javaslatLista } from "../components/gyors/Kombo";
 import { BillentyuSugo } from "../components/gyors/BillentyuSugo";
@@ -277,7 +277,8 @@ export function Households() {
   }
   const lathatoHaztartasok = szurRendez(households, szuro, (t) => calcAge(t.szuletesiDatum));
   const talalatTagok = lathatoHaztartasok.reduce((sum, h) => sum + h.tagok.length, 0);
-  const [szuroNyitva, setSzuroNyitva] = useState(true);
+  // a szűrők alapból csukva; ha a megnyitott címben már van aktív szűrő, nyitva
+  const [szuroNyitva, setSzuroNyitva] = useState(() => KLIENS_KULCSOK.some((k) => searchParams.has(k)));
   // Legidősebb/legfiatalabb rendezésnél személyek rangsora (háztartásokon átívelően), nem háztartás-kártyák.
   const rangsorMod = szuro.rendez === "legidosebb" || szuro.rendez === "legfiatalabb";
   const rangsor = rangsorMod ? szemelyRangsor<HouseholdMemberTag, HouseholdView>(lathatoHaztartasok, szuro.rendez === "legidosebb") : [];
@@ -337,38 +338,30 @@ export function Households() {
         />
       )}
 
-      <div className="row" style={{ alignItems: "flex-end" }}>
-        <div className="field" style={{ flex: 1, minWidth: 240, maxWidth: 420 }}>
-          <label htmlFor="search">Keresés név vagy cím szerint</label>
-          <input id="search" value={query} onChange={(e) => setQ(e.target.value)} placeholder="pl. Kovács, vagy Fő utca" />
+      <div className="eszkozsav">
+        <div className="eszkozsav-kereso">
+          <IconSearch aria-hidden="true" />
+          <input id="search" value={query} onChange={(e) => setQ(e.target.value)} placeholder="Keresés név vagy cím szerint" aria-label="Keresés név vagy cím szerint" />
         </div>
-        <div className="field" style={{ width: 130 }}>
-          <label htmlFor="kor-tol">Életkor-tól (év)</label>
-          <input id="kor-tol" type="number" min="0" inputMode="numeric" value={korTol} onChange={(e) => setKor("korTol", e.target.value)} placeholder="pl. 18" />
+        <div className="eszkozsav-kor">
+          Kor
+          <input type="number" min="0" inputMode="numeric" value={korTol} onChange={(e) => setKor("korTol", e.target.value)} placeholder="tól" aria-label="Életkor-tól (év)" />
+          –
+          <input type="number" min="0" inputMode="numeric" value={korIg} onChange={(e) => setKor("korIg", e.target.value)} placeholder="ig" aria-label="Életkor-ig (év)" />
         </div>
-        <div className="field" style={{ width: 130 }}>
-          <label htmlFor="kor-ig">Életkor-ig (év)</label>
-          <input id="kor-ig" type="number" min="0" inputMode="numeric" value={korIg} onChange={(e) => setKor("korIg", e.target.value)} placeholder="pl. 35" />
-        </div>
-      </div>
-
-      <div className="card" style={{ padding: "12px 16px", borderColor: "var(--color-primary)" }}>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={() => setSzuroNyitva((v) => !v)}
-          aria-expanded={szuroNyitva}
-          style={{ fontWeight: 700 }}
-        >
-          Szűrők és rendezés {szuroNyitva ? "▾" : "▸"}
+        <button type="button" className="btn btn-secondary" onClick={() => setSzuroNyitva((v) => !v)} aria-expanded={szuroNyitva}>
+          Szűrők és rendezés {szuroNyitva ? "▴" : "▾"}
           {kliensSzuroAktiv && (
-            <span className="badge" style={{ marginLeft: 8, background: "var(--color-primary)", color: "#fff" }}>
-              {KLIENS_KULCSOK.filter((k) => searchParams.has(k)).length} aktív
+            <span className="badge-sm" style={{ background: "var(--color-primary)", color: "#fff" }}>
+              {KLIENS_KULCSOK.filter((k) => searchParams.has(k)).length}
             </span>
           )}
         </button>
-        {szuroNyitva && (
-        <div className="row" style={{ marginTop: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
+      </div>
+
+      {szuroNyitva && (
+      <div className="card" style={{ padding: "14px 16px" }}>
+        <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
           <div className="field" style={{ minWidth: 260 }}>
             <label htmlFor="rendez">Rendezés</label>
             <select id="rendez" value={szuro.rendez} onChange={(e) => setSzuro("rendez", e.target.value)}>
@@ -437,8 +430,8 @@ export function Households() {
             </button>
           )}
         </div>
-        )}
       </div>
+      )}
 
       {(korTol !== "" || korIg !== "") && (
         <div className="row" style={{ alignItems: "center" }}>
@@ -506,17 +499,12 @@ export function Households() {
           const canEdit = canEditGyulekezet(user, h.gyulekezetId);
           return (
             <div key={h.id} className="card stack haztartas-kartya">
-              <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
-                <Link to={`/haztartasok/${h.id}`} style={{ textDecoration: "none", color: "inherit" }}>
-                  {h.nev && <strong style={{ fontSize: 16 }}>{h.nev}</strong>}
-                  <div
-                    style={{
-                      color: h.nev ? "var(--color-text-muted)" : "inherit",
-                      fontWeight: h.nev ? 400 : 600,
-                      fontSize: h.nev ? "var(--font-size-sm)" : 16,
-                    }}
-                  >
-                    {addressText}{" "}
+              <div className="haztartas-kartya-fej">
+                <div style={{ minWidth: 0 }}>
+                  <Link to={`/haztartasok/${h.id}`} className="haztartas-cim">
+                    {h.nev ?? addressText}
+                    {h.nev && <small>{addressText}</small>}
+                  </Link>{" "}
                     {/* A család vallása (egyező/vegyes) csak a statisztikából nyitott listán állítható */}
                     {szuro.csv && (
                       <>
@@ -532,12 +520,12 @@ export function Households() {
                         />{" "}
                       </>
                     )}
-                    <span style={{ color: "var(--color-text-muted)", fontWeight: 400, fontSize: "var(--font-size-sm)" }}>
-                      — a teljes család megtekintése →
-                    </span>
-                  </div>
+                </div>
+                <Link to={`/haztartasok/${h.id}`} className="haztartas-megnyit" title="A teljes család megtekintése">
+                  Család →
                 </Link>
-                <div className="row">
+              </div>
+              <div className="row" style={{ padding: "0 10px", gap: 6 }}>
                   {szuro.rendez === "legidosebb" && legidosebbTag(h) && (
                     <span className="badge" style={{ background: "var(--color-primary-light)", color: "var(--color-primary-dark)", fontWeight: 700 }}>
                       Legidősebb: {szemelyNev(legidosebbTag(h)!)} ({calcAge(legidosebbTag(h)!.szuletesiDatum)} év)
@@ -549,34 +537,32 @@ export function Households() {
                     </span>
                   )}
                   {h.tobbCsaladEzenACimen && (
-                    <span className="badge">Több család ezen a címen</span>
+                    <span className="badge-sm">Több család ezen a címen</span>
                   )}
-                </div>
               </div>
               <div className="stack" style={{ gap: 0 }}>
                 {szuletesiSorrend(h.tagok, (t) => t.szuletesiDatum, (t) => szemelyNev(t)).map((t) => {
                   const age = calcAge(t.szuletesiDatum);
                   const color = memberHighlight(t.egyhazfenntarto, t.tobbEveElmaradt, t.reszbenFizetett);
                   return (
-                    <div
-                      key={t.id}
-                      className="row tag-sor"
-                      style={color ? { background: color.bg } : undefined}
-                    >
-                      <Link
-                        to={`/szemelyek/${t.id}`}
-                        style={{ textDecoration: "none", color: color?.fg ?? "var(--color-text)" }}
-                      >
-                        {szemelyNev(t)}
-                        {t.fizetveIdenre && (
-                          <span title="Idén már fizetett" style={{ color: "var(--color-text-muted)", fontWeight: 400 }}>
-                            {" "}
-                            ✓
-                          </span>
-                        )}
-                        {age !== null && <span style={{ color: "var(--color-text-muted)" }}> ({age} év)</span>}{" "}
+                    <div key={t.id} className="row tag-sor">
+                      <span className="tag-avatar" aria-hidden="true" style={color ? { background: color.bg, color: color.fg } : undefined}>
+                        {szemelyNev(t).replace(/^(id\.|ifj\.|özv\.|ozv\.|dr\.)\s*/i, "").split(/\s+/).slice(0, 2).map((x) => x[0]).join("").toUpperCase()}
+                      </span>
+                      <Link to={`/szemelyek/${t.id}`} className="tag-torzs">
+                        <span className="tag-nev" style={color ? { color: color.fg } : undefined}>
+                          {szemelyNev(t)}
+                          {t.fizetveIdenre && (
+                            <span title="Idén már fizetett" style={{ color: "var(--color-success)" }}>
+                              {" "}
+                              ✓
+                            </span>
+                          )}
+                        </span>
+                        <span className="tag-meta">
+                        {age !== null && <span>{age} év </span>}
                         {t.elhunyt && <span style={{ color: "var(--color-danger)" }}>(elhunyt) </span>}
-                        {t.csaladiAllapot && <span style={{ color: "var(--color-text-muted)" }}>({CSALADI_ALLAPOT_NEVEK[t.csaladiAllapot]})</span>}
+                        {t.csaladiAllapot && <span>· {CSALADI_ALLAPOT_NEVEK[t.csaladiAllapot]}</span>}
                         <DuesBadge dues={t.egyhazfenntarto} becsult={t.egyhazfenntartoBecsult} />
                         {t.tobbEveElmaradt && (
                           <span style={{ color: "var(--color-danger)", fontWeight: 700, fontSize: "var(--font-size-sm)" }}>
@@ -590,6 +576,7 @@ export function Households() {
                             · {reszfizetesSzoveg(t.idenFizetett, t.egyhazfenntarto.esedekesOsszeg, t.idenHianyzo)}
                           </span>
                         )}
+                        </span>
                       </Link>
                       {!t.elhunyt && canEdit && (
                         <QuickPay

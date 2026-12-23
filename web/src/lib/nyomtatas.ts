@@ -6,6 +6,8 @@
  * ne hassanak rá), képernyőn rejtve, nyomtatáskor pedig csak ez látszik.
  */
 
+import { HITELESITES_CSS, hitelesit } from "./hitelesites";
+
 let eltakarit: (() => void) | null = null;
 
 /** A nyomtatandó dokumentum alapstílusa (a lapozás mérése is ezt használja, hogy ugyanazt mérje, ami nyomtatódik). */
@@ -18,7 +20,8 @@ export function nyomtatDokumentum({ cim, css, torzs, oldal }: { cim: string; css
   const doboz = document.createElement("div");
   doboz.id = "nyomtatando";
   const arnyek = doboz.attachShadow({ mode: "open" });
-  arnyek.innerHTML = `<style>${NYOMTATAS_ALAP_CSS} ${css}</style><div class="lap" lang="hu">${torzs}</div>`;
+  arnyek.innerHTML = `<style>${NYOMTATAS_ALAP_CSS} ${css} ${HITELESITES_CSS}</style><div class="lap" lang="hu">${torzs}</div>`;
+  hitelesit(arnyek);
 
   const stilus = document.createElement("style");
   stilus.textContent = `

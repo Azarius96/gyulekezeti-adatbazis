@@ -172,7 +172,7 @@ export function kiseroivNap(o: { gyulekezetNev: string; fejlec?: Fejlec | null; 
       <tbody>${sorHtml}${ures}
       ${utolso ? `<tr class="ossz"><td colspan="5">Összesen kiadás – ${datumHu(nap)}</td><td class="r">${pNulla(ossz)}</td></tr>` : ""}</tbody></table>
       ${utolso && leltar ? `<p style="margin:8px 0 0">${esc(leltar)}</p>` : ""}
-      ${utolso ? `<div class="alairas"><div>Lelkipásztor</div><div>Főgondnok</div><div>Ellenőrizte</div></div>` : ""}
+      ${utolso ? `<div class="alairas"><div data-alair="lelkesz" data-pecset>Lelkipásztor</div><div>Főgondnok</div><div>Ellenőrizte</div></div>` : ""}
     </div>`;
   }
   nyomtat(`Kiadási kísérőív ${nap}`, html);
@@ -255,7 +255,7 @@ function konyvLapok(opt: KonyvOpt): string {
       <h1>${opt.cimRo}</h1><h2>${opt.cimHu}</h2>
       <div style="text-align:center;margin:0 0 6px"><strong>${opt.alcimHtml}</strong></div>
       <table class="fix">${naplo ? oszlopok(4, 7.5, 8, 9, 38.5, 8.5, 8.5, 9, 7) : oszlopok(5, 10, 11, 40, 12, 12, 10)}<thead>${fej}</thead><tbody>${tbody}</tbody></table>
-      <div class="alairas"><div>Intocmit - Készítette</div><div>Verificat - Ellenőrízte</div></div>
+      <div class="alairas"><div data-alair="keszito">Intocmit - Készítette</div><div>Verificat - Ellenőrízte</div></div>
     </div>`;
   // a próbalapon az áthozat és a záró sorok helye: a leghosszabb lábrész (napló: 3 sor, kasszakönyv: 2 sor)
   const keretSor = (cimke: string) => `<tr class="ossz"><td colspan="${labelCols}">${cimke}</td><td class="r">${pNulla(opt.nyitoEgyenleg)}</td><td class="r">${pNulla(opt.nyitoEgyenleg)}</td>${farok}</tr>`;
@@ -409,7 +409,7 @@ export function foKonyv(gyulekezetNev: string, szamlak: Szamla[], tetelek: Tetel
         <tr><th rowspan="2">Nr.crt.<br/>S.sz.</th><th rowspan="2">Data înreg.<br/>Dátum</th><th colspan="2">Document / Irat</th><th rowspan="2">Cont<br/>Számla</th><th rowspan="2">Explicaţii<br/>Magyarázat</th><th colspan="2">Încasări / Bevételek</th><th colspan="2">Plăţi / Kiadások</th><th rowspan="2">Simb. cont<br/>Költségv. sz.</th></tr>
         <tr><th>Fel / Fajta</th><th>Număr / Szám</th><th>Numerar<br/>Készpénz</th><th>Bancă<br/>Bank</th><th>Numerar<br/>Készpénz</th><th>Bancă<br/>Bank</th></tr>
       </thead><tbody>${tbody}</tbody></table>
-      <div class="alairas"><div>Conducătorul unității</div><div>Intocmit</div><div>Verificat</div></div>
+      <div class="alairas"><div data-alair="lelkesz" data-pecset>Conducătorul unității</div><div data-alair="keszito">Intocmit</div><div>Verificat</div></div>
       <div class="kicsi" style="text-align:right">14-1-1/b</div>
     </div>`;
   // a próbalapon az áthozat sor és a négy záró sor helye
@@ -499,7 +499,7 @@ export function csoportNaploNyomtat(o: { gyulekezetNev: string; ev: number; tete
       <h2>Költségvetési tétel száma: <strong>${esc(kod)}</strong><br/>${cim}${szuro.trim() ? `<br/><span class="kicsi">Szűrő: „${esc(szuro.trim())}"</span>` : ""}</h2>
       <table class="fix">${vegyes ? oszlopok(4.5, 10.5, 10, 4.5, 8, 21, 17, 6.5, 9, 9) : oszlopok(5, 11, 11, 5, 10, 26, 21, 11)}<thead><tr><th>Sz.</th><th>Dátum</th><th>Irat</th><th>Cont</th><th>Szám</th><th>Név</th><th>Magyarázat</th>${vegyes ? "<th>Tétel</th>" : ""}${vegyes ? "<th>Bevétel</th><th>Kiadás</th>" : "<th>Összeg (lej)</th>"}</tr></thead>
       <tbody>${tbody}</tbody></table>
-      <div class="alairas"><div>Készítette</div><div>Ellenőrízte</div></div>
+      <div class="alairas"><div data-alair="keszito">Készítette</div><div>Ellenőrízte</div></div>
     </div>`;
   const ossz = (b: number, k: number) => (vegyes ? `<td class="r">${pNulla(b)}</td><td class="r">${pNulla(k)}</td>` : `<td class="r">${pNulla(kerek(b + k))}</td>`);
   const probaKeret = ["Áthozat az előző lapról: ", "Átvitel a következő lapra: "].map((c) => `<tr class="ossz"><td colspan="${vegyes ? 8 : 7}">${c}</td>${ossz(0, 0)}</tr>`).join("");
@@ -570,7 +570,7 @@ function alairasRendszer(f: Fejlec | null): { lelkesz: string; gondnok: string; 
 function alairasTabla(f: Fejlec | null): string {
   const a = alairasRendszer(f);
   return `<div class="alairo">
-      <div class="oszlop"><div>Conducatorii unitatii,<br/>Egyházközség képviselői,</div><div class="vonal">${esc(a.lelkesz)} ______________________<br/>Lelkipásztor / Aláírása</div><div style="margin-top:10px">P.H.</div></div>
+      <div class="oszlop"><div>Conducatorii unitatii,<br/>Egyházközség képviselői,</div><div class="vonal" data-alair="lelkesz" data-nev="${esc(a.lelkesz)}">${esc(a.lelkesz)} ______________________<br/>Lelkipásztor / Aláírása</div><div style="margin-top:10px; width:14mm" data-pecset>P.H.</div></div>
       <div class="oszlop"><div>&nbsp;<br/>&nbsp;</div><div class="vonal">${esc(a.gondnok)} ______________________<br/>${a.gondnokSzerep} / Aláírása</div></div>
       <div class="oszlop"><div>&nbsp;<br/>&nbsp;</div><div class="vonal">______________________<br/>Verificat - Ellenőrízte: Számvevő aláírása</div></div>
     </div>`;
@@ -636,7 +636,7 @@ function reszSzamadasNyomtat(gyulekezetNev: string, tabla: Tabla, sz: SzamadasAd
       <h1>${esc(cim)}</h1><h2>EXECUTIA BUGETARA PARTIALA</h2>
       <table><thead><tr><th>Nr.<br/>Sor</th><th>Cap.<br/>Fejezet</th><th>Denumire – Megnevezés</th><th>Executie<br/>Számadás</th></tr></thead>
       <tbody>${sorokHtml}</tbody></table>
-      <div class="alairas"><div>Intocmit - Készítette</div><div>Verificat - Ellenőrízte</div></div>
+      <div class="alairas"><div data-alair="keszito">Intocmit - Készítette</div><div>Verificat - Ellenőrízte</div></div>
     </div>`,
   );
   void fejlec;
@@ -716,7 +716,8 @@ export function extrasDeCont(o: {
   const tablaSor = sorok
     .map((t) => `<tr><td>${esc(osszefuz([t.iratTipus, t.iratszam].filter(Boolean).join(" "), datumHu(t.datum)))}</td><td>${esc(tetelSzoveg(t, o.szamlak, o.tabla, false))}</td><td class="r">${pNulla(t.osszeg)}</td></tr>`)
     .join("");
-  const alairo = `<div class="alairas"><div>Conducatorul unității,<br/>L.S.</div><div>Conducatorul compartimentului<br/>fincanciar contabil</div></div>`;
+  // csak a saját aláírásblokk kaphat pecsétet és aláírást; a másodikat az adós egység tölti ki
+  const alairo = (sajat: boolean) => `<div class="alairas"><div${sajat ? ' data-alair="lelkesz" data-pecset' : ""}>Conducatorul unității,<br/>L.S.</div><div>Conducatorul compartimentului<br/>fincanciar contabil</div></div>`;
   nyomtat(
     `Extras de cont ${szamla.kod}`,
     `<div class="oldal">
@@ -727,14 +728,14 @@ export function extrasDeCont(o: {
       <table><thead><tr><th style="width:28%">Documentul<br/>(felul, numărul și data)</th><th>Explicații</th><th style="width:14%">Suma</th></tr></thead>
       <tbody>${tablaSor || `<tr class="ures"><td></td><td></td><td></td></tr>`}<tr class="ossz"><td colspan="2">Total</td><td class="r">${pNulla(ossz)}</td></tr></tbody></table>
       <p>În termen de 5 zile de la primire urmează să ne restituiți acest extras confirmat pentru suma acceptată, iar în cazul constatării de diferențe să ne anexați nota explicativă cuprinzând obiecțiile dvs.. Prezentul extras de cont ține loc de conciliera conform procedurii arbitrale, în caz de neconfirmare, nerestutituire considerăm că acceptați debitul.</p>
-      ${alairo}
+      ${alairo(true)}
       <div class="pontsor">. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .</div>
       <p><strong>Unitate debitoare:</strong> . . . . . . . . . . . . . . . . . . . . . . .<br/>Nr inregistrare . . . . . . . din data de . . . . . . . .<br/>Către ${esc(unit)}</p>
       <p>Confirmăm prezentul extras de cont pentru suma de . . . . . . . . . . . . . . . . Lei, pentru achitarea căreia (se va completa după caz):<br/>
       a) am depus la (bancă, oficiul poștal, etc.) . . . . . . . . . . . . . cu documentul (ordin de plată, mandat, etc.) . . . . . . . . . . nr . . . . . . din data de . . . . . . . . . . . .<br/>
       b) urmează să efectuăm plata într-un termen de . . . . . . . . . . . . . . . .</p>
       <p>Obiecțiile noastre privind sumele din prezentu extras de cont sunt cuprinse în nota explicativă anexată.</p>
-      ${alairo}
+      ${alairo(false)}
     </div>`,
   );
 }

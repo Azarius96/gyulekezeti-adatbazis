@@ -151,7 +151,7 @@ export function elszamolasNyomtat(gyulekezetNev: string, e: ElszamolasAdat) {
         utolso
           ? `<div class="alairas">
               <div>Decontat de (semnatura)<br/>Elszámolta (aláírás) _________________________</div>
-              <div>Aprobat<br/>Jóváhagyta ______________________________</div>
+              <div>Aprobat<br/>Jóváhagyta <span data-alair="lelkesz" data-pecset data-vonalban>______________________________</span></div>
             </div>
             <div class="atvetel">
               ${

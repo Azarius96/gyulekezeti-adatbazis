@@ -241,6 +241,7 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
             aria-label="Keresés személyre"
             style={{ width: "100%", paddingLeft: 38 }}
           />
+          <kbd className="kereso-gyorsgomb" aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘K" : "Ctrl K"}</kbd>
         </div>
         {searchOpen && query.trim() && (
           <div className="menu-panel kereso-talalatok" style={{ top: "calc(100% + 6px)", left: 0, right: 0 }}>

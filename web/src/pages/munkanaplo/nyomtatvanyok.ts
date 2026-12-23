@@ -27,7 +27,7 @@ const CSS = `
 `;
 
 const lablec = (bal: string, kozep: string) => (n: number) =>
-  `<div class="laplab-sor"><span>${bal}</span>${kozep ? `<span>${kozep}</span>` : ""}<span>PH</span><span>${n}. oldal</span></div>`;
+  `<div class="laplab-sor"><span>${bal}</span>${kozep ? `<span>${kozep}</span>` : ""}<span data-pecset="kicsi">PH</span><span>${n}. oldal</span></div>`;
 
 interface Lap {
   cim: string;
@@ -70,7 +70,7 @@ export function szolgalatNyomtat(gyul: string, ev: number, sorok: Szolgalat[]) {
       (s) =>
         `<tr><td class="c">${s.sorszam}</td><td class="c">${datumRo(s.datum)}</td><td>${esc(`${s.jelleg} ${s.napszak}`.trim())}</td><td>${esc(s.bibliaolvasas)}</td><td>${esc(s.alapige)}</td><td>${esc(enekek(s))}</td><td class="r">${sz(s.ferfi)}</td><td class="r">${sz(s.no)}</td><td>${esc(s.szolgalt)}</td><td class="r">${s.persely === null ? "" : lej(s.persely)}</td><td>${esc([s.megjegyzes, s.regi].filter(Boolean).join(" · "))}</td></tr>`,
     ),
-    lab: lablec("Készítette:", "Ellenőrízte:"),
+    lab: lablec('Készítette: <span data-alair="keszito" data-vonalban></span>', "Ellenőrízte:"),
   });
 }
 
@@ -86,7 +86,7 @@ export function katekezisNyomtat(gyul: string, ev: number, sorok: Katekezis[]) {
       (s) =>
         `<tr><td class="c">${s.sorszam}</td><td class="c">${datumRo(s.datum)}</td><td>${esc(s.jelleg)}</td><td class="r">${sz(s.reszt)}</td><td>${esc(s.tananyag)}</td><td class="r">${s.persely === null ? "" : lej(s.persely)}</td><td>${esc(s.tartotta)}</td><td>${esc(s.megjegyzes)}</td></tr>`,
     ),
-    lab: lablec("Készítette:____________________", ""),
+    lab: lablec('Készítette: <span data-alair="keszito" data-vonalban>____________________</span>', ""),
   });
 }
 
@@ -102,6 +102,6 @@ export function latogatasNyomtat(gyul: string, ev: number, sorok: Latogatas[]) {
       (s) =>
         `<tr><td class="c">${s.sorszam}</td><td class="c">${datumRo(s.datum)}</td><td class="c">${esc(s.jelleg)}</td><td>${esc(s.csalad)}</td><td>${esc(s.cim)}</td><td>${esc(s.jelenVolt)}</td><td>${esc([s.jegyzet, s.regi].filter(Boolean).join(" · "))}</td></tr>`,
     ),
-    lab: lablec("Készítette: ____________________", ""),
+    lab: lablec('Készítette: <span data-alair="keszito" data-vonalban>____________________</span>', ""),
   });
 }

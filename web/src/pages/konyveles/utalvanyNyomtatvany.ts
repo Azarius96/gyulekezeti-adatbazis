@@ -79,7 +79,7 @@ function pelda(gyulekezetNev: string, u: UtalvanyAdat): string {
     <table>
       <tr>
         <th>Semnătura</th>
-        <th>Conducătorul<br/>unităţii</th>
+        <th>Conducătorul<br/>unităţii<div data-alair="lelkesz" data-pecset data-cellaban></div></th>
         <th>Viza de control<br/>financiar-preventiv</th>
         <th>Compartimentul<br/>financiar-contabil</th>
       </tr>
