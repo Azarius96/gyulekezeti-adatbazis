@@ -8,6 +8,7 @@ const ALLAPOT: Record<Tomb["allapot"], { cim: string; tone: "ok" | "info" | "fig
   KIADVA: { cim: "Kiadva", tone: "info" },
   HASZNALATBAN: { cim: "Használatban", tone: "figyelem" },
   BETELT: { cim: "Betelt", tone: "muted" },
+  LEZARVA: { cim: "Lezárva", tone: "muted" },
 };
 
 /** A megvett nyugtatömbök: melyik sorszámtól meddig tart, kié, és hány lapja került már a könyvbe. */
@@ -21,6 +22,9 @@ export function TombFul({ adat }: { adat: NyugtatombAdat }) {
         cim="Nyugtatömbök"
         leiras={`Egy tömb ${TOMB_LAP} lap. A listát a raktár bevételezéseinek és kiadásainak sorszámtartománya adja; a felhasznált lapokat a könyvelt nyugtaszámok.`}
       >
+        {adat.tombok.filter((t) => t.enyem && t.allapot === "HASZNALATBAN").map((t) => (
+          <KisStat key={t.tol} cim="Használatban" ertek={`${t.tol}–${t.ig}`} nagy />
+        ))}
         <KisStat cim="Megvett tömb" ertek={String(sajat.length)} nagy />
         <KisStat cim="Raktáron" ertek={adat.raktaron === null ? "–" : String(adat.raktaron).replace(".", ",")} nagy />
         {adat.kovetkezoSzam && <KisStat cim="Következő nyugta" ertek={adat.kovetkezoSzam} nagy />}
@@ -42,7 +46,10 @@ export function TombFul({ adat }: { adat: NyugtatombAdat }) {
                 <td>{t.kiadas ? <>{datumRo(t.kiadas.datum)}{t.kiadas.partner ? ` · ${t.kiadas.partner}` : ""}</> : "–"}</td>
                 <td className="r">{t.hasznalt} / {t.ig - t.tol + 1}</td>
                 <td>{t.utolsoSzam ?? "–"}</td>
-                <td><Pill tone={ALLAPOT[t.allapot].tone}>{ALLAPOT[t.allapot].cim}</Pill></td>
+                <td>
+                  <Pill tone={ALLAPOT[t.allapot].tone}>{ALLAPOT[t.allapot].cim}</Pill>
+                  {t.allapot === "LEZARVA" && t.utolsoSzam !== null && t.utolsoSzam < t.ig && <div className="kv-halvany">{t.ig - t.utolsoSzam} lap maradt</div>}
+                </td>
               </tr>
             ))}
           </tbody>

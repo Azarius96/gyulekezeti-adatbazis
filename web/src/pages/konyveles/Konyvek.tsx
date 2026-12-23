@@ -629,7 +629,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
       {szerkeszthet && (
         <div className="kv-rogzito-gombok">
           {!valutas && (
-            <button type="button" className="btn" onClick={() => setRacsNyitva(true)}>
+            <button type="button" className="btn" data-gyors="tetelek" aria-expanded={racsNyitva} onClick={() => setRacsNyitva(true)}>
               <IconPlus style={{ width: 18, height: 18 }} /> Tételek rögzítése
             </button>
           )}

@@ -10,6 +10,7 @@ import {
   LELTAR_SOR_LAPONKENT, mennyisegMilli, mennyisegSzoveg, vagyonleltar, type CikkAdat, type Mozgas, type RaktarIrany,
 } from "./raktarCalc.js";
 import { nyugtatombAdat, tombSzerintiSzam } from "./nyugtatomb.js";
+import { partnerEgyezik } from "./nyugtatombCalc.js";
 import { atfed, nyugtatombCikk, TOMB_FIGYELMEZTETES, tartomany, tartomanyHiba, type Tartomany } from "./nyugtatombCalc.js";
 
 /**
@@ -431,7 +432,7 @@ export async function raktarRoutes(app: FastifyInstance) {
       kovetkezoSzam: javasolt?.szam ?? null,
       ugras: javasolt?.ugras ? { elozo: javasolt.ugras.elozo, tol: javasolt.ugras.tomb.tol, ig: javasolt.ugras.tomb.ig, kiadva: !!javasolt.ugras.tomb.kiadas } : null,
       tombok: a.tombok.map((t) => ({
-        tol: t.tol, ig: t.ig, cikkId: t.cikkId, sajat: t.raktarId === gyulekezetId, raktar: a.gyulekezetNevek.get(t.raktarId) ?? "",
+        tol: t.tol, ig: t.ig, cikkId: t.cikkId, sajat: t.raktarId === gyulekezetId, enyem: t.kiadas?.partner ? partnerEgyezik(t.kiadas.partner, a.gyulekezet.nev) : t.raktarId === gyulekezetId, raktar: a.gyulekezetNevek.get(t.raktarId) ?? "",
         vetel: t.vetel, kiadas: t.kiadas, hasznalt: t.hasznalt, utolsoSzam: t.utolsoSzam, allapot: t.allapot,
       })),
     };

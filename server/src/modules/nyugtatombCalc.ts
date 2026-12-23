@@ -56,7 +56,8 @@ export interface TombMozgas {
   tartomany: Tartomany;
 }
 
-export type TombAllapot = "RAKTARON" | "KIADVA" | "HASZNALATBAN" | "BETELT";
+/** LEZARVA: nem telt be, de ugyanaz a gyülekezet azóta egy később kiadott tömbre váltott (pl. évkezdéskor). */
+export type TombAllapot = "RAKTARON" | "KIADVA" | "HASZNALATBAN" | "BETELT" | "LEZARVA";
 
 export interface Tomb extends Tartomany {
   /** a raktár gyülekezete, ahonnan a tömb származik */
@@ -85,14 +86,25 @@ export function tombok(mozgasok: TombMozgas[], hasznaltak: (t: { tol: number; ig
       map.set(kulcs, van);
     }
   }
-  return [...map.values()]
+  const lista = [...map.values()]
     .map((t): Tomb => {
       const szamok = [...new Set(hasznaltak({ tol: t.tol, ig: t.ig, raktarId: t.raktarId, kiadasPartner: t.kiadas?.partner ?? null }))].filter((n) => n >= t.tol && n <= t.ig);
       const utolso = szamok.length ? Math.max(...szamok) : null;
       const allapot: TombAllapot = utolso === t.ig || szamok.length >= t.ig - t.tol + 1 ? "BETELT" : utolso !== null ? "HASZNALATBAN" : t.kiadas ? "KIADVA" : "RAKTARON";
       return { ...t, hasznalt: szamok.length, utolsoSzam: utolso, allapot };
-    })
-    .sort((a, b) => (a.vetel?.datum ?? a.kiadas?.datum ?? "").localeCompare(b.vetel?.datum ?? b.kiadas?.datum ?? "") || a.tol - b.tol);
+    });
+  // egy gyülekezet egyszerre csak egy tömbből ír: ha egy később kiadott tömbje már használatban van, a régebbi lezárult
+  const ugyanaze = (t: Tomb, u: Tomb) => {
+    const [a, b] = [t.kiadas?.partner, u.kiadas?.partner];
+    return a && b ? partnerEgyezik(b, a) : !a && !b && t.raktarId === u.raktarId;
+  };
+  const mikor = (t: Tomb) => t.kiadas?.datum ?? t.vetel?.datum ?? "";
+  for (const t of lista) {
+    if (t.allapot !== "HASZNALATBAN") continue;
+    const kesobbi = lista.some((u) => u !== t && u.hasznalt > 0 && ugyanaze(t, u) && (mikor(u) > mikor(t) || (mikor(u) === mikor(t) && u.tol > t.tol)));
+    if (kesobbi) t.allapot = "LEZARVA";
+  }
+  return lista.sort((a, b) => (a.vetel?.datum ?? a.kiadas?.datum ?? "").localeCompare(b.vetel?.datum ?? b.kiadas?.datum ?? "") || a.tol - b.tol);
 }
 
 /** Ha a következő szám egy megvett tömb UTOLSÓ lapja utáni, de egyik tömbbe sem esik, a soron következő új tömb eleje. */

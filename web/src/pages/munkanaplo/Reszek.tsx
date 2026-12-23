@@ -23,13 +23,13 @@ export function SzolgalatFul({ gyulekezetNev, listak, ...p }: Props<Szolgalat>) 
     { kulcs: "napszak", cimke: "Du.", tipus: "valaszto", csoport: "Alkalom", oszlop: 3, lehetosegek: lista(listak.napszak, (v) => (v === "" ? "– (délelőtt)" : v)) },
     { kulcs: "ferfi", cimke: "Férfi", tipus: "egesz", oszlop: 3, csoport: "Jelenlét és persely" },
     { kulcs: "no", cimke: "Nő", tipus: "egesz", oszlop: 3, csoport: "Jelenlét és persely" },
-    { kulcs: "persely", cimke: "Perselypénz (lej)", tipus: "lej", oszlop: 3, csoport: "Jelenlét és persely" },
-    { kulcs: "bibliaolvasas", cimke: "Bibliaolvasás", tipus: "szoveg", max: 200, oszlop: 6, csoport: "Ige és énekek", javaslat: true },
-    { kulcs: "alapige", cimke: "Alapige", tipus: "szoveg", max: 200, oszlop: 6, csoport: "Ige és énekek", javaslat: true },
+    { kulcs: "persely", ritka: true, cimke: "Perselypénz (lej)", tipus: "lej", oszlop: 3, csoport: "Jelenlét és persely" },
+    { kulcs: "bibliaolvasas", ritka: true, cimke: "Bibliaolvasás", tipus: "szoveg", max: 200, oszlop: 6, csoport: "Ige és énekek", javaslat: true },
+    { kulcs: "alapige", ritka: true, cimke: "Alapige", tipus: "szoveg", max: 200, oszlop: 6, csoport: "Ige és énekek", javaslat: true },
     // a 4–6. ének csak akkor jelenik meg, ha az előtte lévő már ki van töltve
-    ...[1, 2, 3, 4, 5, 6].map((i): Mezo => ({ kulcs: `enek${i}`, cimke: `${i}. ének`, tipus: "szoveg", max: 60, oszlop: 2, csoport: "Ige és énekek", latszik: i <= 3 ? undefined : (e) => !!(e[`enek${i - 1}`] || e[`enek${i}`]) })),
-    { kulcs: "szolgalt", cimke: "Szolgált", tipus: "szoveg", max: 200, oszlop: 6, ujraKiterit: true, csoport: "Egyéb", javaslat: true, elozobol: true },
-    { kulcs: "megjegyzes", cimke: "Megjegyzés", tipus: "szoveg", max: 500, oszlop: 6, csoport: "Egyéb" },
+    ...[1, 2, 3, 4, 5, 6].map((i): Mezo => ({ kulcs: `enek${i}`, ritka: true, cimke: `${i}. ének`, tipus: "szoveg", max: 60, oszlop: 2, csoport: "Ige és énekek", latszik: i <= 3 ? undefined : (e) => !!(e[`enek${i - 1}`] || e[`enek${i}`]) })),
+    { kulcs: "szolgalt", ritka: true, cimke: "Szolgált", tipus: "szoveg", max: 200, oszlop: 6, ujraKiterit: true, csoport: "Egyéb", javaslat: true, elozobol: true },
+    { kulcs: "megjegyzes", ritka: true, cimke: "Megjegyzés", tipus: "szoveg", max: 500, oszlop: 6, csoport: "Egyéb" },
   ];
   return (
     <ReszFul
@@ -60,10 +60,10 @@ export function KatekezisFul({ gyulekezetNev, listak, ...p }: Props<Katekezis>) 
     { kulcs: "datum", cimke: "Dátum", tipus: "datum", kotelezo: true, oszlop: 3, ujraKiterit: true },
     { kulcs: "jelleg", cimke: "Katekézis jellege", tipus: "valaszto", kotelezo: true, oszlop: 4, lehetosegek: lista(listak.katekezis), ujraKiterit: true },
     { kulcs: "reszt", cimke: "Részt vett", tipus: "egesz", oszlop: 2 },
-    { kulcs: "persely", cimke: "Perselypénz (lej)", tipus: "lej", oszlop: 3 },
+    { kulcs: "persely", ritka: true, cimke: "Perselypénz (lej)", tipus: "lej", oszlop: 3 },
     { kulcs: "tananyag", cimke: "Tananyag", tipus: "szoveg", max: 300, oszlop: 6, javaslat: true },
     { kulcs: "tartotta", cimke: "A katekézist tartotta", tipus: "szoveg", max: 200, oszlop: 6, ujraKiterit: true, javaslat: true, elozobol: true },
-    { kulcs: "megjegyzes", cimke: "Megjegyzés", tipus: "szoveg", max: 500, oszlop: 6 },
+    { kulcs: "megjegyzes", ritka: true, cimke: "Megjegyzés", tipus: "szoveg", max: 500, oszlop: 6 },
   ];
   return (
     <ReszFul
@@ -112,9 +112,9 @@ export function LatogatasFul({ gyulekezetNev, listak, ...p }: Props<Latogatas>) 
     { kulcs: "datum", cimke: "Dátum", tipus: "datum", kotelezo: true, oszlop: 3, ujraKiterit: true },
     { kulcs: "jelleg", cimke: "CsL / BL", tipus: "valaszto", kotelezo: true, oszlop: 3, lehetosegek: lista(listak.latogatas, (v) => (v === "BL" ? "BL – beteglátogatás" : "CsL – családlátogatás")) },
     { kulcs: "csalad", cimke: "A meglátogatott család neve", tipus: "szoveg", kotelezo: true, max: 300, oszlop: 6 },
-    { kulcs: "cim", cimke: "A meglátogatott család címe", tipus: "szoveg", max: 300, oszlop: 6, javaslat: true },
-    { kulcs: "jelenVolt", cimke: "Jelen volt", tipus: "szoveg", max: 300, oszlop: 6, javaslat: true },
-    { kulcs: "jegyzet", cimke: "Jegyzet (olvasott bibliai rész, ének, egyéb)", tipus: "szoveg", max: 500, oszlop: 6 },
+    { kulcs: "cim", ritka: true, cimke: "A meglátogatott család címe", tipus: "szoveg", max: 300, oszlop: 6, javaslat: true },
+    { kulcs: "jelenVolt", ritka: true, cimke: "Jelen volt", tipus: "szoveg", max: 300, oszlop: 6, javaslat: true },
+    { kulcs: "jegyzet", ritka: true, cimke: "Jegyzet (olvasott bibliai rész, ének, egyéb)", tipus: "szoveg", max: 500, oszlop: 6 },
   ];
 
   return (

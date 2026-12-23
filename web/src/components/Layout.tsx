@@ -1,5 +1,5 @@
-import { Fragment, Suspense, useState, useRef } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Suspense, useState, useRef } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { PaymentSessionWidget } from "./PaymentSessionWidget";
 import { PageLoader } from "./Loading";
@@ -7,10 +7,12 @@ import { isAdmin, isStatsOnly, isLelkesz, canManageTovabbkepzes, ownGyulekezetId
 import { TopBar } from "./TopBar";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { RendszerInfo } from "./RendszerInfo";
+import { GyorsFelvitel } from "./GyorsFelvitel";
 import { GyulekezetSelect } from "./GyulekezetSelect";
 import { useGyulekezetContext } from "../context/GyulekezetContext";
 import {
   IconHome,
+  IconDashboard,
   IconWallet,
   IconCross,
   IconChurch,
@@ -31,7 +33,7 @@ import {
   IconNotebook,
 } from "./icons";
 
-const attekintesNavItem = { to: "/", label: "Áttekintés", end: true, icon: IconChurch, tone: "blue" };
+const attekintesNavItem = { to: "/", label: "Áttekintés", end: true, icon: IconDashboard, tone: "blue" };
 
 const navItems = [
   { to: "/haztartasok", label: "Háztartások", icon: IconHome, tone: "orange" },
@@ -48,13 +50,23 @@ const navItems = [
   { to: "/papirkosar", label: "Papírkosár", end: false, icon: IconTrash, tone: "muted" },
 ];
 
-/** A menü csoportjai (a sorrend a fenti tömböké); ami egyikben sincs, a „Kezelés” alá kerül. */
-const NAV_CSOPORTOK: { cim: string; utak: string[] }[] = [
-  { cim: "", utak: ["/"] },
-  { cim: "Nyilvántartás", utak: ["/haztartasok", "/anyakonyvek", "/temeto"] },
-  { cim: "Pénz és iroda", utak: ["/penzugyek", "/konyveles", "/iktato", "/munkanaplo", "/raktar", "/leltar"] },
-  { cim: "Egyéb", utak: ["/dokumentumok", "/valtozas-tortenet", "/papirkosar"] },
-];
+/**
+ * A mindennapi menüpontok mindig látszanak (a látható menüben gyorsabb a tájékozódás, mint a rejtettben), a ritkábban
+ * használtak a lenyitható „Több” alatt vannak. A szín a témát jelöli (személyek / pénz / iroda), ez segíti a keresést.
+ */
+const NAPI_UTAK = ["/", "/haztartasok", "/anyakonyvek", "/penzugyek", "/konyveles", "/munkanaplo", "/iktato"];
+const NAV_SZIN: Record<string, "kek" | "zold" | "sarga"> = {
+  "/haztartasok": "kek",
+  "/anyakonyvek": "kek",
+  "/temeto": "kek",
+  "/penzugyek": "zold",
+  "/konyveles": "zold",
+  "/raktar": "zold",
+  "/leltar": "zold",
+  "/munkanaplo": "sarga",
+  "/iktato": "sarga",
+  "/dokumentumok": "sarga",
+};
 
 // Egy sima lelkésznek nem releváns (a saját gyülekezetén túlmutató szervezeti áttekintést ad) -
 // csak esperesnek/püspöknek/adminnak jelenik meg, ld. Layout() `items` összeállítását.
@@ -100,12 +112,12 @@ export function Layout() {
         // A rendszergazda a Felhasználók oldal "Lelkészek továbbképzése" fülén éri el; a lelkészértekezleti elnök és a lelkészek külön menüpontból.
         ...(!admin && (canManageTovabbkepzes(user) || isLelkesz(user)) ? [tovabbkepzesNavItem] : []),
       ];
-  const csoportositott = NAV_CSOPORTOK.map((cs) => ({
-    cim: cs.cim,
-    elemek: cs.utak.map((ut) => items.find((i) => i.to === ut)).filter((i): i is (typeof items)[number] => Boolean(i)),
-  }));
-  const besorolt = new Set(NAV_CSOPORTOK.flatMap((cs) => cs.utak));
-  csoportositott.push({ cim: "Kezelés", elemek: items.filter((i) => !besorolt.has(i.to)) });
+  // a kevés menüpontos (csak statisztika) fióknak nem kell „Több”
+  const napi = statsOnly ? items : NAPI_UTAK.map((ut) => items.find((i) => i.to === ut)).filter((i): i is (typeof items)[number] => Boolean(i));
+  const tobbiek = items.filter((i) => !napi.includes(i));
+  const { pathname } = useLocation();
+  const [tobbNyitva, setTobbNyitva] = useState(() => localStorage.getItem("menu:tobb") === "1");
+  const benneVan = tobbiek.some((i) => pathname === i.to || pathname.startsWith(`${i.to}/`));
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -114,6 +126,18 @@ export function Layout() {
   async function handleLogout() {
     await logout();
     navigate("/bejelentkezes");
+  }
+
+  function menupont(item: (typeof items)[number]) {
+    const Icon = item.icon;
+    return (
+      <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}>
+        <span className={`nav-ikon nav-ikon--${NAV_SZIN[item.to] ?? "szurke"}`}>
+          <Icon style={{ width: 18, height: 18 }} />
+        </span>
+        <span>{item.label}</span>
+      </NavLink>
+    );
   }
 
   return (
@@ -144,30 +168,28 @@ export function Layout() {
           </div>
         )}
 
-        {csoportositott
-          .filter((cs) => cs.elemek.length > 0)
-          .map((cs) => (
-            <Fragment key={cs.cim || "fo"}>
-              {cs.cim && <div className="nav-csoport">{cs.cim}</div>}
-              {cs.elemek.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    onClick={() => setMobileNavOpen(false)}
-                    className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
-                  >
-                    <span className={`icon-tile icon-tile--${item.tone}`}>
-                      <Icon style={{ width: 17, height: 17 }} />
-                    </span>
-                    <span>{item.label}</span>
-                  </NavLink>
-                );
-              })}
-            </Fragment>
-          ))}
+        {!statsOnly && !user?.csakOlvaso && <GyorsFelvitel utak={items.map((i) => i.to)} valasztva={() => setMobileNavOpen(false)} />}
+
+        {napi.map(menupont)}
+
+        {tobbiek.length > 0 && (
+          <>
+            <button
+              type="button"
+              className="nav-tobb"
+              aria-expanded={tobbNyitva || benneVan}
+              onClick={() => {
+                const uj = !(tobbNyitva || benneVan);
+                setTobbNyitva(uj);
+                localStorage.setItem("menu:tobb", uj ? "1" : "0");
+              }}
+            >
+              <span>Több</span>
+              <IconChevronDown style={{ width: 16, height: 16 }} />
+            </button>
+            {(tobbNyitva || benneVan) && tobbiek.map(menupont)}
+          </>
+        )}
 
         <div className="oldalsav-lab" ref={menuRef}>
           {menuOpen && (
@@ -176,6 +198,7 @@ export function Layout() {
                 <IconLogout style={{ width: 18, height: 18 }} />
                 Kijelentkezés
               </button>
+              <RendszerInfo />
             </div>
           )}
           <button type="button" className="oldalsav-felhasznalo" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
@@ -190,7 +213,6 @@ export function Layout() {
             </span>
             <IconChevronDown style={{ width: 16, height: 16, color: "var(--color-text-muted)", flexShrink: 0 }} />
           </button>
-          <RendszerInfo />
         </div>
       </nav>
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>

@@ -46,10 +46,6 @@ export function Munkanaplo() {
         setFul={g.setFul}
       />
       {g.gyulekezet && g.ful !== "adatlap" && g.ful !== "statisztika" && <HitelesitesSav gyulekezetId={g.gyulekezetId} />}
-      {g.ful === "istentisztelet" && <SugoKartya key="sz" melyik="szolgalat" />}
-      {g.ful === "katekezis" && <SugoKartya key="kat" melyik="katekezis" />}
-      {g.ful === "csaladlatogatas" && <SugoKartya key="lat" melyik="latogatas" />}
-      {g.ful === "adatlap" && <SugoKartya key="adat" melyik="adatlap" />}
       {(!g.gyulekezet || (naploFul && !hiba && !adat)) && <PageLoader compact />}
       {naploFul && hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
       {g.gyulekezet && adat && g.ful === "istentisztelet" && <SzolgalatFul key={kulcs} {...kozos} listak={adat.listak} sorok={adat.szolgalatok} />}
@@ -58,6 +54,10 @@ export function Munkanaplo() {
       {g.gyulekezet && adat && g.ful === "statisztika" && <StatisztikaFul adat={adat} />}
       {g.gyulekezet && g.ful === "adatlap" && <AdatlapFul key={kulcs} gyulekezetId={g.gyulekezetId} ev={g.ev} szerkeszthet={g.szerkeszthet} />}
       {g.gyulekezet && g.ful === "jelentes" && <JelentesFul key={kulcs} gyulekezetId={g.gyulekezetId} gyulekezetNev={nev} ev={g.ev} />}
+      {g.ful === "istentisztelet" && <SugoKartya key="sz" melyik="szolgalat" />}
+      {g.ful === "katekezis" && <SugoKartya key="kat" melyik="katekezis" />}
+      {g.ful === "csaladlatogatas" && <SugoKartya key="lat" melyik="latogatas" />}
+      {g.ful === "adatlap" && <SugoKartya key="adat" melyik="adatlap" />}
     </div>
   );
 }

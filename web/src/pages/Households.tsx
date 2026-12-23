@@ -301,7 +301,7 @@ export function Households() {
             <IconDownload style={{ width: 18, height: 18 }} /> Letölthető dokumentumok
           </Link>
           {canAddHere && (
-            <button className="btn" onClick={() => setShowForm((v) => !v)}>
+            <button data-gyors="uj-szemely" aria-expanded={showForm} className="btn" onClick={() => setShowForm((v) => !v)}>
               {showForm ? "Mégse" : "Új személy hozzáadása"}
             </button>
           )}
@@ -612,6 +612,8 @@ type MegtartottMezok = { vezeteknev: string; vallas: string; gyulekezetId: strin
 /** A korábbi adatlapokból levezetett javaslatok (GET /api/javaslatok?terulet=szemely). */
 type SzemelyJavaslatok = { vezeteknevek: string[]; keresztnevek: { nev: string; nem: "FERFI" | "NO" | null }[]; szuletesiHelyek: string[]; vallasok: string[]; foglalkozasok: string[] };
 
+const LEPESEK = ["Személy", "Lakcím", "Anyakönyv, szülők", "Egyéb"];
+
 /** Új személy űrlapja; "Mentés és következő családtag" után a család közös adataival indul újra. */
 export function NewPersonForm(props: Omit<Parameters<typeof SzemelyUrlap>[0], "alap" | "onKovetkezo"> & {
   /** Ha megadod, az űrlapon sorozatban is lehet felvinni: a lista itt frissül, az űrlap nyitva marad. */
@@ -736,6 +738,30 @@ function SzemelyUrlap({
     await zar(mentes);
   }
 
+  // lépésenkénti felvitel: egyszerre csak egy rész látszik, a többi a helyén marad (nem vész el belőle semmi)
+  const [lepes, setLepes] = useState(0);
+  const lepesRefek = useRef<(HTMLDivElement | null)[]>([]);
+  const fokuszKell = useRef(false);
+  const utolsoLepes = lepes === LEPESEK.length - 1;
+  function lepj(uj: number) {
+    // a kötelező mezőket még a továbblépés előtt jelezzük
+    const hianyzik = uj > lepes && [...(lepesRefek.current[lepes]?.querySelectorAll("input") ?? [])].find((m) => !m.checkValidity());
+    if (hianyzik) return void hianyzik.reportValidity();
+    fokuszKell.current = true;
+    setLepes(uj);
+  }
+  useEffect(() => {
+    if (!fokuszKell.current) return;
+    fokuszKell.current = false;
+    const mezo = lepesRefek.current[lepes]?.querySelector<HTMLElement>("input, select, textarea");
+    (mezo ?? urlapRef.current?.querySelector<HTMLElement>("[data-tovabb]"))?.focus();
+  }, [lepes]);
+  const osszegzes = [
+    `${vezeteknev} ${keresztnev}`.trim(),
+    szuletesiDatum && `született: ${szuletesiDatum.replace(/-/g, ". ")}.`,
+    lepes > 1 && [telepules, utca, hazszam].filter(Boolean).join(" "),
+  ].filter(Boolean);
+
   async function mentes() {
     setError(null);
     const teljesCim = telepules.trim() && utca.trim() && hazszam.trim();
@@ -803,17 +829,39 @@ function SzemelyUrlap({
       ref={urlapRef}
       onSubmit={handleSubmit}
       onKeyDown={(e) => {
-        if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || !onKovetkezo) return;
+        if (e.key !== "Enter" || e.defaultPrevented) return;
+        if (!(e.ctrlKey || e.metaKey)) {
+          // Enter a mezőben: következő lépés (az utolsón a szokásos mentés)
+          const cel = e.target as HTMLElement;
+          if (utolsoLepes || !(cel instanceof HTMLInputElement || cel instanceof HTMLSelectElement)) return;
+          e.preventDefault();
+          if (!e.repeat) lepj(lepes + 1);
+          return;
+        }
         e.preventDefault();
         if (e.repeat) return;
-        kovetkezotKer.current = true;
+        kovetkezotKer.current = !!onKovetkezo;
         e.currentTarget.requestSubmit();
         // érvénytelen űrlapnál ne ragadjon be a kérés
         if (!e.currentTarget.checkValidity()) kovetkezotKer.current = false;
       }}
+      // rejtett lépésen lévő hiányos mezőhöz visszaugrunk
+      onInvalidCapture={() => setLepes(0)}
       className="card stack"
     >
+      <ol className="lepesek">
+        {LEPESEK.map((cim, i) => (
+          <li key={cim}>
+            <button type="button" className={`lepes${i < lepes ? " lepes--kesz" : ""}`} aria-current={i === lepes ? "step" : undefined} onClick={() => lepj(i)}>
+              <b>{i + 1}</b>
+              <span>{cim}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      {lepes > 0 && osszegzes.length > 0 && <p className="lepes-osszegzes">{osszegzes.join(" · ")}</p>}
       {alap && <p role="status" style={{ margin: 0, color: "var(--color-text-muted)" }}><strong>{alap.felveve}</strong> felvéve. Jöhet a következő családtag.</p>}
+      <div ref={(el) => void (lepesRefek.current[0] = el)} hidden={lepes !== 0}>
       <SzerkesztoSzekcio cim="Személyes adatok" leiras="Név, születés, vallás, foglalkozás" szin="kek" ikon={IconUsers}>
       <div className="anyakonyv-mezok">
         <Csoport cim="Név">
@@ -875,7 +923,9 @@ function SzemelyUrlap({
         </Csoport>
       </div>
       </SzerkesztoSzekcio>
+      </div>
 
+      <div ref={(el) => void (lepesRefek.current[1] = el)} hidden={lepes !== 1}>
       <SzerkesztoSzekcio cim="Lakcím" leiras="A címhez tartozó családba kerül; cím nélkül később is hozzárendelhető" szin="turkiz" ikon={IconMapPin}>
       <p style={{ color: "var(--color-text-muted)", margin: 0, fontSize: "var(--font-size-sm)" }}>
         A rendszer felismeri, hogy apa, anya vagy gyerek (ha nem tudja, megkérdezi).
@@ -905,7 +955,9 @@ function SzemelyUrlap({
       </div>
       )}
       </SzerkesztoSzekcio>
+      </div>
 
+      <div ref={(el) => void (lepesRefek.current[2] = el)} hidden={lepes !== 2}>
       <SzerkesztoSzekcio cim="Anyakönyvi adatok" leiras="Jelöld be, amit rögzíteni szeretnél" szin="narancs" ikon={IconBook}>
       <label className="row" style={{ fontWeight: 600 }}>
         <input type="checkbox" checked={vanKereszteles} onChange={(e) => setVanKereszteles(e.target.checked)} />
@@ -934,7 +986,9 @@ function SzemelyUrlap({
         Ha a szülő már szerepel a nyilvántartásban, a rendszer automatikusan összekapcsolja; ha nem, a neve a személynél marad.
       </span>
       </SzerkesztoSzekcio>
+      </div>
 
+      <div ref={(el) => void (lepesRefek.current[3] = el)} hidden={lepes !== 3}>
       <SzerkesztoSzekcio cim="Egyéb" leiras="Beköltözés, tisztség" szin="lila" ikon={IconWallet}>
       <label className="row" style={{ fontWeight: 600 }}>
         <input type="checkbox" checked={vanKoltozes} onChange={(e) => setVanKoltozes(e.target.checked)} />
@@ -969,19 +1023,30 @@ function SzemelyUrlap({
         </div>
       )}
       </SzerkesztoSzekcio>
+      </div>
 
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
       <div className="szerkeszto-muveletek">
-        <button className="btn" type="submit" disabled={saving} onClick={() => (kovetkezotKer.current = false)}>
+        {!utolsoLepes && (
+          <button key="tovabb" data-tovabb className="btn" type="button" onClick={() => lepj(lepes + 1)}>
+            Tovább: {LEPESEK[lepes + 1]}
+          </button>
+        )}
+        {lepes > 0 && (
+          <button key="vissza" className="btn btn-secondary" type="button" onClick={() => lepj(lepes - 1)}>
+            Vissza
+          </button>
+        )}
+        <button key="mentes" className={`btn${utolsoLepes ? "" : " btn-secondary"}`} type="submit" disabled={saving} onClick={() => (kovetkezotKer.current = false)}>
           {saving ? "Mentés..." : letrehozottId ? "Lakcím mentése újra" : "Mentés"}
         </button>
         {onKovetkezo && (
-          <button className="btn btn-secondary" type="submit" disabled={saving} onClick={() => (kovetkezotKer.current = true)}>
+          <button key="kovetkezo" className="btn btn-secondary" type="submit" disabled={saving} onClick={() => (kovetkezotKer.current = true)}>
             Mentés és következő családtag
           </button>
         )}
       </div>
-      <BillentyuSugo mentes="mentés" tovabbi={onKovetkezo ? [["Ctrl+Enter", "mentés és következő családtag"]] : []} />
+      <BillentyuSugo mentes={utolsoLepes ? "mentés" : "következő lépés"} tovabbi={[["Ctrl+Enter", onKovetkezo ? "mentés és következő családtag" : "mentés"]]} />
     </form>
   );
 }

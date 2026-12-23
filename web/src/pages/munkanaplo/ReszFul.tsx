@@ -29,6 +29,8 @@ export interface Mezo {
   javaslat?: boolean;
   /** üresen a legutóbbi bejegyzés értékét kapja */
   elozobol?: boolean;
+  /** ritkán kitöltött mező: csak a „További adatok” megnyitása után látszik */
+  ritka?: boolean;
 }
 export interface Oszlop<T> {
   cim: string;
@@ -77,6 +79,8 @@ export function ReszFul<T extends Sor>({
   const urlapRef = useRef<HTMLFormElement>(null);
   const elsore = useElsoMezo(urlapRef);
   const [felvitt, setFelvitt] = useState(0); // hány új bejegyzés került fel a mostani munkamenetben
+  const [tobb, setTobb] = useState(() => localStorage.getItem(`mn-tobb:${vegpont}`) === "1");
+  const vanRitka = mezok.some((m) => m.ritka);
 
   // a legutóbbi bejegyzés értékeivel töltjük ki az `elozobol` mezőket, ha még üresek
   useEffect(() => {
@@ -145,6 +149,8 @@ export function ReszFul<T extends Sor>({
     setSiker(null);
     setAzon(s.id);
     szerkesztesKor?.(s);
+    // ha a bejegyzésben van ritka adat, az is látszódjon
+    if (mezok.some((m) => m.ritka && (s as unknown as Record<string, unknown>)[m.kulcs])) setTobb(true);
     const sor = s as unknown as Record<string, unknown>;
     setErtekek(
       Object.fromEntries(
@@ -183,6 +189,7 @@ export function ReszFul<T extends Sor>({
 
   const csoportok: { cim: string; mezok: Mezo[] }[] = [];
   for (const m of mezok) {
+    if (m.ritka && !tobb) continue;
     const utolso = csoportok[csoportok.length - 1];
     if (utolso && utolso.cim === (m.csoport ?? "")) utolso.mezok.push(m);
     else csoportok.push({ cim: m.csoport ?? "", mezok: [m] });
@@ -218,13 +225,6 @@ export function ReszFul<T extends Sor>({
 
   return (
     <div className="stack">
-      <SzakaszFej cim={`${cim} ${ev}`} leiras={leiras}>
-        <button className="btn btn-secondary" onClick={nyomtat} disabled={sorok.length === 0}>
-          <IconPrinter style={{ width: 20, height: 20 }} />
-          Nyomtatás ({sorok.length} bejegyzés)
-        </button>
-      </SzakaszFej>
-
       {szerkeszthet && (
         <form ref={urlapRef} className={`card stack kv-urlap${azon ? " kv-urlap--szerk" : ""}`} onSubmit={ment} onKeyDown={(e) => urlapBillentyuk(e, azon ? megse : undefined)}>
           <UrlapFej cim={azon ? "Bejegyzés módosítása" : "Új bejegyzés"} szerkeszt={!!azon} />
@@ -244,6 +244,21 @@ export function ReszFul<T extends Sor>({
               </div>
             </fieldset>
           ))}
+          {vanRitka && (
+            <button
+              type="button"
+              className="kv-tobb-mezo"
+              aria-expanded={tobb}
+              onClick={() => {
+                setTobb(!tobb);
+                localStorage.setItem(`mn-tobb:${vegpont}`, tobb ? "0" : "1");
+              }}
+            >
+              {tobb ? "Kevesebb mező" : `+ További adatok: ${mezok.filter((m) => m.ritka && !/^enek[2-6]$/.test(m.kulcs)).map((m) => (m.kulcs === "enek1" ? "énekek" : m.cimke.toLowerCase())).join(", ")}`}
+              {/* a magától kitöltött érték rejtve se maradjon észrevétlen */}
+              {!tobb && mezok.filter((m) => m.ritka && m.elozobol && ertekek[m.kulcs]).map((m) => <small key={m.kulcs}>{m.cimke}: {ertekek[m.kulcs]}</small>)}
+            </button>
+          )}
           {uzenet && <Uzenet tone="hiba">{uzenet}</Uzenet>}
           {siker && <Uzenet tone="ok">{siker}</Uzenet>}
           <UrlapLab>
@@ -253,6 +268,13 @@ export function ReszFul<T extends Sor>({
           <BillentyuSugo />
         </form>
       )}
+
+      <SzakaszFej cim={`${cim} ${ev}`} leiras={leiras}>
+        <button className="btn btn-secondary" onClick={nyomtat} disabled={sorok.length === 0}>
+          <IconPrinter style={{ width: 20, height: 20 }} />
+          Nyomtatás ({sorok.length} bejegyzés)
+        </button>
+      </SzakaszFej>
       {!szerkeszthet && uzenet && <Uzenet tone="hiba">{uzenet}</Uzenet>}
 
       <TablaKartya szoveg={cim}>

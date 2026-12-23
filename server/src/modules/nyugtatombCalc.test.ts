@@ -45,3 +45,17 @@ test("az elfogyott tömb után a következő tömb első lapja jön; kiadott tö
   // tömbön belüli, ismeretlen vagy betűs szám nem változik
   for (const s of ["96420", "21001", "500", "A-0099"]) assert.equal(tombhozIgazit(s, lista(), gy).szam, s, s);
 });
+
+test("egyszerre csak egy tömb van használatban: évkezdéskor nyitott új tömb lezárja a régit", () => {
+  const k = "Alsókarácsonyfalvi Ref Egyh";
+  const l = tombok(
+    [mozg("KIADAS", "2025-01-01", "Alsókarácsonyfalvi Ref. Egyh", 96351, 96400), mozg("BEVETEL", "2026-01-01", "Egyházmegye", 14801, 14900), mozg("KIADAS", "2026-01-25", k, 14801, 14850)],
+    ({ tol }) => (tol === 96351 ? [96351, 96380] : tol === 14801 ? [14801, 14818] : []),
+  );
+  assert.equal(l.find((t) => t.tol === 96351)!.allapot, "LEZARVA");
+  assert.equal(l.find((t) => t.tol === 14801)!.allapot, "HASZNALATBAN");
+  assert.equal(l.find((t) => t.tol === 14851)!.allapot, "RAKTARON");
+  // amíg az új tömbből nem írtak, a régi marad használatban
+  const csakKiadva = tombok([mozg("KIADAS", "2025-01-01", k, 96351, 96400), mozg("KIADAS", "2026-01-25", k, 14801, 14850)], ({ tol }) => (tol === 96351 ? [96380] : []));
+  assert.equal(csakKiadva.find((t) => t.tol === 96351)!.allapot, "HASZNALATBAN");
+});

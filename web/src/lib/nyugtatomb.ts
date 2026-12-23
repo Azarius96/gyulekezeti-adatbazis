@@ -10,13 +10,13 @@ export interface Tomb {
   tol: number;
   ig: number;
   cikkId: string;
-  sajat: boolean;
+  sajat: boolean; enyem: boolean;
   raktar: string;
   vetel: { datum: string; partner: string | null } | null;
   kiadas: { datum: string; partner: string | null } | null;
   hasznalt: number;
   utolsoSzam: number | null;
-  allapot: "RAKTARON" | "KIADVA" | "HASZNALATBAN" | "BETELT";
+  allapot: "RAKTARON" | "KIADVA" | "HASZNALATBAN" | "BETELT" | "LEZARVA";
 }
 
 export interface NyugtatombAdat {
