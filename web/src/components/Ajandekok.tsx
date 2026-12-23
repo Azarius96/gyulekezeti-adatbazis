@@ -190,7 +190,7 @@ function AjandekMezok({ g, szerkeszthet, onPatch }: { g: Gyerek; szerkeszthet: b
             </>
           )}
           {jelzes === "mentes" && <span className="ajandek-reszlet">Mentés…</span>}
-          {jelzes === "mentve" && <span className="ajandek-reszlet" style={{ color: "#8be28b" }}>Mentve ✓</span>}
+          {jelzes === "mentve" && <span className="ajandek-reszlet" style={{ color: "var(--color-success)" }}>Mentve ✓</span>}
           {jelzes === "hiba" && <span className="ajandek-reszlet" style={{ color: "var(--color-danger)" }}>Érvénytelen összeg vagy a mentés nem sikerült</span>}
         </span>
       )}
@@ -483,7 +483,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
         )}
 
         {alkalmak && alkalmak.length === 0 && !urlap && (
-          <p style={{ color: "#e3ebff", margin: 0 }}>Hozzon létre egy alkalmat (pl. „Karácsony 2026”), majd adja hozzá a gyerekeket.</p>
+          <p style={{ color: "var(--color-text-muted)", margin: 0 }}>Hozzon létre egy alkalmat (pl. „Karácsony 2026”), majd adja hozzá a gyerekeket.</p>
         )}
 
         {alkalom && (
@@ -519,13 +519,13 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
               </button>
             </div>
           </div>
-          <span style={{ color: "#e3ebff", fontSize: "var(--font-size-sm)" }}>
+          <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
             Alapból a 15 évnél fiatalabb, még nem konfirmált gyerekek jelennek meg. Az életkor mindig a mérvadó évet megelőző év december 31-én számít ({Number(ev) - 1}. 12. 31.),
             nem az alkalom napján; a konfirmáltság az alkalom napján ({huDatum(alkalom.datum)}) érvényes állapot. A születési dátum nélküli személyek itt nem jelennek meg.
           </span>
 
           <h3 className="szekcio-alcim">Szűrőnek megfelelő gyerekek</h3>
-          {jeloltek && jeloltek.length === 0 && <p style={{ color: "#e3ebff", margin: 0 }}>A szűrőnek megfelelő gyerek már mind a listán van.</p>}
+          {jeloltek && jeloltek.length === 0 && <p style={{ color: "var(--color-text-muted)", margin: 0 }}>A szűrőnek megfelelő gyerek már mind a listán van.</p>}
           {jeloltek?.map((g) => (
             <div key={g.id} className="ajandek-sor row" style={{ justifyContent: "space-between", alignItems: "center", gap: 12 }}>
               <div style={{ minWidth: 0 }}>
@@ -580,7 +580,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
             </button>
           </div>
 
-          {hiba && <p style={{ color: "#ffb4b4", fontWeight: 600, margin: 0 }}>{hiba}</p>}
+          {hiba && <p style={{ color: "var(--color-danger)", fontWeight: 600, margin: 0 }}>{hiba}</p>}
 
           <div className="row" style={{ alignItems: "center", gap: 8 }}>
             <input
@@ -601,7 +601,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
               {lathatoSorok.length > 0 ? `${lathatoSorok.length} találat a listán` : "Nincs ilyen gyerek a listán."}
             </span>
           )}
-          {sorok && sorok.length === 0 && <p style={{ color: "#e3ebff", margin: 0 }}>Még nincs gyerek a listán. A „+ Hozzáadás” gombbal vehet fel valakit.</p>}
+          {sorok && sorok.length === 0 && <p style={{ color: "var(--color-text-muted)", margin: 0 }}>Még nincs gyerek a listán. A „+ Hozzáadás” gombbal vehet fel valakit.</p>}
 
           {lathatoSorok?.map((g, i) => (
             <div key={g.id} className="ajandek-csoport">

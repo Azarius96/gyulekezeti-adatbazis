@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
+import { EllenorzendoLista } from "./EllenorzendoLista";
 import { fmtLej, usePaymentSession, type NyugtaInfo, type SessionPayment } from "../context/PaymentSessionContext";
 
 interface Allapot {
@@ -100,6 +101,13 @@ export function PaymentSessionWidget() {
     });
   }, [entries, nyugtak, nyugtaIdk, allapotok]);
 
+  // amit a kettőzés elleni ellenőrzés kiszűrt: azonnal látszódjon (a sarokablak magától kinyílik)
+  const kiszurtIdk = entries.flatMap((e) => (e.kiszurve && e.hivatkozas ? [e.hivatkozas.id] : []));
+  const kiszurtDb = kiszurtIdk.length;
+  useEffect(() => {
+    if (kiszurtDb > 0) setOpen(true);
+  }, [kiszurtDb]);
+
   if (entries.length === 0) return null;
 
   const sorok = csoportok.flatMap((c) => c.sorok);
@@ -124,7 +132,7 @@ export function PaymentSessionWidget() {
         padding: "5px 10px",
         gap: 4,
         borderRadius: 10,
-        boxShadow: "0 4px 16px rgba(0, 0, 0, 0.3)",
+        boxShadow: "0 4px 16px rgba(30, 55, 45, 0.18)",
         // nyitva űrlapmezők vannak benne: a mögötte lévő szöveg ne látsszon át
         background: open ? "var(--color-bg)" : "var(--glass-bg)",
         border: "1px solid var(--color-border-strong)",
@@ -163,6 +171,7 @@ export function PaymentSessionWidget() {
         <div className="stack" style={{ gap: 6 }}>
           {csoportok.map((c) => (
             <div key={c.gyulekezetId} className="stack" style={{ gap: 4 }}>
+              {c.gyulekezetId && kiszurtDb > 0 && <EllenorzendoLista gyulekezetId={c.gyulekezetId} csakIdk={kiszurtIdk} />}
               {c.gyulekezetId && c.allapot && (
                 <NyugtaMezok
                   key={`${c.gyulekezetId}-${c.nyugta?.id ?? ""}`}
@@ -288,7 +297,7 @@ function NyugtaMezok({ csoport, munkamenet, onValtozott }: { csoport: Csoport; m
 
   if (!nyugta) {
     if (allapot!.kovetkezo !== null) {
-      return <div style={{ color: "var(--color-text-muted)", fontSize: 12 }}>Ezek a befizetések nincsenek a könyvelésben. A következő nyugtaszám: {allapot!.kovetkezo}</div>;
+      return <div style={{ color: "var(--color-text-muted)", fontSize: 12 }}>A következő nyugtaszám: {allapot!.kovetkezo}</div>;
     }
     return (
       <form onSubmit={elsoSzam} className="stack" style={{ gap: 4 }}>

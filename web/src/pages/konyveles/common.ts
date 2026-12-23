@@ -200,7 +200,31 @@ export function tetelCsoportok(tabla: Tabla, irany: "BEVETEL" | "KIADAS", tiltot
 }
 
 /** Egy gyülekezet kiválasztása: a kiválasztott, különben az első elérhető. */
-export const IRAT_TIPUSOK = ["Nyugta", "Számla", "Kiadási kísérőív", "Kifizetési utalvány", "Bankkivonat", "Elszámolás", "Bérjegyzék", "Egyéb"];
+/** Irattípusok a Kartotéka listája szerint. A rövidítés kerül a könyvekbe (ahogy az Excelben is), a teljes név a képernyőre. */
+export const IRAT_TIPUSOK = [
+  { ertek: "FACT", nev: "Factură" },
+  { ertek: "BF", nev: "Bon fiscal" },
+  { ertek: "CH", nev: "Chitanță" },
+  { ertek: "Stat", nev: "Stat de plată" },
+  { ertek: "OP", nev: "Ordin de plată" },
+  { ertek: "Altele", nev: "Altele" },
+];
+/** Bankszámlán a kivonat is irat. */
+export const BANKI_IRAT = { ertek: "extras", nev: "Extras de cont" };
+export const iratValasztek = (bank: boolean) => (bank ? [BANKI_IRAT, ...IRAT_TIPUSOK] : IRAT_TIPUSOK);
+// a korábban (Excelből) rögzített, a listán nem szereplő rövidítések neve
+const REGI_IRAT: Record<string, string> = { nyugta: "Chitanță", dp: "Dispoziție de plată", od: "Ordin de deplasare", decont: "Decont" };
+export function iratNev(t: string | null | undefined): string {
+  const k = (t ?? "").trim().toLowerCase();
+  return [BANKI_IRAT, ...IRAT_TIPUSOK].find((x) => x.ertek.toLowerCase() === k)?.nev ?? REGI_IRAT[k] ?? t ?? "";
+}
+export const NYUGTA_TIPUS = "CH";
+export const nyugtaIratTipus = (t: string) => t.trim() === NYUGTA_TIPUS || t.trim() === "Nyugta";
+/** A nyugtaszám utáni szám (a záró számjegyek nőnek, a vezető nullák maradnak); számjegy nélkül üres. */
+export function szamUtana(s: string): string {
+  const m = /^(.*?)(\d+)$/.exec(s.trim());
+  return m ? m[1] + (BigInt(m[2]) + 1n).toString().padStart(m[2].length, "0") : "";
+}
 
 /**
  * A költségvetés (vagy egy módosítás) összes sora a tételek összegéből: a csoport- és összegsorok a hivatalos képletek szerint

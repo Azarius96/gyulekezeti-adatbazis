@@ -12,7 +12,9 @@ import { atertekeles, jokerEgyezik, kiadasSzamok, modositasOszlopok } from "../l
 import { suggestSigners } from "./valasztok.routes.js";
 import { SOROS_TRANZAKCIO, sorbanAllit } from "../lib/sorbanAllit.js";
 import { ervenyesNyugtaszam, kovetkezoSzam } from "./nyugtaCalc.js";
+import { keziDuplikatum } from "./befizetesEllenorzes.js";
 import { hasznaltSzam, hasznaltUzenet, kovetkezoKivetele, nyugtaModosit, nyugtaTranzakcio, szamlaloBeallit, type Tx } from "./nyugtaKonyveles.js";
+import { nyugtaIratTipus } from "../lib/iratTipus.js";
 
 /**
  * PÉNZÜGYI KÖNYVELÉS - kassza, bankszámlák, költségvetés, számadás, hibaellenőrzés.
@@ -419,7 +421,8 @@ export async function konyvelesRoutes(app: FastifyInstance) {
 
   app.post("/api/konyveles/tetelek", async (req, reply) => {
     // nyugtaAuto: az iratszám a számozás következő száma (a felület a javaslatot nem írta át)
-    const parsed = z.object({ gyulekezetId: z.string().min(1), ...tetelAlap, nyugtaAuto: z.boolean().optional() }).safeParse(req.body);
+    // megis: a felhasználó látta, hogy hasonló tétel már van, és ez külön tétel
+    const parsed = z.object({ gyulekezetId: z.string().min(1), ...tetelAlap, nyugtaAuto: z.boolean().optional(), megis: z.boolean().optional() }).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const d = parsed.data;
     if (!(await hozzaferes(req, reply, d.gyulekezetId, true))) return;
@@ -449,12 +452,26 @@ export async function konyvelesRoutes(app: FastifyInstance) {
       });
     };
     // Kézi bevétel nyugtával: ugyanaz a számláló, mint a befizetéseknél
-    const nyugtas = d.irany === "BEVETEL" && d.iratTipus === "Nyugta" && !!(await prisma.nyugtaSzamozas.findUnique({ where: { gyulekezetId: d.gyulekezetId } }));
+    const nyugtas = d.irany === "BEVETEL" && nyugtaIratTipus(d.iratTipus) && !!(await prisma.nyugtaSzamozas.findUnique({ where: { gyulekezetId: d.gyulekezetId } }));
+    // Kettőzés elleni védelem: a számlálóból szám csak akkor fogy, ha a tétel tényleg bekerül
+    const marBenne = async (tx: Tx) => {
+      if (d.megis || !d.tetelKod) return null;
+      const m = await keziDuplikatum(tx, {
+        gyulekezetId: d.gyulekezetId, tetelKod: d.tetelKod, bani: baniba(d.osszeg), irany: d.irany, datum: d.datum,
+        nev: nullaz(d.nev), iratszam: d.nyugtaAuto ? null : nullaz(d.iratszam?.trim()), iratTipus: nullaz(d.iratTipus),
+      });
+      if (!m) return null;
+      const mi = `${m.iratszam ? `${m.iratszam}. szám, ` : ""}${nap(m.datum)}${m.nev ? `, ${m.nev.split(",")[0]}` : ""}`;
+      return { kihagyva: true as const, uzenet: `Már benne van a könyvben (${mi}), nem írtam be újra.`, meglevoId: m.id };
+    };
     if (!nyugtas) {
-      const t = await sorbanAllit(konyvelesKulcs(d.gyulekezetId, ev), () => prisma.$transaction((tx) => letrehoz(tx as unknown as Tx, nullaz(d.iratszam)), SOROS_TRANZAKCIO));
-      return tetelDto(t);
+      return sorbanAllit(konyvelesKulcs(d.gyulekezetId, ev), () => prisma.$transaction(async (tx) => {
+        return (await marBenne(tx as unknown as Tx)) ?? tetelDto(await letrehoz(tx as unknown as Tx, nullaz(d.iratszam)));
+      }, SOROS_TRANZAKCIO));
     }
     return nyugtaTranzakcio(d.gyulekezetId, async (tx) => {
+      const van = await marBenne(tx);
+      if (van) return van;
       let szam = nullaz(d.iratszam?.trim());
       if (d.nyugtaAuto) szam = await kovetkezoKivetele(tx, d.gyulekezetId);
       else if (szam && ervenyesNyugtaszam(szam)) await szamlaloBeallit(tx, d.gyulekezetId, kovetkezoSzam(szam));

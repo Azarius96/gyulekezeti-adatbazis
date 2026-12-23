@@ -7,8 +7,9 @@ import { canEditGyulekezet } from "../auth/scope.js";
 import { gyulHozzaferes, napSzoveg, nulSzuro } from "../lib/gyulHozzaferes.js";
 import { baniba, lejSzoveg } from "./konyvelesCalc.js";
 import { bukarestiNap, ervenyesNyugtaszam, NYUGTASZAM_HIBA } from "./nyugtaCalc.js";
+import { egyszer, egyszerUrit } from "../lib/egyszer.js";
 import {
-  befizetesRogzit, befizetesTetel, egyeztet, kasszaSzamla, munkamenetNyugta, nyugtaInfo, nyugtaModosit, nyugtaTranzakcio, szamlaloBeallit,
+  befizetesRogzit, befizetesTetel, egyeztet, kasszaSzamla, munkamenetNyugta, nyugtaInfo, nyugtaModosit, szamozasBiztosit, nyugtaTranzakcio, szamlaloBeallit,
   type NyugtaInfo, type Tx, type UjBefizetes,
 } from "./nyugtaKonyveles.js";
 
@@ -33,7 +34,7 @@ const nevOsszerak = (p: { vezeteknev: string; keresztnev: string }) => `${p.veze
 async function csatolando(tx: Tx, gyulekezetId: string, munkamenet: string, c: z.infer<typeof csatolSema>): Promise<UjBefizetes | { tetelId: string } | null> {
   const ma = bukarestiNap(new Date());
   if (c.tipus === "NYITO") {
-    const t = await tx.nyugtaTetel.findFirst({ where: { id: c.id, gyulekezetId, tipus: "NYITO", nyugtaId: null } });
+    const t = await tx.nyugtaTetel.findFirst({ where: { id: c.id, gyulekezetId, tipus: "NYITO", nyugtaId: null, allapot: null } });
     return t && bukarestiNap(t.createdAt) === ma ? { tetelId: t.id } : null;
   }
   if (await befizetesTetel(c.tipus, c.id, tx)) return null;
@@ -72,7 +73,10 @@ export async function nyugtaRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const { gyulekezetId } = parsed.data;
     if (!(await gyulHozzaferes(req, reply, gyulekezetId, false))) return;
-    if (canEditGyulekezet(req.currentUser!, gyulekezetId)) await kasszaSzamla(prisma as unknown as Tx, gyulekezetId);
+    if (canEditGyulekezet(req.currentUser!, gyulekezetId)) {
+      await kasszaSzamla(prisma as unknown as Tx, gyulekezetId);
+      await szamozasBiztosit(prisma as unknown as Tx, gyulekezetId);
+    }
     const [sz, szamlak] = await Promise.all([
       prisma.nyugtaSzamozas.findUnique({ where: { gyulekezetId } }),
       prisma.penzSzamla.findMany({ where: { gyulekezetId, aktiv: true, valuta: "RON" }, select: { id: true, kod: true, nev: true, tipus: true } }),
@@ -155,7 +159,7 @@ export async function nyugtaRoutes(app: FastifyInstance) {
     if (!(await gyulHozzaferes(req, reply, person.gyulekezetId, true))) return;
     const bani = baniba(parsed.data.osszeg);
     if (bani < 1) return reply.code(400).send({ error: "Az összeg legalább 0,01 lej legyen" });
-    return nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
+    return egyszer(`nyito|${req.currentUser!.id}|${id}|${JSON.stringify(parsed.data)}`, () => nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
       const p = (await tx.person.findUnique({ where: { id }, select: { vezeteknev: true, keresztnev: true, nyitoTartozas: true } }))!;
       const tartozas = baniba(p.nyitoTartozas.toString());
       if (bani > tartozas) return reply.code(400).send({ error: `A befizetés nagyobb a korábbi tartozásnál (${tartozas / 100} lej)` });
@@ -169,7 +173,68 @@ export async function nyugtaRoutes(app: FastifyInstance) {
         nev: nevOsszerak(p),
         munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
       });
-      return { ok: true, hivatkozas: { tipus: "NYITO", id: r.tetelId! }, gyulekezetId: person.gyulekezetId, szamozas: r.szamozas, nyugta: r.nyugta };
+      return { ok: true, hivatkozas: { tipus: "NYITO", id: r.tetelId! }, gyulekezetId: person.gyulekezetId, szamozas: r.szamozas, nyugta: r.nyugta, ellenorzes: r.ellenorzes };
+    }));
+  });
+
+  // ---------- kettős könyvelés elleni ellenőrzés: ami nem (még egyszer) került a könyvelésbe ----------
+  app.get("/api/nyugtak/ellenorzendo", async (req, reply) => {
+    const parsed = z.object({ gyulekezetId: z.string().min(1) }).safeParse(req.query);
+    if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+    const { gyulekezetId } = parsed.data;
+    if (!(await gyulHozzaferes(req, reply, gyulekezetId, false))) return;
+    const tetelek = await prisma.nyugtaTetel.findMany({
+      where: { gyulekezetId, allapot: { in: ["ELLENORZENDO", "FEDEZETT", "LEZART"] } },
+      orderBy: { createdAt: "desc" },
+    });
+    const idk = tetelek.flatMap((t) => (t.fedezoId ? [t.fedezoId] : []));
+    const sorok = idk.length ? await prisma.konyvelesiTetel.findMany({ where: { id: { in: idk } }, select: { id: true } }) : [];
+    const el = new Set(sorok.map((s) => s.id));
+    const friss = Date.now() - 30 * 86_400_000;
+    return {
+      tetelek: tetelek.flatMap((t) => {
+        // ha a fedező sort közben törölték, a befizetés kimaradna a könyvből: ismét dönteni kell
+        const arva = t.allapot !== "ELLENORZENDO" && !!t.fedezoId && !el.has(t.fedezoId);
+        if (!arva && (t.allapot === "LEZART" || (t.allapot === "FEDEZETT" && t.createdAt.getTime() < friss))) return [];
+        const dontendo = arva || t.allapot === "ELLENORZENDO";
+        return [{
+          id: t.id,
+          tipus: t.tipus,
+          hivatkozasId: t.hivatkozasId,
+          nev: t.nev,
+          ev: t.ev,
+          osszeg: Number(t.osszeg),
+          datum: napSzoveg(t.datum),
+          dontendo,
+          ok: arva ? "A befizetést fedező könyvelési sort törölték" : (t.ok ?? ""),
+          // a személynél van kétszer (nem a könyvben találtuk): a felesleges bejegyzés törölhető
+          szemelynelKetszer: !arva && !t.fedezoId && /személynél/.test(t.ok ?? ""),
+        }];
+      }),
+    };
+  });
+
+  /** "Ez külön, új befizetés": bekerül a könyvelésbe. "Ugyanaz": lezárva, nem könyvelődik. */
+  app.post("/api/nyugtak/ellenorzendo/:id/:dontes", async (req, reply) => {
+    const { id, dontes } = req.params as { id: string; dontes: string };
+    if (dontes !== "konyvel" && dontes !== "ugyanaz") return reply.code(404).send({ error: "Nem található" });
+    const parsed = z.object({ munkamenet: munkamenetSema }).safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+    const t = await prisma.nyugtaTetel.findFirst({ where: { id } });
+    if (!t) return reply.code(404).send({ error: "Nem található" });
+    if (!(await gyulHozzaferes(req, reply, t.gyulekezetId, true))) return;
+    return nyugtaTranzakcio(t.gyulekezetId, async (tx) => {
+      // a zár alatt újraolvasva: kétszeri kattintás nem könyvel kétszer
+      const elo = await tx.nyugtaTetel.findFirst({ where: { id } });
+      if (!elo || !elo.allapot || elo.nyugtaId) return { ok: true, nyugta: null };
+      if (dontes === "ugyanaz") {
+        await tx.nyugtaTetel.update({ where: { id }, data: { allapot: "LEZART" } });
+        return { ok: true, nyugta: null };
+      }
+      const ny = await munkamenetNyugta(tx, t.gyulekezetId, munkamenetVagyUj(parsed.data.munkamenet));
+      await tx.nyugtaTetel.update({ where: { id }, data: { nyugtaId: ny.id, allapot: null, fedezoId: null, ok: null } });
+      await egyeztet(tx, ny.id);
+      return { ok: true, nyugta: await nyugtaInfo(tx, ny.id, ny.figyelmeztetes) };
     });
   });
 
@@ -179,6 +244,7 @@ export async function nyugtaRoutes(app: FastifyInstance) {
     const t = await prisma.nyugtaTetel.findFirst({ where: { id, tipus: "NYITO" } });
     if (!t) return reply.code(404).send({ error: "Nem található" });
     if (!(await gyulHozzaferes(req, reply, t.gyulekezetId, true))) return;
+    egyszerUrit();
     return nyugtaTranzakcio(t.gyulekezetId, async (tx) => {
       const elo = await tx.nyugtaTetel.findFirst({ where: { id } });
       if (!elo) return { ok: true };

@@ -8,6 +8,7 @@ import { baniba, lejSzoveg } from "./konyvelesCalc.js";
 import { befizetesModosit, befizetesRogzit, befizetesTetel, befizetesTorol, nyugtaSzamok, nyugtaTranzakcio, type Rogzites } from "./nyugtaKonyveles.js";
 import { munkamenetSema, munkamenetVagyUj } from "./nyugta.routes.js";
 import type { NyugtaTetelTipus } from "./nyugtaCalc.js";
+import { egyszer, egyszerUrit } from "../lib/egyszer.js";
 
 /** A befizetés nyugtás-könyvelési eredménye a válaszban (a felület befizetés-összesítője használja). */
 const rogzitesValasz = (tipus: NyugtaTetelTipus, id: string, gyulekezetId: string, r: Rogzites) => ({
@@ -15,7 +16,7 @@ const rogzitesValasz = (tipus: NyugtaTetelTipus, id: string, gyulekezetId: strin
   gyulekezetId,
   szamozas: r.szamozas,
   nyugta: r.nyugta,
-  regi: r.regi,
+  ellenorzes: r.ellenorzes,
 });
 
 const nevOsszerak = (p: { vezeteknev: string; keresztnev: string }) => `${p.vezeteknev} ${p.keresztnev}`;
@@ -501,7 +502,7 @@ export async function duesRoutes(app: FastifyInstance) {
 
     const munkamenet = munkamenetVagyUj(parsed.data.munkamenet);
     // a nyitó tartozás, az évenkénti befizetések és a könyvelés EGY tranzakcióban változik
-    return nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
+    return egyszer(`tartozas|${user.id}|${JSON.stringify(parsed.data)}`, () => nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
       const p = (await tx.person.findUnique({ where: { id: parsed.data.personId }, select: { vezeteknev: true, keresztnev: true, nyitoTartozas: true } }))!;
       const nev = nevOsszerak(p);
       const befizetesek: ({ ev: number | null; osszeg: number } & ReturnType<typeof rogzitesValasz>)[] = [];
@@ -525,7 +526,7 @@ export async function duesRoutes(app: FastifyInstance) {
         remaining -= pay;
       }
       return { ok: true, kifizetve: parsed.data.osszeg, maradek: Math.max(0, Math.round((debtor.osszesTartozas - parsed.data.osszeg) * 100) / 100), befizetesek };
-    });
+    }));
   });
 
   app.post("/api/dues-payments", async (req, reply) => {
@@ -549,7 +550,7 @@ export async function duesRoutes(app: FastifyInstance) {
     if (!person) return reply.code(404).send({ error: "Nem található" });
     if (person.elhunyt) return reply.code(400).send({ error: "Elhunyt személyhez nem rögzíthető egyházfenntartói befizetés" });
 
-    return nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
+    return egyszer(`jarulek|${user.id}|${JSON.stringify(parsed.data)}`, () => nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
       const payment = await tx.duesPayment.create({
         data: {
           personId: parsed.data.personId,
@@ -565,7 +566,7 @@ export async function duesRoutes(app: FastifyInstance) {
         datum: payment.fizetesDatuma, ev: payment.ev, nev: nevOsszerak(person), munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
       });
       return { ...payment, ...rogzitesValasz("JARULEK", payment.id, person.gyulekezetId, r) };
-    });
+    }));
   });
 
   // Adomány - szándékosan külön végpont, nem keverhető az egyházfenntartói járulékkal.
@@ -590,7 +591,7 @@ export async function duesRoutes(app: FastifyInstance) {
     if (!person) return reply.code(404).send({ error: "Nem található" });
     if (person.elhunyt) return reply.code(400).send({ error: "Elhunyt személyhez nem rögzíthető adomány" });
 
-    return nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
+    return egyszer(`adomany|${user.id}|${JSON.stringify(parsed.data)}`, () => nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
       const donation = await tx.donation.create({
         data: {
           personId: parsed.data.personId,
@@ -606,7 +607,12 @@ export async function duesRoutes(app: FastifyInstance) {
         datum: donation.fizetesDatuma, ev: donation.ev, nev: nevOsszerak(person), leiras: donation.celja, munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
       });
       return { ...donation, ...rogzitesValasz("ADOMANY", donation.id, person.gyulekezetId, r) };
-    });
+    }));
+  });
+
+  // törlés / módosítás után ugyanaz a befizetés azonnal újra rögzíthető
+  app.addHook("onResponse", async (req) => {
+    if (req.method === "DELETE" || req.method === "PUT") egyszerUrit();
   });
 
   async function assertPaymentEditable(userIsAdmin: boolean, canEdit: boolean, reply: any): Promise<boolean> {

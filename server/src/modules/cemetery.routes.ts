@@ -515,7 +515,7 @@ export async function cemeteryRoutes(app: FastifyInstance) {
         gyulekezetId, tipus: "SIRHELY", hivatkozasId: purchase.id, osszeg, datum: datuma,
         nev: parsed.data.megvaltoNeve, munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
       });
-      return { ...purchase, hivatkozas: { tipus: "SIRHELY", id: purchase.id }, gyulekezetId, szamozas: r.szamozas, nyugta: r.nyugta, regi: r.regi };
+      return { ...purchase, hivatkozas: { tipus: "SIRHELY", id: purchase.id }, gyulekezetId, szamozas: r.szamozas, nyugta: r.nyugta, ellenorzes: r.ellenorzes };
     });
   });
 

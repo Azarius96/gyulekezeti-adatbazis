@@ -9,7 +9,10 @@ import { OldalFej } from "../lib/gyulEv";
 import { PageLoader } from "../components/Loading";
 import { Uzenet, type FulDef } from "../components/ui/Modul";
 import { IconLedger } from "../components/icons";
+import { useReloadOnPayment } from "../context/PaymentSessionContext";
+import { EllenorzendoLista } from "../components/EllenorzendoLista";
 import { useEvAdat, useTabla } from "./konyveles/common";
+import { AttekintesFul } from "./konyveles/AttekintesFul";
 import { Konyvek } from "./konyveles/Konyvek";
 import { KoltsegvetesFul } from "./konyveles/KoltsegvetesFul";
 import { SzamadasFul } from "./konyveles/SzamadasFul";
@@ -19,10 +22,11 @@ import { UtalvanyFul } from "./konyveles/UtalvanyFul";
 import { ElszamolasFul } from "./konyveles/ElszamolasFul";
 import { ExcelMentesFul } from "./konyveles/ExcelMentesFul";
 
-type Ful = "konyv" | "koltsegvetes" | "szamadas" | "hibak" | "nyomtatas" | "utalvany" | "elszamolas" | "excel";
+type Ful = "attekintes" | "konyv" | "koltsegvetes" | "szamadas" | "hibak" | "nyomtatas" | "utalvany" | "elszamolas" | "excel";
 /** A fülek két csoportban: a könyvelés maga, és a hozzá tartozó nyomtatványok. */
 const FULEK: FulDef<Ful>[] = [
-  { id: "konyv", cim: "Könyv", csoport: "konyveles" },
+  { id: "attekintes", cim: "Áttekintés", csoport: "konyveles" },
+  { id: "konyv", cim: "Pénztárkönyv", csoport: "konyveles" },
   { id: "koltsegvetes", cim: "Költségvetés", csoport: "konyveles" },
   { id: "szamadas", cim: "Számadás", csoport: "konyveles" },
   { id: "hibak", cim: "Hibák", csoport: "konyveles" },
@@ -56,7 +60,7 @@ export function Konyveles() {
   const gyulekezetek = useGyulekezetek();
   const [kivalasztott, setKivalasztott] = useSelectedGyulekezet();
   const [params, setParams] = useSearchParams();
-  const ful: Ful = FULEK.some((f) => f.id === params.get("ful")) ? (params.get("ful") as Ful) : "konyv";
+  const ful: Ful = FULEK.some((f) => f.id === params.get("ful")) ? (params.get("ful") as Ful) : "attekintes";
   const evParam = Number(params.get("ev"));
   const [ev, setEvAllapot] = useState(evParam >= 2000 && evParam <= 2100 ? evParam : new Date().getFullYear());
   const setEv = (v: number) => {
@@ -81,6 +85,9 @@ export function Konyveles() {
     betolt();
     setHibaFrissit((n) => n + 1);
   };
+
+  // a sarokablakban rögzített befizetés azonnal megjelenik a nyitott könyvelésben is
+  useReloadOnPayment(betoltEsHibak);
 
   const hibakSzama = useHibakSzama(gyulekezetId, ev, hibaFrissit);
   const fulek: FulDef<Ful>[] = FULEK.map((f) =>
@@ -112,9 +119,11 @@ export function Konyveles() {
 
       {!gyulekezet && <PageLoader compact />}
       {hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
-      {gyulekezet && !hiba && ful !== "utalvany" && ful !== "elszamolas" && ful !== "excel" && (!tabla || (!adat && (ful === "konyv" || ful === "nyomtatas"))) && <PageLoader compact />}
+      {gyulekezet && !hiba && ful !== "utalvany" && ful !== "elszamolas" && ful !== "excel" && (!tabla || (!adat && (ful === "attekintes" || ful === "konyv" || ful === "nyomtatas"))) && <PageLoader compact />}
       {gyulekezet && tabla && ful !== "excel" && (
         <>
+          {(ful === "attekintes" || ful === "konyv") && <EllenorzendoLista key={gyulekezetId} gyulekezetId={gyulekezetId} />}
+          {ful === "attekintes" && adat && <AttekintesFul adat={adat} tabla={tabla} konyvre={() => setFul("konyv")} />}
           {ful === "konyv" && adat && (
             <Konyvek key={`${gyulekezetId}-${ev}`} gyulekezetId={gyulekezetId} gyulekezetNev={gyulekezet.nev} ev={ev} adat={adat} tabla={tabla} szerkeszthet={szerkeszthet} betolt={betoltEsHibak} hibakraUgras={() => setFul("hibak")} hibakSzama={hibakSzama} />
           )}

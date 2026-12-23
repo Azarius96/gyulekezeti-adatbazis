@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bukarestiNap, ervenyesNyugtaszam, kovetkezoSzam, nyugtaSorok, regiBefizetes, TIPUS_KOD, type KonyvelendoTetel } from "./nyugtaCalc.js";
+import { bukarestiNap, ervenyesNyugtaszam, kovetkezoSzam, nyugtaSorok, TIPUS_KOD, type KonyvelendoTetel } from "./nyugtaCalc.js";
 
 test("a következő nyugtaszám a záró számjegyeket növeli, a szélesség és az előtag megmarad", () => {
   assert.equal(kovetkezoSzam("105"), "106");
@@ -24,10 +24,6 @@ test("a befizetés napja romániai idő szerint; a régi dátumú befizetés nem
   assert.equal(bukarestiNap(new Date("2026-12-31T22:30:00Z")), "2027-01-01");
   assert.equal(bukarestiNap(new Date("2026-06-30T20:30:00Z")), "2026-06-30");
   assert.equal(bukarestiNap(new Date("2026-12-22")), "2026-12-22");
-  assert.equal(regiBefizetes("2026-12-22", "2026-12-22"), false);
-  assert.equal(regiBefizetes("2026-10-23", "2026-12-22"), false);
-  assert.equal(regiBefizetes("2026-10-22", "2026-12-22"), true);
-  assert.equal(regiBefizetes("2027-01-05", "2026-12-22"), false);
 });
 
 const t = (x: Partial<KonyvelendoTetel>): KonyvelendoTetel => ({ tipus: "JARULEK", bani: 5000, datum: "2026-12-22", ev: 2026, nev: "Próba Pál", leiras: null, ...x });

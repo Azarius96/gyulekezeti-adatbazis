@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { PageLoader } from "../components/Loading";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
-import { usePaymentSession, type BefizetesValasz } from "../context/PaymentSessionContext";
+import { usePaymentSession, useReloadOnPayment, type BefizetesValasz } from "../context/PaymentSessionContext";
 import { nyugtaFelirat, type NyugtaJel } from "../lib/nyugta";
 import { CsaladBlokk, SzemelyCsempe } from "../components/CsaladBlokk";
 import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
@@ -2053,6 +2053,8 @@ export function PersonDetail() {
   }
 
   useEffect(load, [id]);
+  // a sarokablakban törölt / eldöntött befizetés itt is azonnal látszik
+  useReloadOnPayment(load);
 
   if (error) return <p style={{ color: "var(--color-danger)" }}>{error}</p>;
   if (!person) return <PageLoader />;

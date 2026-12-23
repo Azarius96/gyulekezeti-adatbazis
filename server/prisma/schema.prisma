@@ -945,6 +945,11 @@ model NyugtaTetel {
   ev           Int?
   nev          String
   leiras       String?
+  // Kettős könyvelés elleni ellenőrzés: null = rendben könyvelve; FEDEZETT / LEZART = már benne volt a könyvben; ELLENORZENDO = dönteni kell
+  allapot      String?
+  // A könyvelési sor, amely a befizetést fedezi (vagy gyanús)
+  fedezoId     String?
+  ok           String?
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt

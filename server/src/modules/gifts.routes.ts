@@ -267,6 +267,7 @@ export async function giftsRoutes(app: FastifyInstance) {
       hivatkozas: { tipus: "AJANDEK", id: talalt.id },
       gyulekezetId: o.gyulekezetId,
       szamozas: rogzites?.szamozas ?? !!(await prisma.nyugtaSzamozas.findUnique({ where: { gyulekezetId: o.gyulekezetId } })),
+      ellenorzes: rogzites?.ellenorzes ?? null,
       nyugta: rogzites?.nyugta ?? (konyvelt?.nyugtaId ? await nyugtaInfo(prisma as unknown as Tx, konyvelt.nyugtaId) : null),
     };
   });

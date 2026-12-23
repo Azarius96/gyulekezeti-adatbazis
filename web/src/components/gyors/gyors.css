@@ -7,7 +7,7 @@
   position: absolute; top: calc(100% + 4px); left: 0; z-index: 60;
   min-width: 100%; width: max-content; max-width: min(520px, 92vw); max-height: 320px; overflow-y: auto;
   margin: 0; padding: 4px; list-style: none; text-align: left;
-  background: #222c3a; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  background: #ffffff; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); box-shadow: 0 12px 32px rgba(30, 55, 45, 0.18);
 }
 .gy-lista > li { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: 16px; line-height: 1.3; }
 .gy-lista > li > small { color: var(--color-text-muted); font-size: 13px; white-space: nowrap; }

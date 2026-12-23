@@ -35,13 +35,6 @@ export function bukarestiNap(d: Date): string {
   return napFormazo.format(d);
 }
 
-/** Ennyi napnál régebbi dátumú befizetés régi adat rögzítésének számít: magától nem könyvelődik. */
-export const REGI_NAPOK = 60;
-
-export function regiBefizetes(datum: string, ma: string): boolean {
-  return (Date.parse(`${ma}T00:00:00Z`) - Date.parse(`${datum}T00:00:00Z`)) / 86_400_000 > REGI_NAPOK;
-}
-
 export interface KonyvelendoTetel {
   tipus: NyugtaTetelTipus;
   bani: number;

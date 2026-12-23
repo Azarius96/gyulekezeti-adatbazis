@@ -1,7 +1,10 @@
 import { prisma, TORLOTTEKKEL } from "../lib/prisma.js";
+import { BANK_TIPUS, NYUGTA_TIPUS, NYUGTA_TIPUSOK, nyugtaIratTipus } from "../lib/iratTipus.js";
 import { SOROS_TRANZAKCIO, sorbanAllit } from "../lib/sorbanAllit.js";
+import { befizetesEllenorzes, konyvSorokMaradekkal } from "./befizetesEllenorzes.js";
+import type { Ellenorzes } from "./befizetesEllenorzesCalc.js";
 import { baniba, ervenyesKonyvelesiNap, lejSzoveg } from "./konyvelesCalc.js";
-import { bukarestiNap, ervenyesNyugtaszam, kovetkezoSzam, NYUGTASZAM_HIBA, nyugtaSorok, regiBefizetes, type NyugtaTetelTipus } from "./nyugtaCalc.js";
+import { bukarestiNap, ervenyesNyugtaszam, kovetkezoSzam, NYUGTASZAM_HIBA, nyugtaSorok, TIPUS_KOD, type NyugtaTetelTipus } from "./nyugtaCalc.js";
 
 /**
  * A BEFIZETÉSEK KÖNYVELÉSE ÉS A NYUGTASZÁMOZÁS
@@ -29,13 +32,13 @@ export interface NyugtaInfo {
 }
 
 export interface Rogzites {
-  /** Hamis: a gyülekezetben még nem adták meg az első nyugtaszámot (nem könyvelődik semmi). */
+  /** Hamis: nincs se megadott, se a könyvekből folytatható nyugtaszám (a befizetés szám nélkül könyvelődik). */
   szamozas: boolean;
   nyugta: NyugtaInfo | null;
   /** A befizetés nyilvántartásának azonosítója (NyugtaTetel). */
   tetelId: string | null;
-  /** Igaz: régi dátumú befizetés, ezért nem került a könyvelésbe. */
-  regi: boolean;
+  /** Nem (még egyszer) könyveltük: már benne van a könyvben, vagy a felhasználó döntésére vár. */
+  ellenorzes: (Ellenorzes & { tetelId: string }) | null;
 }
 
 /**
@@ -59,12 +62,30 @@ export async function kasszaSzamla(tx: Tx, gyulekezetId: string) {
   });
 }
 
+/**
+ * Van-e számozás? Ha még nem adták meg az első számot, a könyvekben szereplő legutóbbi nyugtaszám után folytatjuk, így a
+ * befizetés beállítás nélkül is azonnal könyvelődik. Hamis: a könyvekben sincs nyugtaszám (a sor szám nélkül kerül be).
+ */
+export async function szamozasBiztosit(tx: Tx, gyulekezetId: string): Promise<boolean> {
+  if (await tx.nyugtaSzamozas.findUnique({ where: { gyulekezetId } })) return true;
+  const utolsok = await tx.konyvelesiTetel.findMany({
+    where: { gyulekezetId, irany: "BEVETEL", iratTipus: { in: NYUGTA_TIPUSOK }, iratszam: { not: null }, deletedAt: null },
+    orderBy: [{ datum: "desc" }, { sor: "desc" }],
+    select: { iratszam: true },
+    take: 20,
+  });
+  const szam = utolsok.map((t) => t.iratszam!.trim()).find(ervenyesNyugtaszam);
+  if (!szam) return false;
+  await tx.nyugtaSzamozas.upsert({ where: { gyulekezetId }, create: { gyulekezetId, kovetkezo: kovetkezoSzam(szam) }, update: {} });
+  return true;
+}
+
 /** Használták-e már ezt a nyugtaszámot (könyvelési tételen vagy másik nyugtán)? */
 export async function hasznaltSzam(tx: Tx, gyulekezetId: string, szam: string, kiveveNyugtaId: string | null): Promise<boolean> {
   const masikNyugta = await tx.nyugta.count({ where: { gyulekezetId, szam, ...(kiveveNyugtaId ? { id: { not: kiveveNyugtaId } } : {}) } });
   if (masikNyugta > 0) return true;
   const sorok = await tx.konyvelesiTetel.findMany({
-    where: { gyulekezetId, iratszam: szam, iratTipus: "Nyugta", irany: "BEVETEL" },
+    where: { gyulekezetId, iratszam: szam, iratTipus: { in: NYUGTA_TIPUSOK }, irany: "BEVETEL" },
     select: { nyugtaId: true },
   });
   return sorok.some((s) => !kiveveNyugtaId || s.nyugtaId !== kiveveNyugtaId);
@@ -72,12 +93,14 @@ export async function hasznaltSzam(tx: Tx, gyulekezetId: string, szam: string, k
 
 export const hasznaltUzenet = (szam: string) => `Figyelem: a(z) ${szam} nyugtaszám már szerepel egy másik nyugtán / tételen.`;
 
-/** A következő szám kivétele a számlálóból (a számláló eggyel tovább lép). */
+/** A következő még nem használt szám kivétele a számlálóból (a számláló utána lép tovább). */
 export async function kovetkezoKivetele(tx: Tx, gyulekezetId: string): Promise<string> {
   const sz = await tx.nyugtaSzamozas.findUnique({ where: { gyulekezetId } });
   if (!sz) throw new NyugtaHiba("A nyugtaszámozás még nincs beállítva");
-  await tx.nyugtaSzamozas.update({ where: { id: sz.id }, data: { kovetkezo: kovetkezoSzam(sz.kovetkezo) } });
-  return sz.kovetkezo;
+  let szam = sz.kovetkezo;
+  for (let i = 0; i < 1000 && (await hasznaltSzam(tx, gyulekezetId, szam, null)); i++) szam = kovetkezoSzam(szam);
+  await tx.nyugtaSzamozas.update({ where: { id: sz.id }, data: { kovetkezo: kovetkezoSzam(szam) } });
+  return szam;
 }
 
 /** A számláló beállítása: a következő javasolt szám. */
@@ -139,7 +162,7 @@ export async function egyeztet(tx: Tx, nyugtaId: string): Promise<void> {
           osszeg,
           tetelKod: k.tetelKod,
           iratszam: kassza ? ny.szam : null,
-          iratTipus: kassza ? "Nyugta" : "Bankkivonat",
+          iratTipus: kassza ? NYUGTA_TIPUS : BANK_TIPUS,
           nev: k.nev || null,
           megjegyzes: k.megjegyzes || null,
           nyugtaId,
@@ -150,10 +173,10 @@ export async function egyeztet(tx: Tx, nyugtaId: string): Promise<void> {
     felhasznalt.add(m.id);
     const athelyez = m.szamlaId !== ny.szamlaId;
     const data = {
-      ...(athelyez ? { szamlaId: ny.szamlaId, sor: await ujSor(ev), iratszam: kassza ? ny.szam : null, iratTipus: kassza ? "Nyugta" : "Bankkivonat" } : {}),
+      ...(athelyez ? { szamlaId: ny.szamlaId, sor: await ujSor(ev), iratszam: kassza ? ny.szam : null, iratTipus: kassza ? NYUGTA_TIPUS : BANK_TIPUS } : {}),
       // a banki sor iratszáma (pl. a kivonat száma) kézzel írható, azt nem bántjuk
       ...(!athelyez && kassza && m.iratszam !== ny.szam ? { iratszam: ny.szam } : {}),
-      ...(!athelyez && kassza && m.iratTipus !== "Nyugta" ? { iratTipus: "Nyugta" } : {}),
+      ...(!athelyez && kassza && !nyugtaIratTipus(m.iratTipus) ? { iratTipus: NYUGTA_TIPUS } : {}),
       ...(baniba(m.osszeg.toString()) !== k.bani ? { osszeg } : {}),
       ...(!m.nevKezi && (m.nev ?? "") !== k.nev ? { nev: k.nev || null } : {}),
       ...(!m.megjegyzesKezi && (m.megjegyzes ?? "") !== k.megjegyzes ? { megjegyzes: k.megjegyzes || null } : {}),
@@ -177,8 +200,8 @@ export async function munkamenetNyugta(tx: Tx, gyulekezetId: string, munkamenet:
   // egy papírnyugtát nem írnak több napon át: a korábbi napon nyitott nyugtára nem kerül új befizetés
   if (van && bukarestiNap(van.createdAt) === bukarestiNap(new Date())) return { id: van.id, figyelmeztetes: null };
   const kassza = await kasszaSzamla(tx, gyulekezetId);
-  const szam = await kovetkezoKivetele(tx, gyulekezetId);
-  const figyelmeztetes = (await hasznaltSzam(tx, gyulekezetId, szam, null)) ? hasznaltUzenet(szam) : null;
+  const szam = (await szamozasBiztosit(tx, gyulekezetId)) ? await kovetkezoKivetele(tx, gyulekezetId) : null;
+  const figyelmeztetes = szam && (await hasznaltSzam(tx, gyulekezetId, szam, null)) ? hasznaltUzenet(szam) : null;
   const ny = await tx.nyugta.create({ data: { gyulekezetId, szamlaId: kassza.id, szam, munkamenet } });
   return { id: ny.id, figyelmeztetes };
 }
@@ -225,17 +248,57 @@ export async function nyugtaModosit(tx: Tx, nyugtaId: string, v: NyugtaValtozas,
       szam = null;
     }
   } else if (ujSzam !== undefined && ujSzam !== szam) {
+    const konyvben = await konyvbeliSzam(tx, ny, ujSzam);
+    if (konyvben) return konyvben;
+    if ((await tx.nyugta.count({ where: { gyulekezetId: ny.gyulekezetId, szam: ujSzam, id: { not: ny.id } } })) > 0) {
+      return nyugtaInfo(tx, ny.id, `A(z) ${ujSzam} nyugtaszámot már egy másik befizetés kapta, ezért nem írtam át.`);
+    }
     const lep = szamlalo === "mindig" || (szam !== null && (await utolsoKiadott(tx, ny.gyulekezetId, szam)));
     if (await hasznaltSzam(tx, ny.gyulekezetId, ujSzam, ny.id)) figyelmeztetes = hasznaltUzenet(ujSzam);
     szam = ujSzam;
     if (lep) await szamlaloBeallit(tx, ny.gyulekezetId, kovetkezoSzam(ujSzam));
-  } else if (!szam) {
+  } else if (!szam && (await szamozasBiztosit(tx, ny.gyulekezetId))) {
     szam = await kovetkezoKivetele(tx, ny.gyulekezetId);
     if (await hasznaltSzam(tx, ny.gyulekezetId, szam, ny.id)) figyelmeztetes = hasznaltUzenet(szam);
   }
   await tx.nyugta.update({ where: { id: ny.id }, data: { szam, szamlaId: szamla.id, konyvelendo } });
   await egyeztet(tx, ny.id);
   return nyugtaInfo(tx, ny.id, figyelmeztetes);
+}
+
+/**
+ * A beírt nyugtaszám már szerepel a könyvben (kézzel felvitt / betöltött soron): ha az összeg fedezi a befizetéseket, ezek
+ * ahhoz a sorhoz kapcsolódnak és nem könyvelődnek még egyszer; ha nem egyezik, a szám nem íródik át. Null: nincs ilyen sor.
+ */
+async function konyvbeliSzam(tx: Tx, ny: { id: string; gyulekezetId: string; szam: string | null; munkamenet: string | null }, szam: string): Promise<NyugtaInfo | null> {
+  const sorok = await tx.konyvelesiTetel.findMany({
+    where: { gyulekezetId: ny.gyulekezetId, irany: "BEVETEL", iratTipus: { in: NYUGTA_TIPUSOK }, iratszam: szam, nyugtaId: null },
+  });
+  if (!sorok.length) return null;
+  const tetelek = await tx.nyugtaTetel.findMany({ where: { nyugtaId: ny.id } });
+  const fedezettek: { id: string; fedezoId: string }[] = [];
+  for (const kod of new Set(tetelek.map((t) => TIPUS_KOD[t.tipus as NyugtaTetelTipus]))) {
+    const azonos = sorok.filter((s) => s.tetelKod === kod);
+    if (!azonos.length) continue; // ugyanazon a papírnyugtán másik tétel is lehet
+    const maradek = await konyvSorokMaradekkal(tx, azonos);
+    const sajat = tetelek.filter((t) => TIPUS_KOD[t.tipus as NyugtaTetelTipus] === kod);
+    const kell = sajat.reduce((a, t) => a + baniba(t.osszeg.toString()), 0);
+    const van = maradek.reduce((a, s) => a + s.maradekBani, 0);
+    if (kell > van) {
+      return nyugtaInfo(tx, ny.id, `A(z) ${szam} nyugta a könyvben más összeggel szerepel (még ${van / 100} lej fedezhető, te ${kell / 100} lejt írtál be). Ellenőrizd a számot.`);
+    }
+    fedezettek.push(...sajat.map((t) => ({ id: t.id, fedezoId: maradek[0].id })));
+  }
+  if (!fedezettek.length) return null;
+  for (const f of fedezettek) {
+    await tx.nyugtaTetel.update({ where: { id: f.id }, data: { nyugtaId: null, allapot: "FEDEZETT", fedezoId: f.fedezoId, ok: `Már szerepel a könyvben: ${szam}. nyugta` } });
+  }
+  const maradt = tetelek.length - fedezettek.length;
+  // a kiosztott, fel nem használt szám visszaadása
+  if (ny.szam && (await utolsoKiadott(tx, ny.gyulekezetId, ny.szam))) await szamlaloBeallit(tx, ny.gyulekezetId, ny.szam);
+  await tx.nyugta.update({ where: { id: ny.id }, data: maradt ? { szam } : { szam: null, munkamenet: `${ny.munkamenet ?? ny.id}:lezart` } });
+  await egyeztet(tx, ny.id);
+  return nyugtaInfo(tx, ny.id, `A(z) ${szam} nyugta már a könyvben van - nem írtam be újra.`);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -258,17 +321,15 @@ export interface UjBefizetes {
 
 /** Egy újonnan rögzített befizetés nyugtára tétele és könyvelése (a befizetéssel egy tranzakcióban hívandó). */
 export async function befizetesRogzit(tx: Tx, b: UjBefizetes): Promise<Rogzites> {
-  const szamozas = !!(await tx.nyugtaSzamozas.findUnique({ where: { gyulekezetId: b.gyulekezetId } }));
+  const szamozas = await szamozasBiztosit(tx, b.gyulekezetId);
   const bani = baniba(b.osszeg);
-  const ures: Rogzites = { szamozas, nyugta: null, tetelId: null, regi: false };
+  const ures: Rogzites = { szamozas, nyugta: null, tetelId: null, ellenorzes: null };
   if (bani < 1) return ures;
   const nap = bukarestiNap(b.datum);
-  const regi = szamozas && regiBefizetes(nap, bukarestiNap(new Date()));
-  // a korábbi tartozás törlesztésének nincs más nyoma, ezért könyvelés nélkül is nyilvántartjuk
-  if ((!szamozas || regi) && b.tipus !== "NYITO") return { ...ures, regi };
   if (!ervenyesKonyvelesiNap(nap)) throw new NyugtaHiba("Érvénytelen befizetési dátum");
 
-  const ny = szamozas && !regi ? await munkamenetNyugta(tx, b.gyulekezetId, b.munkamenet) : null;
+  const gond = await befizetesEllenorzes(tx, { gyulekezetId: b.gyulekezetId, tipus: b.tipus, hivatkozasId: b.hivatkozasId, bani, datum: nap, ev: b.ev ?? null, nev: b.nev });
+  const ny = gond ? null : await munkamenetNyugta(tx, b.gyulekezetId, b.munkamenet);
   const tetel = await tx.nyugtaTetel.create({
     data: {
       gyulekezetId: b.gyulekezetId,
@@ -280,11 +341,12 @@ export async function befizetesRogzit(tx: Tx, b: UjBefizetes): Promise<Rogzites>
       ev: b.ev ?? null,
       nev: b.nev,
       leiras: b.leiras?.trim() || null,
+      ...(gond ? { allapot: gond.allapot, fedezoId: gond.fedezoId, ok: gond.ok } : {}),
     },
   });
-  if (!ny) return { szamozas, nyugta: null, tetelId: tetel.id, regi };
+  if (!ny) return { szamozas, nyugta: null, tetelId: tetel.id, ellenorzes: { ...gond!, tetelId: tetel.id } };
   await egyeztet(tx, ny.id);
-  return { szamozas, nyugta: await nyugtaInfo(tx, ny.id, ny.figyelmeztetes), tetelId: tetel.id, regi: false };
+  return { szamozas, nyugta: await nyugtaInfo(tx, ny.id, ny.figyelmeztetes), tetelId: tetel.id, ellenorzes: null };
 }
 
 /** A befizetés élő nyilvántartása (ha van). */
@@ -302,6 +364,7 @@ export async function befizetesModosit(
   const t = await befizetesTetel(tipus, hivatkozasId, tx);
   if (!t) return;
   if (v.osszeg !== undefined && baniba(v.osszeg) < 1) return befizetesTorol(tx, tipus, hivatkozasId);
+  const ujOsszeg = !!t.allapot && v.osszeg !== undefined && baniba(v.osszeg) !== baniba(t.osszeg.toString());
   const nap = v.datum ? bukarestiNap(v.datum) : null;
   if (nap && !ervenyesKonyvelesiNap(nap)) throw new NyugtaHiba("Érvénytelen befizetési dátum");
   await tx.nyugtaTetel.update({
@@ -312,6 +375,7 @@ export async function befizetesModosit(
       ...(v.ev !== undefined ? { ev: v.ev } : {}),
       ...(v.nev !== undefined ? { nev: v.nev } : {}),
       ...(v.leiras !== undefined ? { leiras: v.leiras?.trim() || null } : {}),
+      ...(ujOsszeg ? { allapot: "ELLENORZENDO", ok: "Módosult az összeg - nézd meg a könyvben" } : {}),
     },
   });
   if (t.nyugtaId) await egyeztet(tx, t.nyugtaId);
@@ -338,10 +402,18 @@ export async function befizetesVisszaallit(tx: Tx, tipus: NyugtaTetelTipus, hiva
 export async function nyugtaSzamok(tipus: NyugtaTetelTipus, hivatkozasIdk: string[]): Promise<Map<string, { szam: string | null; bank: boolean; kimaradt: boolean }>> {
   if (hivatkozasIdk.length === 0) return new Map();
   const sorok = await prisma.nyugtaTetel.findMany({
-    where: { tipus, hivatkozasId: { in: hivatkozasIdk }, nyugtaId: { not: null } },
-    select: { hivatkozasId: true, nyugta: { select: { szam: true, konyvelendo: true, szamla: { select: { tipus: true } } } } },
+    where: { tipus, hivatkozasId: { in: hivatkozasIdk } },
+    select: { hivatkozasId: true, allapot: true, fedezoId: true, nyugta: { select: { szam: true, konyvelendo: true, szamla: { select: { tipus: true } } } } },
   });
-  return new Map(
-    sorok.map((s) => [s.hivatkozasId, { szam: s.nyugta!.szam, bank: s.nyugta!.szamla.tipus === "BANK", kimaradt: !s.nyugta!.konyvelendo }]),
-  );
+  const fedezoIdk = sorok.flatMap((s) => (!s.nyugta && s.fedezoId && s.allapot !== "ELLENORZENDO" ? [s.fedezoId] : []));
+  const fedezok = fedezoIdk.length ? await prisma.konyvelesiTetel.findMany({ where: { id: { in: fedezoIdk } }, select: { id: true, iratszam: true } }) : [];
+  const ki = new Map<string, { szam: string | null; bank: boolean; kimaradt: boolean }>();
+  for (const s of sorok) {
+    if (s.nyugta) ki.set(s.hivatkozasId, { szam: s.nyugta.szam, bank: s.nyugta.szamla.tipus === "BANK", kimaradt: !s.nyugta.konyvelendo });
+    else if (s.allapot !== "ELLENORZENDO") {
+      const f = fedezok.find((x) => x.id === s.fedezoId);
+      if (f) ki.set(s.hivatkozasId, { szam: f.iratszam, bank: false, kimaradt: false });
+    }
+  }
+  return ki;
 }

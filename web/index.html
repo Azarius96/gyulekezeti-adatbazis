@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="hu">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -7,19 +7,19 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0e1a38" />
+    <meta name="theme-color" content="#edf0ec" />
     <title>Gyülekezeti adatbázis</title>
     <style>
       /* Indulási betöltő: a JavaScript-csomag megérkezéséig látszik, a React az első rendereléskor lecseréli. */
-      html, body { margin: 0; background: #0e1a38; }
+      html, body { margin: 0; background: #edf0ec; }
       .boot { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
-        font-family: "Manrope", "Inter", "Segoe UI", Arial, sans-serif; color: #f5f7fb; }
-      .boot img { width: 96px; height: 96px; object-fit: contain; filter: drop-shadow(0 10px 28px rgba(10, 132, 255, 0.45));
+        font-family: "Manrope", "Inter", "Segoe UI", Arial, sans-serif; color: #22302b; }
+      .boot img { width: 96px; height: 96px; object-fit: contain; filter: none;
         animation: bootPulse 2s ease-in-out infinite; }
       .boot b { font-size: 26px; font-weight: 800; }
-      .boot i { position: relative; display: block; width: 180px; height: 4px; border-radius: 999px; overflow: hidden; background: rgba(255, 255, 255, 0.095); }
+      .boot i { position: relative; display: block; width: 180px; height: 4px; border-radius: 999px; overflow: hidden; background: rgba(38, 70, 60, 0.12); }
       .boot i::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: 999px;
-        background: linear-gradient(90deg, transparent, #0a84ff, #5ac8ff); animation: bootSlide 1.3s ease-in-out infinite; }
+        background: linear-gradient(90deg, transparent, #2f6f66, #6aa89e); animation: bootSlide 1.3s ease-in-out infinite; }
       @keyframes bootPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
       @keyframes bootSlide { 0% { transform: translateX(-120%); } 100% { transform: translateX(320%); } }
       @media (prefers-reduced-motion: reduce) { .boot img, .boot i::after { animation: none; } }

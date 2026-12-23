@@ -14,6 +14,8 @@ export interface NyugtaInfo {
 export interface BefizetesValasz {
   hivatkozas: { tipus: "JARULEK" | "ADOMANY" | "AJANDEK" | "SIRHELY" | "NYITO"; id: string };
   gyulekezetId: string;
+  /** Nem (még egyszer) került a könyvelésbe: már benne volt, vagy a felhasználó döntésére vár. */
+  ellenorzes?: { tetelId: string; allapot: "FEDEZETT" | "ELLENORZENDO"; ok: string } | null;
   /** Hamis: a gyülekezetben még nem adták meg az első nyugtaszámot. */
   szamozas: boolean;
   nyugta: NyugtaInfo | null;
@@ -34,9 +36,11 @@ export interface SessionPayment {
   hivatkozas?: BefizetesValasz["hivatkozas"];
   /** A nyugta, amelyre a befizetés került; ha nincs, a befizetés nincs a könyvelésben. */
   nyugtaId?: string;
+  /** A kettőzés elleni ellenőrzés kiszűrte (nem került be még egyszer a könyvelésbe). */
+  kiszurve?: boolean;
 }
 
-type UjTetel = Omit<SessionPayment, "key" | "gyulekezetId" | "hivatkozas" | "nyugtaId"> & { key?: string; valasz?: BefizetesValasz };
+type UjTetel = Omit<SessionPayment, "key" | "gyulekezetId" | "hivatkozas" | "nyugtaId" | "kiszurve"> & { key?: string; valasz?: BefizetesValasz };
 
 interface PaymentSessionValue {
   entries: SessionPayment[];
@@ -107,6 +111,7 @@ export function PaymentSessionProvider({ children }: { children: ReactNode }) {
         gyulekezetId: valasz?.gyulekezetId ?? regi?.gyulekezetId,
         hivatkozas: valasz?.hivatkozas ?? regi?.hivatkozas,
         nyugtaId: valasz?.nyugta?.id ?? regi?.nyugtaId,
+        kiszurve: valasz?.ellenorzes ? true : valasz?.nyugta ? false : regi?.kiszurve,
       };
       // ha a szerver új nyugtát nyitott (pl. másnap), a gyülekezet előző nyugtájának tételei nem ehhez tartoznak
       const marad = valasz?.nyugta ? prev.filter((e) => e.key === key || e.gyulekezetId !== uj.gyulekezetId || !e.nyugtaId || e.nyugtaId === uj.nyugtaId) : prev;
