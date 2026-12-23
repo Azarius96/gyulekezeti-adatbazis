@@ -8,7 +8,7 @@ import { AppLoader } from "./components/Loading";
 import { Login } from "./pages/Login";
 const Dashboard = lazy(() => import("./pages/Dashboard").then((m) => ({ default: m.Dashboard })));
 const PersonDetail = lazy(() => import("./pages/PersonDetail").then((m) => ({ default: m.PersonDetail })));
-const Households = lazy(() => import("./pages/Households").then((m) => ({ default: m.Households })));
+const HaztartasokOldal = lazy(() => import("./pages/HaztartasokOldal").then((m) => ({ default: m.HaztartasokOldal })));
 const HouseholdDetail = lazy(() => import("./pages/HouseholdDetail").then((m) => ({ default: m.HouseholdDetail })));
 const Import = lazy(() => import("./pages/Import").then((m) => ({ default: m.Import })));
 const Users = lazy(() => import("./pages/Users").then((m) => ({ default: m.Users })));
@@ -16,7 +16,6 @@ const Gyulekezetek = lazy(() => import("./pages/Gyulekezetek").then((m) => ({ de
 const GyulekezetEdit = lazy(() => import("./pages/GyulekezetEdit").then((m) => ({ default: m.GyulekezetEdit })));
 const GyulekezetSetup = lazy(() => import("./pages/GyulekezetSetup").then((m) => ({ default: m.GyulekezetSetup })));
 const Szervezet = lazy(() => import("./pages/Szervezet").then((m) => ({ default: m.Szervezet })));
-const Penzugyek = lazy(() => import("./pages/Penzugyek").then((m) => ({ default: m.Penzugyek })));
 const Konyveles = lazy(() => import("./pages/Konyveles").then((m) => ({ default: m.Konyveles })));
 const Iktato = lazy(() => import("./pages/Iktato").then((m) => ({ default: m.Iktato })));
 const Leltar = lazy(() => import("./pages/Leltar").then((m) => ({ default: m.Leltar })));
@@ -60,7 +59,7 @@ function AppRoutes() {
         <Route path="szemelyek/:id" element={<PersonDetail />} />
         <Route path="szemelyek/:id/adatlap" element={<SzemelyiAdatlap />} />
         <Route path="szemelyek/:id/igazolas" element={<HivatalosIgazolasok />} />
-        <Route path="haztartasok" element={<Households />} />
+        <Route path="haztartasok" element={<HaztartasokOldal />} />
         <Route path="haztartasok/:id" element={<HouseholdDetail />} />
         <Route path="import" element={<Import />} />
         <Route path="felhasznalok" element={<Users />} />
@@ -68,7 +67,8 @@ function AppRoutes() {
         <Route path="gyulekezetek/:id" element={<GyulekezetEdit />} />
         <Route path="gyulekezet-setup" element={<GyulekezetSetup />} />
         <Route path="szervezet" element={<Szervezet />} />
-        <Route path="penzugyek" element={<Penzugyek />} />
+        {/* a megszűnt Pénzügyek lap régi könyvjelzői a tartozólistára visznek */}
+        <Route path="penzugyek" element={<Navigate to="/haztartasok?nezet=tartozasok" replace />} />
         <Route path="konyveles" element={<Konyveles />} />
         <Route path="iktato" element={<Iktato />} />
         <Route path="raktar" element={<Raktar />} />

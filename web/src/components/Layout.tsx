@@ -13,7 +13,6 @@ import { useGyulekezetContext } from "../context/GyulekezetContext";
 import {
   IconHome,
   IconDashboard,
-  IconWallet,
   IconCross,
   IconChurch,
   IconOrgChart,
@@ -39,7 +38,6 @@ const navItems = [
   { to: "/haztartasok", label: "Háztartások", icon: IconHome, tone: "orange" },
   { to: "/anyakonyvek", label: "Anyakönyvek", icon: IconBook, tone: "purple" },
   { to: "/temeto", label: "Temető", icon: IconCross, tone: "graphite" },
-  { to: "/penzugyek", label: "Pénzügyek", icon: IconWallet, tone: "green" },
   { to: "/konyveles", label: "Könyvelés", icon: IconLedger, tone: "teal" },
   { to: "/iktato", label: "Iktató", icon: IconInbox, tone: "indigo" },
   { to: "/munkanaplo", label: "Munkanapló", icon: IconNotebook, tone: "blue" },
@@ -54,12 +52,11 @@ const navItems = [
  * A mindennapi menüpontok mindig látszanak (a látható menüben gyorsabb a tájékozódás, mint a rejtettben), a ritkábban
  * használtak a lenyitható „Több” alatt vannak. A szín a témát jelöli (személyek / pénz / iroda), ez segíti a keresést.
  */
-const NAPI_UTAK = ["/", "/haztartasok", "/anyakonyvek", "/penzugyek", "/konyveles", "/munkanaplo", "/iktato"];
+const NAPI_UTAK = ["/", "/haztartasok", "/anyakonyvek", "/konyveles", "/munkanaplo", "/iktato"];
 const NAV_SZIN: Record<string, "kek" | "zold" | "sarga"> = {
   "/haztartasok": "kek",
   "/anyakonyvek": "kek",
   "/temeto": "kek",
-  "/penzugyek": "zold",
   "/konyveles": "zold",
   "/raktar": "zold",
   "/leltar": "zold",

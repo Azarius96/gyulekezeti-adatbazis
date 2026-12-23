@@ -617,12 +617,8 @@ label.row { gap: 10px; flex-wrap: nowrap; align-items: center; cursor: pointer; 
 .adat-sor strong { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 
 /* Háztartások lista: széles képernyőn két hasáb (balról jobbra, cím szerint), soronként egy személy a gombja mellett */
-.haztartas-racs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(470px, 100%), 1fr)); gap: 10px; align-items: start; }
-.haztartas-racs > * { min-width: 0; }
 .btn-kesz { background: transparent; border-color: rgba(76, 184, 119, 0.5); color: var(--color-success); }
 .btn-kesz:hover { background: rgba(76, 184, 119, 0.14); border-color: #6fd393; }
-.haztartas-kartya { gap: 2px; padding: 12px 16px; }
-.haztartas-fej { font-size: calc(16px * var(--fs, 1)); line-height: 1.35; }
 .tag-sor { flex-wrap: nowrap; justify-content: space-between; align-items: center; gap: 10px; min-height: 36px; padding: 2px 8px; border-radius: var(--radius-sm); font-size: var(--font-size-sm); }
 .tag-sor + .tag-sor { border-top: 1px solid var(--color-border); }
 .tag-sor > a { min-width: 0; overflow-wrap: anywhere; }

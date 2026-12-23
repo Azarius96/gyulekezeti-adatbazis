@@ -1989,7 +1989,7 @@ function MoveAwayForm({
 
 interface KapottAjandek { occasionId: string; nev: string; datum: string; ev: number; onresz: number; igenyelt: boolean; fizetett: boolean; fizetettOsszeg: number | null; nyugta?: NyugtaJel | null }
 
-/** A személy kapott ajándékai (a Pénzügyek → Adományok és ajándékok kijelölései alapján): év, alkalom, igényelt / fizetett. Ha nincs, nem jelenik meg. */
+/** A személy kapott ajándékai (a Háztartások → Ajándékok gyerekeknek kijelölései alapján): év, alkalom, igényelt / fizetett. Ha nincs, nem jelenik meg. */
 function KapottAjandekok({ personId }: { personId: string }) {
   const [sorok, setSorok] = useState<KapottAjandek[]>([]);
   useEffect(() => {

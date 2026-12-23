@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
@@ -21,7 +21,7 @@ import { Csoport } from "../components/Csoport";
 import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
 import { MezoLista, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, uresErtekek, torzsBol } from "../components/AnyakonyviMezok";
 import { szemelyNev, szuletesiSorrend } from "../lib/nev";
-import { RENDEZESEK, szurRendez, legidosebbTag, legfiatalabbTag, szemelyRangsor, type SzuroBeallitas, type Rendezes } from "../lib/haztartasSzuro";
+import { RENDEZESEK, szurRendez, szemelyRangsor, type SzuroBeallitas, type Rendezes } from "../lib/haztartasSzuro";
 import { nyomtatDokumentum } from "../lib/nyomtatas";
 
 interface HouseholdMemberTag {
@@ -110,6 +110,25 @@ function DuesBadge({ dues, becsult }: { dues: DuesResult; becsult?: boolean }) {
 
 const BETOLTES_IDOKORLAT_MS = 15000;
 
+/** A kártyán látható két személy (családfő és házastárs, ezek híján a legidősebbek) és a többiek száma. */
+function kartyaTagok(tagok: HouseholdMemberTag[]) {
+  const elok = tagok.filter((t) => !t.elhunyt);
+  const szamit = elok.length ? elok : tagok;
+  const hely = (t: HouseholdMemberTag) => (t.szerep === "CSALADFO" ? 0 : t.szerep === "HAZASTARS" ? 1 : 2);
+  // a rendezés stabil: azonos szerepen belül marad az életkor szerinti sorrend
+  const sorban = szuletesiSorrend(szamit, (t) => t.szuletesiDatum, (t) => szemelyNev(t)).sort((x, y) => hely(x) - hely(y));
+  return { elsok: sorban.slice(0, 2), tobbi: Math.max(0, sorban.length - 2), egyedul: sorban.length === 1 };
+}
+
+/** A család idei díjának állása egy rövid jelzésben. */
+function befizetesAllapot(tagok: HouseholdMemberTag[]): { szin: "rendben" | "var" | "baj"; szoveg: string } | null {
+  const fizetok = tagok.filter((t) => !t.elhunyt && (t.fizetveIdenre || (!t.egyhazfenntarto.mentes && !t.egyhazfenntarto.felmentve && !!t.egyhazfenntarto.esedekesOsszeg)));
+  if (tagok.some((t) => !t.elhunyt && t.tobbEveElmaradt)) return { szin: "baj", szoveg: "Tartozás" };
+  const hianyzik = fizetok.filter((t) => !t.fizetveIdenre).length;
+  if (hianyzik > 0) return { szin: "var", szoveg: `${hianyzik} nem fizetett` };
+  return fizetok.length > 0 ? { szin: "rendben", szoveg: "✓ Rendben" } : null;
+}
+
 const HTML_ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 const esc = (v: string) => v.replace(/[&<>"]/g, (c) => HTML_ESC[c]);
 
@@ -148,7 +167,7 @@ function korosztalyPdf(households: HouseholdView[], cim: string, gyulekezetNev: 
   });
 }
 
-export function Households() {
+export function Households({ fulek }: { fulek?: ReactNode }) {
   const { user } = useAuth();
   const [households, setHouseholds] = useState<HouseholdView[]>([]);
   // Betöltés közben vázlat (skeleton) látszik; "Nincs találat" csak akkor, ha a betöltés lefutott üresen, vagy ha
@@ -282,6 +301,26 @@ export function Households() {
   // Legidősebb/legfiatalabb rendezésnél személyek rangsora (háztartásokon átívelően), nem háztartás-kártyák.
   const rangsorMod = szuro.rendez === "legidosebb" || szuro.rendez === "legfiatalabb";
   const rangsor = rangsorMod ? szemelyRangsor<HouseholdMemberTag, HouseholdView>(lathatoHaztartasok, szuro.rendez === "legidosebb") : [];
+  // cím szerinti rendezésnél utcánként egy tömb (a lista már utca, azon belül házszám szerint jön), különben egyetlen
+  const cimRend = szuro.rendez === "cim";
+  const utcak = new Map<string, HouseholdView[]>();
+  for (const h of lathatoHaztartasok) {
+    const kulcs = cimRend ? `${h.address.telepules}|${h.address.utca}` : "";
+    const lista = utcak.get(kulcs);
+    if (lista) lista.push(h);
+    else utcak.set(kulcs, [h]);
+  }
+  const utcaCsoportok = [...utcak];
+  const [nyitottId, setNyitottId] = useState<string | null>(null);
+  const nyitott = households.find((h) => h.id === nyitottId);
+  const ablakRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!nyitottId) return;
+    // a fókusz az első még nem rendezett befizetés gombjára kerül, hogy Enterrel folytatható legyen
+    const ablak = ablakRef.current;
+    (ablak?.querySelector<HTMLElement>(".haz-tagok button:not(.btn-kesz)") ?? ablak)?.focus();
+  }, [nyitottId]);
+  const tobbTelepules = new Set(lathatoHaztartasok.map((h) => h.address.telepules)).size > 1;
   const datumNelkuliek = rangsorMod ? lathatoHaztartasok.reduce((n, h) => n + h.tagok.filter((t) => !t.elhunyt && !t.szuletesiDatum).length, 0) : 0;
   const kliensSzuroAktiv = KLIENS_KULCSOK.some((k) => searchParams.has(k));
 
@@ -294,19 +333,21 @@ export function Households() {
 
   return (
     <div className="stack">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row haz-fej" style={{ justifyContent: "space-between" }}>
         <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Háztartások</h1>
-        <div className="row">
+        <div className="row haz-fej-gombok">
           <Link className="btn btn-secondary" to="/dokumentumok" title="Excel export, választói névjegyzék, személyi adatlapok">
-            <IconDownload style={{ width: 18, height: 18 }} /> Letölthető dokumentumok
+            <IconDownload style={{ width: 18, height: 18 }} /> Dokumentumok
           </Link>
           {canAddHere && (
             <button data-gyors="uj-szemely" aria-expanded={showForm} className="btn" onClick={() => setShowForm((v) => !v)}>
-              {showForm ? "Mégse" : "Új személy hozzáadása"}
+              {showForm ? "Mégse" : "+ Új személy"}
             </button>
           )}
         </div>
       </div>
+
+      {fulek}
 
       {extraFilterEntries.length > 0 && (
         <div className="row" style={{ alignItems: "center" }}>
@@ -338,10 +379,19 @@ export function Households() {
         />
       )}
 
-      <div className="eszkozsav">
+      <div className="eszkozsav haz-eszkozsav">
         <div className="eszkozsav-kereso">
           <IconSearch aria-hidden="true" />
-          <input id="search" value={query} onChange={(e) => setQ(e.target.value)} placeholder="Keresés név vagy cím szerint" aria-label="Keresés név vagy cím szerint" />
+          <input
+            id="search"
+            value={query}
+            onChange={(e) => setQ(e.target.value)}
+            // Enter: az első találat családja nyílik meg
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || !query.trim() || betolt || !lathatoHaztartasok.length) return;
+              e.preventDefault();
+              setNyitottId(lathatoHaztartasok[0].id);
+            }} placeholder="Keresés név vagy cím szerint" aria-label="Keresés név vagy cím szerint" />
         </div>
         <div className="eszkozsav-kor">
           Kor
@@ -493,18 +543,77 @@ export function Households() {
         </div>
       )}
       {!rangsorMod && (
-      <div className="haztartas-racs">
-        {lathatoHaztartasok.map((h) => {
-          const addressText = haztartasCime(h);
+      <div className="haz-lista">
+        {utcaCsoportok.map(([kulcs, lista]) => (
+          <section key={kulcs}>
+            {cimRend && (
+              <h2 className="haz-utca">
+                {lista[0].address.utca || lista[0].address.telepules || "Cím nélkül"}
+                {tobbTelepules && lista[0].address.utca !== lista[0].address.telepules && ` · ${lista[0].address.telepules}`}
+                <span>{lista.length} cím</span>
+              </h2>
+            )}
+            <div className="haz-racs">
+              {lista.map((h) => {
+                const { elsok, tobbi, egyedul } = kartyaTagok(h.tagok);
+                const allapot = befizetesAllapot(h.tagok);
+                return (
+                  <button key={h.id} type="button" className="haz-kartya" title={haztartasCime(h)} aria-haspopup="dialog" onClick={() => setNyitottId(h.id)}>
+                    <span className="haz-kartya-fej">
+                      <b className="haz-szam">
+                        {cimRend ? [h.address.hazszam, h.address.emeletAjto].filter(Boolean).join(", ") || "–" : `${h.address.utca} ${h.address.hazszam}`}
+                      </b>
+                      {allapot && <span className={`haz-allapot haz-allapot--${allapot.szin}`}>{allapot.szoveg}</span>}
+                    </span>
+                    {elsok.map((t) => {
+                      const kor = calcAge(t.szuletesiDatum);
+                      return (
+                        <span key={t.id} className="haz-nev">
+                          <span title={szemelyNev(t)}>{szemelyNev(t)}</span>
+                          <small>{kor !== null ? `${kor} év` : "–"}</small>
+                        </span>
+                      );
+                    })}
+                    {/* egy személynél a második sor helye megmarad, hogy minden kártya egyforma legyen */}
+                    {elsok.length < 2 && <span className="haz-nev" aria-hidden="true">&nbsp;</span>}
+                    <span className="haz-tobbi">{tobbi > 0 ? `+ ${tobbi} személy` : egyedul ? "egyedül" : "\u00a0"}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
+      )}
+
+      {nyitott &&
+        (() => {
+          const h = nyitott;
           const canEdit = canEditGyulekezet(user, h.gyulekezetId);
           return (
-            <div key={h.id} className="card stack haztartas-kartya">
-              <div className="haztartas-kartya-fej">
-                <div style={{ minWidth: 0 }}>
-                  <Link to={`/haztartasok/${h.id}`} className="haztartas-cim">
-                    {h.nev ?? addressText}
-                    {h.nev && <small>{addressText}</small>}
-                  </Link>{" "}
+            <div className="kv-racs-hatter haz-hatter" onClick={(e) => e.target === e.currentTarget && setNyitottId(null)}>
+              <div
+                ref={ablakRef}
+                className="card stack haz-ablak"
+                role="dialog"
+                aria-modal="true"
+                aria-label={haztartasCime(h)}
+                tabIndex={-1}
+                onKeyDown={(e) => {
+                  // beviteli mezőben az Esc csak a befizetés űrlapját zárja
+                  if (e.key === "Escape" && !["INPUT", "SELECT"].includes((e.target as HTMLElement).tagName)) setNyitottId(null);
+                }}
+              >
+                <div className="haz-ablak-fej">
+                  <div>
+                    <strong>{haztartasCime(h)}</strong>
+                    {h.nev && <small>{h.nev}</small>}
+                  </div>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setNyitottId(null)}>
+                    Bezárás
+                  </button>
+                </div>
+                <div className="row" style={{ gap: 6 }}>
                     {/* A család vallása (egyező/vegyes) csak a statisztikából nyitott listán állítható */}
                     {szuro.csv && (
                       <>
@@ -520,27 +629,9 @@ export function Households() {
                         />{" "}
                       </>
                     )}
+                  {h.tobbCsaladEzenACimen && <span className="badge-sm">Több család ezen a címen</span>}
                 </div>
-                <Link to={`/haztartasok/${h.id}`} className="haztartas-megnyit" title="A teljes család megtekintése">
-                  Család →
-                </Link>
-              </div>
-              <div className="row" style={{ padding: "0 10px", gap: 6 }}>
-                  {szuro.rendez === "legidosebb" && legidosebbTag(h) && (
-                    <span className="badge" style={{ background: "var(--color-primary-light)", color: "var(--color-primary-dark)", fontWeight: 700 }}>
-                      Legidősebb: {szemelyNev(legidosebbTag(h)!)} ({calcAge(legidosebbTag(h)!.szuletesiDatum)} év)
-                    </span>
-                  )}
-                  {szuro.rendez === "legfiatalabb" && legfiatalabbTag(h) && (
-                    <span className="badge" style={{ background: "var(--color-primary-light)", color: "var(--color-primary-dark)", fontWeight: 700 }}>
-                      Legfiatalabb: {szemelyNev(legfiatalabbTag(h)!)} ({calcAge(legfiatalabbTag(h)!.szuletesiDatum)} év)
-                    </span>
-                  )}
-                  {h.tobbCsaladEzenACimen && (
-                    <span className="badge-sm">Több család ezen a címen</span>
-                  )}
-              </div>
-              <div className="stack" style={{ gap: 0 }}>
+              <div className="haz-tagok">
                 {szuletesiSorrend(h.tagok, (t) => t.szuletesiDatum, (t) => szemelyNev(t)).map((t) => {
                   const age = calcAge(t.szuletesiDatum);
                   const color = memberHighlight(t.egyhazfenntarto, t.tobbEveElmaradt, t.reszbenFizetett);
@@ -597,11 +688,13 @@ export function Households() {
                   );
                 })}
               </div>
+                <Link to={`/haztartasok/${h.id}`} className="btn btn-secondary">
+                  A család adatlapja →
+                </Link>
+              </div>
             </div>
           );
-        })}
-      </div>
-      )}
+        })()}
     </div>
   );
 }
