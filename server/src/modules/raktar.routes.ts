@@ -9,6 +9,8 @@ import {
   anyagraktarKonyv, cikkMegnevezes, elsoNegativ, ertekBani, keszletek, kiseroLapok, leltarOsszeg, leltarSorok, lapozas,
   LELTAR_SOR_LAPONKENT, mennyisegMilli, mennyisegSzoveg, vagyonleltar, type CikkAdat, type Mozgas, type RaktarIrany,
 } from "./raktarCalc.js";
+import { nyugtatombAdat, tombSzerintiSzam } from "./nyugtatomb.js";
+import { atfed, nyugtatombCikk, TOMB_FIGYELMEZTETES, tartomany, tartomanyHiba, type Tartomany } from "./nyugtatombCalc.js";
 
 /**
  * ANYAGRAKTÁR - az Anyagraktarkonyv.xlsx megfelelője: készletlap (cikkek), bevételezési bizonylatok és kiadási utalványok
@@ -66,6 +68,44 @@ async function mozgasok(gyulekezetId: string, cikkIds?: string[], kiveveBizonyla
   }));
 }
 
+/**
+ * Nyugtatömb-tartományok ellenőrzése: a tartomány hossza a tömbök számának 50-szerese legyen, és ugyanaz a sorszám ne
+ * szerepelhessen kétszer (sem a bevételezések, sem a kiadások között).
+ */
+async function tombHiba(
+  gyulekezetId: string,
+  irany: RaktarIrany,
+  sorok: { cikkId: string; mennyiseg: number; megjegyzes?: string | null }[],
+  cikkek: Map<string, CikkSor>,
+  kiveveBizonylat?: string,
+): Promise<string | null> {
+  const ujak: Tartomany[] = [];
+  for (const s of sorok) {
+    const c = cikkek.get(s.cikkId);
+    if (!c || !nyugtatombCikk(c.nev)) continue;
+    const t = tartomany(s.megjegyzes);
+    if (!t) continue;
+    const hiba = tartomanyHiba(t, s.mennyiseg);
+    if (hiba) return hiba;
+    if (ujak.some((u) => atfed(u, t))) return `A ${t.tol}–${t.ig} sorszámok kétszer szerepelnek ezen a bizonylaton`;
+    ujak.push(t);
+  }
+  if (ujak.length === 0) return null;
+  const regiek = await prisma.raktarSor.findMany({
+    where: { gyulekezetId, deletedAt: null, bizonylat: { sztorno: false, irany, ...(kiveveBizonylat ? { id: { not: kiveveBizonylat } } : {}) } },
+    include: { bizonylat: true, cikk: true },
+  });
+  for (const r of regiek) {
+    if (!nyugtatombCikk(r.cikk.nev)) continue;
+    const t = tartomany(r.megjegyzes) ?? (irany === "BEVETEL" ? tartomany(r.cikk.megjegyzes) : null);
+    const utkozik = t && ujak.find((u) => atfed(u, t));
+    if (t && utkozik) {
+      return `A ${utkozik.tol}–${utkozik.ig} sorszámok már ${irany === "BEVETEL" ? "bevételezve" : "kiadva"} vannak (${r.bizonylat.ev}/${r.bizonylat.sorszam}: ${t.tol}–${t.ig}). Ugyanaz a tömb nem rögzíthető kétszer.`;
+    }
+  }
+  return null;
+}
+
 /** A negatív készletet jelző hibaüzenet magyarul (vagy null). */
 async function negativHiba(gyulekezetId: string, mozg: Mozgas[]): Promise<string | null> {
   const n = elsoNegativ(mozg);
@@ -76,7 +116,7 @@ async function negativHiba(gyulekezetId: string, mozg: Mozgas[]): Promise<string
 
 function bizDto(b: BizSor) {
   const sorok = [...b.sorok].sort((a, c) => a.sor - c.sor);
-  const kisero = kiseroLapok(sorok.map((s) => ({ megnevezes: cikkMegnevezes(s.cikk), mennyisegMilli: mennyisegMilli(s.mennyiseg), mertekEgyseg: s.cikk.mertekEgyseg, egysegarBani: baniba(s.egysegar) })));
+  const kisero = kiseroLapok(sorok.map((s) => ({ megnevezes: [cikkMegnevezes(s.cikk), s.megjegyzes].filter(Boolean).join(" "), mennyisegMilli: mennyisegMilli(s.mennyiseg), mertekEgyseg: s.cikk.mertekEgyseg, egysegarBani: baniba(s.egysegar) })));
   return {
     id: b.id, ev: b.ev, irany: b.irany, sorszam: b.sorszam, irat: irat(b), datum: napSzoveg(b.datum), partner: b.partner,
     megjegyzes: b.megjegyzes, sztorno: b.sztorno, sztornoOk: b.sztornoOk,
@@ -279,7 +319,7 @@ export async function raktarRoutes(app: FastifyInstance) {
       if ("hiba" in uj) return { hiba: uj.hiba, kod: uj.kod };
       const erintett = [...new Set(d.sorok.map((s) => s.cikkId))];
       const mozg = [...(await mozgasok(d.gyulekezetId, erintett)), ...uj.mozg];
-      const hiba = await negativHiba(d.gyulekezetId, mozg);
+      const hiba = (await negativHiba(d.gyulekezetId, mozg)) ?? (await tombHiba(d.gyulekezetId, d.irany, d.sorok, uj.cikkek));
       if (hiba) return { hiba };
       const max = await tx.raktarBizonylat.aggregate({ where: { gyulekezetId: d.gyulekezetId, ev, irany: d.irany }, _max: { sorszam: true } });
       const fej = await tx.raktarBizonylat.create({
@@ -318,7 +358,7 @@ export async function raktarRoutes(app: FastifyInstance) {
       const regiSorok = await tx.raktarSor.findMany({ where: { bizonylatId: id }, select: { cikkId: true } });
       const erintett = [...new Set([...d.sorok.map((s) => s.cikkId), ...regiSorok.map((s) => s.cikkId)])];
       const mozg = [...(await mozgasok(regi.gyulekezetId, erintett, id)), ...uj.mozg];
-      const hiba = await negativHiba(regi.gyulekezetId, mozg);
+      const hiba = (await negativHiba(regi.gyulekezetId, mozg)) ?? (await tombHiba(regi.gyulekezetId, regi.irany, d.sorok, uj.cikkek, id));
       if (hiba) return { hiba };
       // a régi sorok egyenként PUHÁN törlődnek (felülírt változat, nem visszaállítható) és az újak egyenként készülnek, hogy minden változás az audit naplóba kerüljön
       const mikor = new Date();
@@ -354,7 +394,9 @@ export async function raktarRoutes(app: FastifyInstance) {
       const sajat: Mozgas[] = sztorno
         ? []
         : b.sorok.map((s) => ({ id: s.id, cikkId: s.cikkId, irany: b.irany, datum: napSzoveg(b.datum), sorrend: 0, milli: mennyisegMilli(s.mennyiseg), egysegarBani: baniba(s.egysegar) }));
-      const hiba = await negativHiba(b.gyulekezetId, [...tobbi, ...sajat]);
+      const hiba =
+        (await negativHiba(b.gyulekezetId, [...tobbi, ...sajat])) ??
+        (sztorno ? null : await tombHiba(b.gyulekezetId, b.irany, b.sorok.map((s) => ({ cikkId: s.cikkId, mennyiseg: mennyisegMilli(s.mennyiseg) / 1000, megjegyzes: s.megjegyzes })), new Map(b.sorok.map((s) => [s.cikkId, s.cikk])), id));
       if (hiba) return { hiba: sztorno ? `A sztornó után negatív lenne a készlet: ${hiba}` : hiba };
       await tx.raktarBizonylat.update({ where: { id }, data: { sztorno, sztornoOk: ok } });
       return { ok: true };
@@ -370,6 +412,30 @@ export async function raktarRoutes(app: FastifyInstance) {
     return sztornoValtas(id, true, parsed.data.ok, req, reply);
   });
   app.post("/api/raktar/bizonylatok/:id/sztorno-vissza", async (req, reply) => sztornoValtas((req.params as { id: string }).id, false, null, req, reply));
+
+  // ------------------------------------------------------------------------------------------------ Nyugtatömbök
+
+  /** A nyugtatömbök (50 lap) listája, a raktáron lévők száma és a figyelmeztetések. */
+  app.get("/api/raktar/nyugtatombok", async (req, reply) => {
+    const parsed = gyul.safeParse(req.query);
+    if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+    const { gyulekezetId } = parsed.data;
+    if (!(await gyulHozzaferes(req, reply, gyulekezetId, false))) return;
+    const a = await nyugtatombAdat(prisma, gyulekezetId);
+    if (!a) return reply.code(404).send({ error: "Nem található" });
+    const sz = await prisma.nyugtaSzamozas.findUnique({ where: { gyulekezetId } });
+    const javasolt = sz ? await tombSzerintiSzam(prisma, gyulekezetId, sz.kovetkezo) : null;
+    return {
+      raktaron: a.raktaron,
+      vasarolni: a.raktaron !== null && a.raktaron <= TOMB_FIGYELMEZTETES,
+      kovetkezoSzam: javasolt?.szam ?? null,
+      ugras: javasolt?.ugras ? { elozo: javasolt.ugras.elozo, tol: javasolt.ugras.tomb.tol, ig: javasolt.ugras.tomb.ig, kiadva: !!javasolt.ugras.tomb.kiadas } : null,
+      tombok: a.tombok.map((t) => ({
+        tol: t.tol, ig: t.ig, cikkId: t.cikkId, sajat: t.raktarId === gyulekezetId, raktar: a.gyulekezetNevek.get(t.raktarId) ?? "",
+        vetel: t.vetel, kiadas: t.kiadas, hasznalt: t.hasznalt, utolsoSzam: t.utolsoSzam, allapot: t.allapot,
+      })),
+    };
+  });
 
   // ------------------------------------------------------------------------------------------------ Nyomtatványok adatai
 

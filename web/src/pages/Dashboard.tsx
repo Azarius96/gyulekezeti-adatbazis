@@ -1,20 +1,17 @@
 import { useEffect, useState } from "react";
+import { NyugtatombJelzesek } from "../components/NyugtatombJelzes";
 import { Link } from "react-router-dom";
 import { ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import type { DashboardStats } from "../lib/types";
-import { isAdmin, isStatsOnly } from "../lib/types";
+import { isStatsOnly } from "../lib/types";
 import { useSelectedGyulekezet, useSelectedMegye } from "../context/GyulekezetContext";
 import { EventsBoard } from "../components/EventsBoard";
 import {
   IconUsers,
   IconCross,
   IconMapPin,
-  IconOrgChart,
-  IconHome,
-  IconGift,
-  IconClock,
 } from "../components/icons";
 import type { ComponentType, SVGProps } from "react";
 
@@ -99,26 +96,6 @@ function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString("hu-HU");
 }
 
-interface QuickAction {
-  label: string;
-  to: string;
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  /** Ha meg van adva, a gomb nem új oldalra visz, hanem az áttekintő ilyen azonosítójú részéhez görget. */
-  horgony?: string;
-  // Ha igaz, csak adminnak/esperesnek/püspöknek jelenik meg - ugyanaz a szabály, mint a bal
-  // oldali navigációban (a lelkész számára a szervezeti felépítés nem releváns). Az ilyen elemek
-  // mindig a lista végére kerülnek, hogy a mindenki számára elérhető műveletek elöl legyenek.
-  restricted?: boolean;
-}
-
-const quickActions: QuickAction[] = [
-  { label: "Adományok és ajándékok", to: "/penzugyek?ful=adomanyok&nezet=ajandek", icon: IconGift },
-  { label: "Háztartások kezelése", to: "/haztartasok", icon: IconHome },
-  { label: "Naptár", to: "#naptar", icon: IconClock, horgony: "naptar" },
-  { label: "Temető kezelése", to: "/temeto", icon: IconCross },
-  { label: "Szervezeti felépítés", to: "/szervezet", icon: IconOrgChart, restricted: true },
-];
-
 export function Dashboard() {
   const { user } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -138,9 +115,6 @@ export function Dashboard() {
   const gy = gyulekezetId ? `&gyulekezetId=${gyulekezetId}` : "";
   const currentYear = new Date().getFullYear();
 
-  const canSeeSzervezet =
-    isAdmin(user) || (user?.roles.some((r) => r.szerepKor === "ESPERES" || r.szerepKor === "PUSPOK") ?? false);
-  const visibleQuickActions = quickActions.filter((a) => !a.restricted || canSeeSzervezet);
   // Püspöki (csak statisztika) fiók: nincs gyors művelet, nincs hivatkozás személyes adatokra, nincs aktivitás/esemény.
   const statsOnly = isStatsOnly(user);
   const linkTo = (to: string) => (statsOnly ? undefined : to);
@@ -163,32 +137,12 @@ export function Dashboard() {
         <h1 style={{ margin: 0 }}>
           {greeting()}, {firstName(user?.nev)}!
         </h1>
-        <p className="oldal-alcim">Áttekintés a gyülekezet aktuális helyzetéről.</p>
       </div>
+
+      {!statsOnly && <NyugtatombJelzesek gyulekezetId={gyulekezetId} />}
 
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
 
-      {!statsOnly && (
-        <nav className="gyors-muveletek" aria-label="Gyors műveletek">
-          {visibleQuickActions.map((a) => {
-            const Icon = a.icon;
-            return (
-              <Link
-                key={a.to}
-                to={a.to}
-                onClick={(e) => {
-                  if (!a.horgony) return;
-                  e.preventDefault();
-                  document.getElementById(a.horgony)?.scrollIntoView({ behavior: "smooth", block: "start" });
-                }}
-              >
-                <Icon />
-                {a.label}
-              </Link>
-            );
-          })}
-        </nav>
-      )}
 
       {stats && (
         <>
@@ -230,8 +184,7 @@ export function Dashboard() {
         )}
         {stats && (
           <div className="card stack">
-            <h2 className="szakasz-h">Kor szerinti megoszlás</h2>
-            <p style={{ margin: 0, color: "var(--color-text-muted)", fontSize: 14 }}>Az előző év december 31-i életkor szerint (ugyanígy számol az egyházfenntartói díjszabás is: a kedvezmény attól az évtől jár, amelyet megelőző december 31-ig a kedvezményes kort már betöltötte).</p>
+            <h2 className="szakasz-h" title="Az előző év december 31-i életkor szerint (ugyanígy számol az egyházfenntartói díjszabás is).">Kor szerinti megoszlás</h2>
             <div className="kor-diagram">
               <div style={{ width: 164, height: 164, flexShrink: 0, position: "relative" }}>
                 <ResponsiveContainer width="100%" height="100%">
@@ -293,7 +246,7 @@ export function Dashboard() {
                     display: "grid",
                     placeItems: "center",
                     fontWeight: 700,
-                    fontSize: 13,
+                    fontSize: 15,
                     flexShrink: 0,
                   }}
                 >

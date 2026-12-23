@@ -1,8 +1,12 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, useRef } from "react";
 import { api } from "../../lib/api";
 import { datumRo, hibaSzoveg, szamBol } from "../../lib/gyulEv";
 import { egeszBol } from "./common";
 import { IkonGomb, SzakaszFej, TablaKartya, UresSor, UrlapFej, UrlapLab, Uzenet } from "../../components/ui/Modul";
+import { Kombo, type Javaslat } from "../../components/gyors/Kombo";
+import { DatumMezo } from "../../components/gyors/DatumMezo";
+import { BillentyuSugo } from "../../components/gyors/BillentyuSugo";
+import { urlapBillentyuk, useElsoMezo } from "../../components/gyors/gyors";
 import { IconNotebook, IconPencil, IconPrinter, IconTrash } from "../../components/icons";
 import { maiNap } from "../../lib/datum";
 
@@ -17,6 +21,14 @@ export interface Mezo {
   lehetosegek?: { kulcs: string; felirat: string }[];
   max?: number;
   ujraKiterit?: boolean; // az új sor felvétele után is megmarad az értéke (pl. dátum, szolgáló)
+  /** összetartozó mezők közös címe (egymás utáni, azonos csoportú mezők egy blokkba kerülnek) */
+  csoport?: string;
+  /** a ritkán kellő mező csak akkor jelenik meg, amikor már szükség lehet rá */
+  latszik?: (ertekek: Record<string, string>) => boolean;
+  /** a korábbi bejegyzések értékeit felajánlja (felismerni gyorsabb, mint újra beírni) */
+  javaslat?: boolean;
+  /** üresen a legutóbbi bejegyzés értékét kapja */
+  elozobol?: boolean;
 }
 export interface Oszlop<T> {
   cim: string;
@@ -62,6 +74,32 @@ export function ReszFul<T extends Sor>({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { setErtekek(ures()); setAzon(null); }, [ev, gyulekezetId]);
 
+  const urlapRef = useRef<HTMLFormElement>(null);
+  const elsore = useElsoMezo(urlapRef);
+  const [felvitt, setFelvitt] = useState(0); // hány új bejegyzés került fel a mostani munkamenetben
+
+  // a legutóbbi bejegyzés értékeivel töltjük ki az `elozobol` mezőket, ha még üresek
+  useEffect(() => {
+    if (azon || sorok.length === 0) return;
+    const utolso = sorok.reduce((a, b) => (b.datum > a.datum || (b.datum === a.datum && b.sorszam > a.sorszam) ? b : a)) as unknown as Record<string, unknown>;
+    setErtekek((e) => {
+      const uj = { ...e };
+      for (const m of mezok) if (m.elozobol && !uj[m.kulcs] && typeof utolso[m.kulcs] === "string") uj[m.kulcs] = utolso[m.kulcs] as string;
+      return uj;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sorok]);
+
+  /** a korábban beírt értékek, a leggyakoribb elöl */
+  const korabbiak = (kulcs: string): Javaslat[] => {
+    const db = new Map<string, number>();
+    for (const s of sorok) {
+      const v = (s as unknown as Record<string, unknown>)[kulcs];
+      if (typeof v === "string" && v.trim()) db.set(v, (db.get(v) ?? 0) + 1);
+    }
+    return [...db].sort((a, b) => b[1] - a[1]).map(([ertek]) => ({ ertek }));
+  };
+
   const be = (m: Mezo, v: string) => setErtekek((e) => ({ ...e, [m.kulcs]: m.tipus === "egesz" ? v.replace(/\D/g, "") : m.tipus === "lej" ? v.replace(/[^\d.,]/g, "") : v }));
 
   async function ment(e: React.FormEvent) {
@@ -84,7 +122,9 @@ export function ReszFul<T extends Sor>({
       if (azon) await api.patch(`/api/munkanaplo/${vegpont}/${azon}`, torzs);
       else await api.post(`/api/munkanaplo/${vegpont}`, { gyulekezetId, ...torzs });
       const mentettEv = String(torzs.datum ?? "").slice(0, 4);
-      setSiker(`${azon ? "Módosítva" : "Felvéve"}${mentettEv !== String(ev) ? ` – a bejegyzés a ${mentettEv}. évhez került (fent válthatsz évet)` : ""}`);
+      const mit = [datumRo(String(torzs.datum ?? "")), mezok.find((m) => m.tipus === "valaszto" && m.kulcs === "jelleg") ? String(torzs.jelleg ?? "") : ""].filter(Boolean).join(" · ");
+      if (!azon) setFelvitt((n) => n + 1);
+      setSiker(`${azon ? "Módosítva" : "Felvéve"}: ${mit}${azon ? "" : ` (most eddig ${felvitt + 1})`}${mentettEv !== String(ev) ? ` – a bejegyzés a ${mentettEv}. évhez került (fent válthatsz évet)` : ""}`);
       // a következő bejegyzés gyakran ugyanarra a napra / ugyanattól a szolgálótól való
       const uj = ures();
       for (const m of mezok) if (m.ujraKiterit) uj[m.kulcs] = ertekek[m.kulcs] ?? uj[m.kulcs];
@@ -92,6 +132,7 @@ export function ReszFul<T extends Sor>({
       setAzon(null);
       extraAdat?.torol();
       betolt();
+      elsore(); // a kurzor vissza az első mezőre: jöhet a következő bejegyzés
     } catch (err) {
       setUzenet(hibaSzoveg(err));
     } finally {
@@ -117,6 +158,7 @@ export function ReszFul<T extends Sor>({
       ),
     );
     window.scrollTo({ top: 0, behavior: "smooth" });
+    elsore();
   }
 
   function megse() {
@@ -139,6 +181,41 @@ export function ReszFul<T extends Sor>({
 
   const kitolt = (resz: Record<string, string>) => setErtekek((e) => ({ ...e, ...resz }));
 
+  const csoportok: { cim: string; mezok: Mezo[] }[] = [];
+  for (const m of mezok) {
+    const utolso = csoportok[csoportok.length - 1];
+    if (utolso && utolso.cim === (m.csoport ?? "")) utolso.mezok.push(m);
+    else csoportok.push({ cim: m.csoport ?? "", mezok: [m] });
+  }
+
+  function mezo(m: Mezo, elso: boolean) {
+    const id = `mn-${m.kulcs}`;
+    const ertek = ertekek[m.kulcs] ?? "";
+    if (m.tipus === "datum") return <DatumMezo id={id} data-elso={elso} value={ertek} min="2000-01-01" max="2100-12-31" required={m.kotelezo} onChange={(v) => be(m, v)} />;
+    if (m.tipus === "valaszto")
+      return (
+        <select id={id} data-elso={elso || undefined} value={ertek} required={m.kotelezo} onChange={(e) => be(m, e.target.value)}>
+          {m.kotelezo && ertek === "" && <option value="">– válassz a listából –</option>}
+          {m.lehetosegek?.map((l) => <option key={l.kulcs} value={l.kulcs}>{l.felirat}</option>)}
+        </select>
+      );
+    if (m.javaslat) return <Kombo id={id} data-elso={elso || undefined} value={ertek} maxLength={m.max} required={m.kotelezo} onChange={(v) => be(m, v)} javaslatok={korabbiak(m.kulcs)} />;
+    return (
+      <input
+        id={id}
+        data-elso={elso || undefined}
+        type="text"
+        autoComplete="off"
+        inputMode={m.tipus === "egesz" ? "numeric" : m.tipus === "lej" ? "decimal" : undefined}
+        value={ertek}
+        maxLength={m.max}
+        required={m.kotelezo}
+        style={m.tipus === "egesz" || m.tipus === "lej" ? { textAlign: "right" } : undefined}
+        onChange={(e) => be(m, e.target.value)}
+      />
+    );
+  }
+
   return (
     <div className="stack">
       <SzakaszFej cim={`${cim} ${ev}`} leiras={leiras}>
@@ -149,41 +226,31 @@ export function ReszFul<T extends Sor>({
       </SzakaszFej>
 
       {szerkeszthet && (
-        <form className={`card stack kv-urlap${azon ? " kv-urlap--szerk" : ""}`} onSubmit={ment}>
+        <form ref={urlapRef} className={`card stack kv-urlap${azon ? " kv-urlap--szerk" : ""}`} onSubmit={ment} onKeyDown={(e) => urlapBillentyuk(e, azon ? megse : undefined)}>
           <UrlapFej cim={azon ? "Bejegyzés módosítása" : "Új bejegyzés"} szerkeszt={!!azon} />
           {kiegeszito?.(kitolt)}
-          <div className="kv-racs">
-            {mezok.map((m) => (
-              <div key={m.kulcs} className={`field kv-s${m.oszlop ?? 4}`}>
-                <label htmlFor={`mn-${m.kulcs}`}>{m.cimke}{m.kotelezo ? " *" : ""}</label>
-                {m.tipus === "valaszto" ? (
-                  <select id={`mn-${m.kulcs}`} value={ertekek[m.kulcs] ?? ""} required={m.kotelezo} onChange={(e) => be(m, e.target.value)}>
-                    {m.kotelezo && ertekek[m.kulcs] === "" && <option value="">– válassz a listából –</option>}
-                    {m.lehetosegek?.map((l) => <option key={l.kulcs} value={l.kulcs}>{l.felirat}</option>)}
-                  </select>
-                ) : (
-                  <input
-                    id={`mn-${m.kulcs}`}
-                    type={m.tipus === "datum" ? "date" : "text"}
-                    inputMode={m.tipus === "egesz" ? "numeric" : m.tipus === "lej" ? "decimal" : undefined}
-                    value={ertekek[m.kulcs] ?? ""}
-                    min={m.tipus === "datum" ? "2000-01-01" : undefined}
-                    max={m.tipus === "datum" ? "2100-12-31" : undefined}
-                    maxLength={m.max}
-                    required={m.kotelezo}
-                    style={m.tipus === "egesz" || m.tipus === "lej" ? { textAlign: "right" } : undefined}
-                    onChange={(e) => be(m, e.target.value)}
-                  />
-                )}
+          {csoportok.map((cs, ci) => (
+            <fieldset key={cs.cim || ci} className="kv-csoport">
+              {cs.cim && <legend>{cs.cim}</legend>}
+              <div className="kv-racs">
+                {cs.mezok
+                  .filter((m) => !m.latszik || m.latszik(ertekek))
+                  .map((m) => (
+                    <div key={m.kulcs} className={`field kv-s${m.oszlop ?? 4}`}>
+                      <label htmlFor={`mn-${m.kulcs}`}>{m.cimke}{m.kotelezo ? " *" : ""}</label>
+                      {mezo(m, m.kulcs === mezok[0].kulcs)}
+                    </div>
+                  ))}
               </div>
-            ))}
-          </div>
+            </fieldset>
+          ))}
           {uzenet && <Uzenet tone="hiba">{uzenet}</Uzenet>}
           {siker && <Uzenet tone="ok">{siker}</Uzenet>}
           <UrlapLab>
             <button className="btn" type="submit" disabled={mentes}>{azon ? "Módosítás mentése" : "Felvétel"}</button>
             {azon && <button type="button" className="btn btn-secondary" onClick={megse}>Mégse</button>}
           </UrlapLab>
+          <BillentyuSugo />
         </form>
       )}
       {!szerkeszthet && uzenet && <Uzenet tone="hiba">{uzenet}</Uzenet>}

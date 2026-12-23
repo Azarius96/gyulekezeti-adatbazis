@@ -12,6 +12,7 @@ import { datumEmlekbe, emlekDatum, urlapBillentyuk, useElsoMezo, useJavaslatok, 
 import { IkonGomb, KisStat, Pill, SzakaszCim, SzakaszFej, TablaKartya, UresSor, UrlapFej, UrlapLab, Uzenet } from "../../components/ui/Modul";
 import { IconBox, IconPencil, IconPlus, IconPrinter, IconX } from "../../components/icons";
 import { maiNap } from "../../lib/datum";
+import { nyugtatombNev, TOMB_LAP, type Tomb } from "../../lib/nyugtatomb";
 
 interface SorUrlap { cikkId: string; mennyiseg: string; megjegyzes: string }
 interface Urlap { id: string | null; datum: string; partner: string; megjegyzes: string; sorok: SorUrlap[] }
@@ -39,8 +40,8 @@ const SZOVEG: Record<Irany, { sok: string; egy: string; partner: string; irat: s
  * negatívba, a kifelejtett bevétel vagy kiadás viszont a dátumától függetlenül bármikor pótolható.
  */
 export function BizonylatFul({
-  irany, gyulekezetId, gyulekezetNev, ev, adat, cikkek, szerkeszthet, betolt,
-}: { irany: Irany; gyulekezetId: string; gyulekezetNev: string; ev: number; adat: BizonylatAdat; cikkek: Cikk[]; szerkeszthet: boolean; betolt: () => void }) {
+  irany, gyulekezetId, gyulekezetNev, ev, adat, cikkek, tombok, szerkeszthet, betolt,
+}: { irany: Irany; gyulekezetId: string; gyulekezetNev: string; ev: number; adat: BizonylatAdat; cikkek: Cikk[]; tombok: Tomb[]; szerkeszthet: boolean; betolt: () => void }) {
   const [urlap, setUrlap] = useState<Urlap>(() => uresUrlap(ev));
   const [uzenet, setUzenet] = useState<string | null>(null);
   const [siker, setSiker] = useState<string | null>(null);
@@ -69,6 +70,29 @@ export function BizonylatFul({
     () => cikkek.map((x) => ({ ertek: x.id, felirat: `${x.megnevezes} (${lej(x.egysegar)} lej/${x.mertekEgyseg}${irany === "KIADAS" ? `, készlet: ${x.keszletSzoveg}` : ""})` })),
     [cikkek, irany],
   );
+
+  const tombAnyag = (cikkId: string) => nyugtatombNev(cikkMap.get(cikkId)?.nev ?? "");
+
+  /** Nyugtatömbnél elég az első sorszámot beírni: a vége a tömbök számából adódik (1 tömb = 50 lap). */
+  function teljesTartomany(s: SorUrlap): string {
+    const db = szamBol(s.mennyiseg);
+    const m = /^\s*(\d{3,9})\s*-?\s*$/.exec(s.megjegyzes);
+    if (!tombAnyag(s.cikkId) || !m || !db || !Number.isInteger(db)) return s.megjegyzes;
+    return `${m[1]}-${String(Number(m[1]) + db * TOMB_LAP - 1).padStart(m[1].length, "0")}`;
+  }
+  function tartomanyKiegeszit(i: number) {
+    const megjegyzes = teljesTartomany(urlap.sorok[i]);
+    if (megjegyzes !== urlap.sorok[i].megjegyzes) frissSor(i, { megjegyzes });
+  }
+
+  /** Anyagválasztás: nyugtatömb kiadásánál a raktárban soron következő tömb tartománya kerül a sorba. */
+  function anyagValaszt(i: number, cikkId: string) {
+    const s = urlap.sorok[i];
+    const kovetkezo = irany === "KIADAS" && tombAnyag(cikkId) && !s.megjegyzes
+      ? tombok.find((t) => t.sajat && t.cikkId === cikkId && !t.kiadas && !urlap.sorok.some((x) => x.megjegyzes === `${t.tol}-${t.ig}`))
+      : undefined;
+    frissSor(i, { cikkId, ...(kovetkezo ? { megjegyzes: `${kovetkezo.tol}-${kovetkezo.ig}`, mennyiseg: s.mennyiseg || "1" } : {}) });
+  }
 
   /** Egy korábbi bizonylat partnere és sorai az űrlapba (a dátum marad; felvétel csak Enterre / gombra). */
   function masol(b: Bizonylat) {
@@ -111,7 +135,7 @@ export function BizonylatFul({
       const m = szamBol(s.mennyiseg);
       if (!s.cikkId) return setUzenet(`A(z) ${i + 1}. sorban válaszd ki az anyagot`);
       if (m === null || m <= 0) return setUzenet(`A(z) ${i + 1}. sorban a mennyiség legyen nullánál nagyobb szám`);
-      sorok.push({ cikkId: s.cikkId, mennyiseg: m, megjegyzes: s.megjegyzes });
+      sorok.push({ cikkId: s.cikkId, mennyiseg: m, megjegyzes: teljesTartomany(s) });
     }
     if (sorok.length === 0) return setUzenet("Legalább egy tétel kell");
     setMentes(true);
@@ -211,19 +235,24 @@ export function BizonylatFul({
                 >
                   <div className="field kv-sor-anyag">
                     <label>Anyag megnevezése *</label>
-                    <ListaValaszto value={s.cikkId} onChange={(cikkId) => frissSor(i, { cikkId })} valasztek={cikkValasztek} placeholder="név…" cimke="Anyag megnevezése" />
+                    <ListaValaszto value={s.cikkId} onChange={(cikkId) => anyagValaszt(i, cikkId)} valasztek={cikkValasztek} placeholder="név…" cimke="Anyag megnevezése" />
                   </div>
                   <div className="field kv-sor-menny">
                     <label>Mennyiség *</label>
-                    <input value={s.mennyiseg} onChange={(e) => frissSor(i, { mennyiseg: e.target.value.replace(/[^\d.,]/g, "") })} inputMode="decimal" style={{ textAlign: "right" }} />
+                    <input value={s.mennyiseg} onChange={(e) => frissSor(i, { mennyiseg: e.target.value.replace(/[^\d.,]/g, "") })} onBlur={() => tartomanyKiegeszit(i)} inputMode="decimal" style={{ textAlign: "right" }} />
                   </div>
                   <div className="field kv-sor-me">
                     <label>M.e.</label>
                     <input value={c?.mertekEgyseg ?? ""} readOnly tabIndex={-1} />
                   </div>
                   <div className="field kv-sor-megj">
-                    <label>Megjegyzés</label>
-                    <input value={s.megjegyzes} onChange={(e) => frissSor(i, { megjegyzes: e.target.value })} />
+                    <label>{tombAnyag(s.cikkId) ? "Sorszámtartomány" : "Megjegyzés"}</label>
+                    <input
+                      value={s.megjegyzes}
+                      onChange={(e) => frissSor(i, { megjegyzes: e.target.value })}
+                      onBlur={() => tartomanyKiegeszit(i)}
+                      placeholder={tombAnyag(s.cikkId) ? "első szám, pl. 21001" : undefined}
+                    />
                   </div>
                   <button type="button" tabIndex={-1} className="btn-icon btn-icon-danger kv-sor-torol" onClick={() => torolSor(i)} title="Sor eltávolítása (Alt+Delete)" aria-label="Sor eltávolítása">
                     <IconX style={{ width: 18, height: 18 }} />

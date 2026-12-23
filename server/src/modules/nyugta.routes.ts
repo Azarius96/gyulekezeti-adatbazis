@@ -7,6 +7,7 @@ import { canEditGyulekezet } from "../auth/scope.js";
 import { gyulHozzaferes, napSzoveg, nulSzuro } from "../lib/gyulHozzaferes.js";
 import { baniba, lejSzoveg } from "./konyvelesCalc.js";
 import { bukarestiNap, ervenyesNyugtaszam, NYUGTASZAM_HIBA } from "./nyugtaCalc.js";
+import { tombSzerintiSzam } from "./nyugtatomb.js";
 import { egyszer, egyszerUrit } from "../lib/egyszer.js";
 import {
   befizetesRogzit, befizetesTetel, egyeztet, kasszaSzamla, munkamenetNyugta, nyugtaInfo, nyugtaModosit, szamozasBiztosit, nyugtaTranzakcio, szamlaloBeallit,
@@ -82,7 +83,8 @@ export async function nyugtaRoutes(app: FastifyInstance) {
       prisma.penzSzamla.findMany({ where: { gyulekezetId, aktiv: true, valuta: "RON" }, select: { id: true, kod: true, nev: true, tipus: true } }),
     ]);
     return {
-      kovetkezo: sz?.kovetkezo ?? null,
+      // a javasolt szám: elfogyott tömb után a következő tömb első lapja
+      kovetkezo: sz ? (await tombSzerintiSzam(prisma, gyulekezetId, sz.kovetkezo)).szam : null,
       szamlak: szamlak.sort((a, b) => (a.kod === "K" ? -1 : b.kod === "K" ? 1 : a.kod.localeCompare(b.kod))),
     };
   });

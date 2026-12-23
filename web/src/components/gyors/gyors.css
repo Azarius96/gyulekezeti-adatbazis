@@ -9,11 +9,11 @@
   margin: 0; padding: 4px; list-style: none; text-align: left;
   background: #ffffff; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); box-shadow: 0 12px 32px rgba(30, 55, 45, 0.18);
 }
-.gy-lista > li { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: 16px; line-height: 1.3; }
-.gy-lista > li > small { color: var(--color-text-muted); font-size: 13px; white-space: nowrap; }
+.gy-lista > li { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: calc(16px * var(--fs, 1)); line-height: 1.3; }
+.gy-lista > li > small { color: var(--color-text-muted); font-size: calc(13px * var(--fs, 1)); white-space: nowrap; }
 .gy-lista > li[aria-selected="true"], .gy-lista > li[role="option"]:hover { background: var(--color-primary); color: #fff; }
 .gy-lista > li[aria-selected="true"] > small, .gy-lista > li[role="option"]:hover > small { color: #fff; }
-.gy-lista > li.gy-csoport { cursor: default; padding: 8px 10px 4px; font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--color-text-muted); }
+.gy-lista > li.gy-csoport { cursor: default; padding: 8px 10px 4px; font-size: calc(12px * var(--fs, 1)); font-weight: 700; text-transform: uppercase; color: var(--color-text-muted); }
 .gy-lista > li.gy-ures { cursor: default; color: var(--color-text-muted); }
 
 /* a nyitott lista ne vágódjon le, és ne csússzon a következő kártya alá */
@@ -29,8 +29,8 @@
 .gy-naptar:hover:not(:disabled) { color: var(--color-text); background: var(--color-surface-alt); }
 .gy-datum > input.gy-naptar-rejtett { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 
-.gy-sugo { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; color: var(--color-text-muted); font-size: 13px; line-height: 1.6; }
+.gy-sugo { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; color: var(--color-text-muted); font-size: calc(13px * var(--fs, 1)); line-height: 1.6; }
 .gy-sugo kbd { display: inline-block; min-width: 1.4em; padding: 0 6px; color: var(--color-label); border: 1px solid var(--color-border-strong); border-radius: 6px; font: inherit; font-weight: 700; text-align: center; }
 @media (hover: none) { .gy-sugo { display: none; } }
 
-.gy-mezojel { color: var(--color-text-muted); font-size: 13px; line-height: 1.3; }
+.gy-mezojel { color: var(--color-text-muted); font-size: calc(13px * var(--fs, 1)); line-height: 1.3; }

@@ -200,7 +200,15 @@ export function SzakaszFej({ cim, leiras, children }: { cim: ReactNode; leiras?:
     <div className="card kv-fej">
       <div className="kv-fej-szoveg">
         <strong className="kv-fej-cim">{cim}</strong>
-        {leiras && <div className="kv-fej-leiras">{leiras}</div>}
+        {/* a hosszú magyarázat csak kérésre nyílik ki, hogy ne foglalja a helyet */}
+        {typeof leiras === "string" && leiras.length > 90 ? (
+          <details className="kv-fej-tudnivalo">
+            <summary>Tudnivalók</summary>
+            <div className="kv-fej-leiras">{leiras}</div>
+          </details>
+        ) : (
+          leiras && <div className="kv-fej-leiras">{leiras}</div>
+        )}
       </div>
       {children && <div className="kv-fej-jobb">{children}</div>}
     </div>

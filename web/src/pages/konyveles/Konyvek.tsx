@@ -548,6 +548,10 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
   };
   const szamlaFulek: FulDef<string>[] = adat.szamlak.map((s) => ({ id: s.id, cim: s.kod === "K" ? "Kassza" : `${s.kod} – ${s.nev}` }));
 
+  /** Az évi kiadási sorszám (a kiadási kísérőíven is ez szerepel) – az összeg alatt, kis betűvel. */
+  const kiadasiSorszam = (t: (typeof megjelenitett)[number]["t"]) =>
+    t.irany === "KIADAS" && !atvezetes(t) && t.kiadSzam != null ? <div className="kv-halvany" title="Évi kiadási sorszám a számlán">{t.kiadSzam}. kiadás</div> : null;
+
   return (
     <div className="stack">
       <div className="kv-szamlasor">
@@ -592,54 +596,21 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
         </div>
       )}
 
-      <div className="card kv-fej">
-        <div className="kv-fej-szoveg kv-szamla-nev">
-          <span className={`icon-tile icon-tile--${szamla.tipus === "KASSZA" ? "green" : "teal"}`}>
-            {szamla.tipus === "KASSZA" ? <IconWallet style={{ width: 24, height: 24 }} /> : <IconLedger style={{ width: 24, height: 24 }} />}
-          </span>
-          <div style={{ minWidth: 0 }}>
-            <strong className="kv-fej-cim">{szamla.kod === "K" ? "Kassza (készpénz)" : `${szamla.kod} – ${szamla.nev}`}</strong>
-            {szamla.iban && <div className="kv-fej-leiras">{szamla.bankNev ? `${szamla.bankNev} · ` : ""}{szamla.iban}</div>}
-            {valutas && (
-              <div className="kv-fej-leiras">
-                Devizaszámla ({szamla.valuta}): a könyvelés lejben történik, a napi (MNB/BNR) árfolyamon átszámolva, a beérkezés napján; év végén átértékelés kell.
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="kv-fej-jobb">
-          <div className="field" style={{ width: 220 }}>
-            <label>Nyitóegyenleg ({ev}. jan. 1.)</label>
-            <input
-              key={`${szamla.id}-${ev}-${szamla.kezdoEgyenleg}-${szamla.kezdoSzarmaztatott}`}
-              defaultValue={String(szamla.kezdoEgyenleg).replace(".", ",")}
-              disabled={!szerkeszthet}
-              inputMode="decimal"
-              style={{ textAlign: "right" }}
-              onBlur={(e) => {
-                const mostani = String(szamla.kezdoEgyenleg).replace(".", ",");
-                if (e.target.value !== mostani) void kezdoMent(e.target.value);
-              }}
-              title="Az előző év leadott számadásának záró egyenlege. Ha nem írsz be semmit, az előző évek könyveléséből számoljuk."
-            />
-            {szamla.kezdoSzarmaztatott && <span className="kv-mezosugo">az előző évek könyveléséből számolva</span>}
-          </div>
-        </div>
-      </div>
-
       <StatRacs>
         <StatKartya cim={`Bevétel (${ev})`} ertek={penz(bevetelOssz)} egyseg="lej" ikon={IconTrendUp} szin="green" />
         <StatKartya cim={`Kiadás (${ev})`} ertek={penz(kiadasOssz)} egyseg="lej" ikon={IconTrendDown} szin="orange" />
         <StatKartya cim="Egyenleg (dec. 31.)" ertek={penz(egyenlegVeg)} egyseg="lej" ikon={IconScale} szin="blue" veszely={egyenlegVeg < 0} alcim={`Nyitó: ${penz(szamla.kezdoEgyenleg)} lej`} />
-        <StatKartya
-          cim="Hibák"
-          ertek={hibakSzama === null ? "…" : hibakSzama === 0 ? "Nincs hiba" : hibakSzama}
-          ikon={hibakSzama === 0 ? IconCheck : IconAlertTriangle}
-          szin={hibakSzama === 0 ? "green" : hibakSzama === null ? "muted" : "red"}
-          veszely={!!hibakSzama && hibakSzama > 0}
-          alcim={hibakSzama ? "Megtekintés a Hibák fülön" : "Minden számla rendben"}
-          onClick={hibakraUgras}
-        />
+        {!!hibakSzama && (
+          <StatKartya
+            cim="Hibák"
+            ertek={hibakSzama === null ? "…" : hibakSzama === 0 ? "Nincs hiba" : hibakSzama}
+            ikon={hibakSzama === 0 ? IconCheck : IconAlertTriangle}
+            szin={hibakSzama === 0 ? "green" : hibakSzama === null ? "muted" : "red"}
+            veszely={!!hibakSzama && hibakSzama > 0}
+            alcim={hibakSzama ? "Megtekintés a Hibák fülön" : "Minden számla rendben"}
+            onClick={hibakraUgras}
+          />
+        )}
       </StatRacs>
 
       {(negSzamla.length > 0 || negMasik > 0) && (
@@ -894,9 +865,45 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
         </form>
       )}
 
-      {szerkeszthet && szamozasBetoltve && <Nyugtaszamozas key={kovetkezo ?? ""} gyulekezetId={gyulekezetId} kovetkezo={kovetkezo} setKovetkezo={setKovetkezo} />}
+      {/* amíg nincs első nyugtaszám, a bekapcsolása itt elöl marad */}
+      {szerkeszthet && szamozasBetoltve && kovetkezo === null && <Nyugtaszamozas key={kovetkezo ?? ""} gyulekezetId={gyulekezetId} kovetkezo={kovetkezo} setKovetkezo={setKovetkezo} />}
 
-      <Osszecsukhato cim="Könyvelési szabályok (átvezetés, lekötött összegek, valuta)" ikon={IconInfo} nyitva={sugoNyitva} valt={() => setSugoNyitva(!sugoNyitva)}>
+      <Osszecsukhato cim="Beállítások: nyitóegyenleg, nyugtaszám, szabályok" ikon={IconInfo} nyitva={sugoNyitva} valt={() => setSugoNyitva(!sugoNyitva)}>
+        <div className="card kv-fej">
+          <div className="kv-fej-szoveg kv-szamla-nev">
+            <span className={`icon-tile icon-tile--${szamla.tipus === "KASSZA" ? "green" : "teal"}`}>
+              {szamla.tipus === "KASSZA" ? <IconWallet style={{ width: 24, height: 24 }} /> : <IconLedger style={{ width: 24, height: 24 }} />}
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <strong className="kv-fej-cim">{szamla.kod === "K" ? "Kassza (készpénz)" : `${szamla.kod} – ${szamla.nev}`}</strong>
+              {szamla.iban && <div className="kv-fej-leiras">{szamla.bankNev ? `${szamla.bankNev} · ` : ""}{szamla.iban}</div>}
+              {valutas && (
+                <div className="kv-fej-leiras">
+                  Devizaszámla ({szamla.valuta}): a könyvelés lejben történik, a napi (MNB/BNR) árfolyamon átszámolva, a beérkezés napján; év végén átértékelés kell.
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="kv-fej-jobb">
+            <div className="field" style={{ width: 220 }}>
+              <label>Nyitóegyenleg ({ev}. jan. 1.)</label>
+              <input
+                key={`${szamla.id}-${ev}-${szamla.kezdoEgyenleg}-${szamla.kezdoSzarmaztatott}`}
+                defaultValue={String(szamla.kezdoEgyenleg).replace(".", ",")}
+                disabled={!szerkeszthet}
+                inputMode="decimal"
+                style={{ textAlign: "right" }}
+                onBlur={(e) => {
+                  const mostani = String(szamla.kezdoEgyenleg).replace(".", ",");
+                  if (e.target.value !== mostani) void kezdoMent(e.target.value);
+                }}
+                title="Az előző év leadott számadásának záró egyenlege. Ha nem írsz be semmit, az előző évek könyveléséből számoljuk."
+              />
+              {szamla.kezdoSzarmaztatott && <span className="kv-mezosugo">az előző évek könyveléséből számolva</span>}
+            </div>
+          </div>
+        </div>
+        {szerkeszthet && szamozasBetoltve && kovetkezo !== null && <Nyugtaszamozas key={kovetkezo ?? ""} gyulekezetId={gyulekezetId} kovetkezo={kovetkezo} setKovetkezo={setKovetkezo} />}
         {KONYVELESI_SZABALYOK.map((g) => (
           <div key={g.cim}>
             <strong>{g.cim}</strong>
@@ -947,11 +954,9 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
           <thead>
             <tr>
               <th>Dátum</th>
-              <th>Iratszám</th>
-              <th>Irattípus</th>
+              <th>Irat</th>
               <th>Név / magyarázat</th>
               <th>Tétel</th>
-              {fixIrany !== "BEVETEL" && <th className="r" title="Évi kiadási sorszám a számlán (a kiadási kísérőíven is ez szerepel)">Kiad. sz.</th>}
               {fixIrany ? (
                 <th className={`r ${fixIrany === "BEVETEL" ? "kv-bev" : "kv-kia"}`}>{fixIrany === "BEVETEL" ? "Bevétel" : "Kiadás"}</th>
               ) : (
@@ -967,7 +972,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
           <tbody>
             {lathato.length === 0 && (
               <UresSor
-                colSpan={(fixIrany ? 8 : 9) + (fixIrany === "BEVETEL" ? 0 : 1)}
+                colSpan={fixIrany ? 7 : 8}
                 ikon={IconInbox}
                 cim={
                   sorok.length === 0
@@ -990,7 +995,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
                 const o = (irany: Urlap["irany"]) => kerek(havi.filter((x) => x.t.irany === irany).reduce((a, x) => a + x.t.osszeg, 0));
                 return (
                   <tr className="kv-honapsor">
-                    <td colSpan={(fixIrany ? 8 : 9) + (fixIrany === "BEVETEL" ? 0 : 1)} className="kv-lg">
+                    <td colSpan={fixIrany ? 7 : 8} className="kv-lg">
                       <strong>{HONAPOK[Number(t.datum.slice(5, 7)) - 1]}</strong> · {havi.length} tétel
                       {fixIrany !== "KIADAS" && <span className="kv-bev"> +{penz(o("BEVETEL"))}</span>}
                       {fixIrany !== "BEVETEL" && <span className="kv-kia"> −{penz(o("KIADAS"))}</span>}
@@ -1000,8 +1005,10 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
               })()}
               <tr className={urlap.id === t.id ? "kv-kijelolt" : undefined}>
                 <td className="kv-lg kv-datum">{datumHu(t.datum)}</td>
-                <td data-c="Iratszám">{t.iratszam}</td>
-                <td data-c="Irat">{iratNev(t.iratTipus)}</td>
+                <td data-c="Irat">
+                  {t.iratszam}
+                  <div className="kv-halvany">{iratNev(t.iratTipus)}</div>
+                </td>
                 <td className="kv-tartalom kv-lg">
                   {atvezetes(t) ? <em>{t.magyarazat}</em> : t.nev}
                   {t.megjegyzes && <div className="kv-halvany">{t.megjegyzes}</div>}
@@ -1025,13 +1032,18 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
                     t.tetelKod
                   )}
                 </td>
-                {fixIrany !== "BEVETEL" && <td data-c="Kiad. sz." className="r">{t.irany === "KIADAS" && !atvezetes(t) ? (t.kiadSzam ?? "") : ""}</td>}
                 {fixIrany ? (
-                  <td data-c={fixIrany === "BEVETEL" ? "Bevétel" : "Kiadás"} className={`r ${fixIrany === "BEVETEL" ? "kv-bev" : "kv-kia"}`}>{penz(t.osszeg)}</td>
+                  <td data-c={fixIrany === "BEVETEL" ? "Bevétel" : "Kiadás"} className={`r ${fixIrany === "BEVETEL" ? "kv-bev" : "kv-kia"}`}>
+                    {penz(t.osszeg)}
+                    {kiadasiSorszam(t)}
+                  </td>
                 ) : (
                   <>
                     <td data-c="Bevétel" className="r kv-bev">{t.irany === "BEVETEL" ? penz(t.osszeg) : ""}</td>
-                    <td data-c="Kiadás" className="r kv-kia">{t.irany === "KIADAS" ? penz(t.osszeg) : ""}</td>
+                    <td data-c="Kiadás" className="r kv-kia">
+                      {t.irany === "KIADAS" ? penz(t.osszeg) : ""}
+                      {kiadasiSorszam(t)}
+                    </td>
                   </>
                 )}
                 <td data-c="Egyenleg" className={`r kv-egyenleg${egyenleg < 0 ? " kv-neg" : ""}`} title="Egyenleg a tétel után (a teljes könyv időrendjében)">
@@ -1056,7 +1068,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
             ))}
             {!fixIrany && (
               <tr className="kv-nyito">
-                <td colSpan={8} className="kv-lg">{honap ? `Egyenleg ${HONAPOK[honap - 1]} elején` : "Nyitóegyenleg"}</td>
+                <td colSpan={6} className="kv-lg">{honap ? `Egyenleg ${HONAPOK[honap - 1]} elején` : "Nyitóegyenleg"}</td>
                 <td className="r">{penz(honapNyito)}</td>
                 <td />
               </tr>
@@ -1065,7 +1077,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
           {lathato.length > 0 && (
             <tfoot>
               <tr>
-                <td colSpan={fixIrany === "BEVETEL" ? 5 : 6} className="kv-lg">
+                <td colSpan={4} className="kv-lg">
                   Összesen{honap ? ` (${HONAPOK[honap - 1]})` : ""} – {lathato.length} tétel
                   {listaAtvezetes > 0 && <span className="kv-halvany"> (ebből átvezetés: {penz(listaAtvezetes)} lej, a számadásba nem számít)</span>}
                 </td>

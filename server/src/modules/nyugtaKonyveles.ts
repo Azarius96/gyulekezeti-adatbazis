@@ -5,6 +5,7 @@ import { befizetesEllenorzes, konyvSorokMaradekkal } from "./befizetesEllenorzes
 import type { Ellenorzes } from "./befizetesEllenorzesCalc.js";
 import { baniba, ervenyesKonyvelesiNap, lejSzoveg } from "./konyvelesCalc.js";
 import { bukarestiNap, ervenyesNyugtaszam, kovetkezoSzam, NYUGTASZAM_HIBA, nyugtaSorok, TIPUS_KOD, type NyugtaTetelTipus } from "./nyugtaCalc.js";
+import { tombSzerintiSzam } from "./nyugtatomb.js";
 
 /**
  * A BEFIZETÉSEK KÖNYVELÉSE ÉS A NYUGTASZÁMOZÁS
@@ -97,7 +98,8 @@ export const hasznaltUzenet = (szam: string) => `Figyelem: a(z) ${szam} nyugtasz
 export async function kovetkezoKivetele(tx: Tx, gyulekezetId: string): Promise<string> {
   const sz = await tx.nyugtaSzamozas.findUnique({ where: { gyulekezetId } });
   if (!sz) throw new NyugtaHiba("A nyugtaszámozás még nincs beállítva");
-  let szam = sz.kovetkezo;
+  // ha a nyugtatömb elfogyott, a számozás a következő tömb első lapjával folytatódik
+  let szam = (await tombSzerintiSzam(tx, gyulekezetId, sz.kovetkezo)).szam;
   for (let i = 0; i < 1000 && (await hasznaltSzam(tx, gyulekezetId, szam, null)); i++) szam = kovetkezoSzam(szam);
   await tx.nyugtaSzamozas.update({ where: { id: sz.id }, data: { kovetkezo: kovetkezoSzam(szam) } });
   return szam;

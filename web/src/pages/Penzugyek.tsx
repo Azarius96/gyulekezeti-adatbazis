@@ -1,4 +1,5 @@
 import { useCimAllapot } from "../lib/useCimAllapot";
+import { NyugtatombJelzesek } from "../components/NyugtatombJelzes";
 import { useEffect, useState, type ButtonHTMLAttributes } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
@@ -97,7 +98,10 @@ export function Penzugyek() {
     <div className="stack">
       <h1 style={{ margin: 0 }}>Pénzügyek</h1>
 
-      <PenzugyiHero gyulekezetId={gyulekezetId} />
+      <NyugtatombJelzesek gyulekezetId={gyulekezetId} />
+
+      {/* az Összesítő ugyanezeket a számokat részletezi, ott nem ismételjük meg */}
+      {tab !== "osszesito" && <PenzugyiHero gyulekezetId={gyulekezetId} />}
 
       <TabSav fulek={FULEK} ful={tab} setFul={setTab} cimke="Pénzügyek" />
 

@@ -7,12 +7,16 @@ import { useBizonylatok, useCikkek } from "./raktar/common";
 import { BizonylatFul } from "./raktar/BizonylatFul";
 import { KeszletFul } from "./raktar/KeszletFul";
 import { NyomtatasFul } from "./raktar/NyomtatasFul";
+import { TombFul } from "./raktar/TombFul";
+import { NyugtatombSav } from "../components/NyugtatombJelzes";
+import { useNyugtatombok } from "../lib/nyugtatomb";
 
-type Ful = "keszlet" | "bevetel" | "kiadas" | "nyomtatas";
+type Ful = "keszlet" | "bevetel" | "kiadas" | "tombok" | "nyomtatas";
 const FULEK: { id: Ful; cim: string }[] = [
   { id: "keszlet", cim: "Készlet" },
   { id: "bevetel", cim: "Bevételezés" },
   { id: "kiadas", cim: "Kiadás" },
+  { id: "tombok", cim: "Nyugtatömbök" },
   { id: "nyomtatas", cim: "Nyomtatás" },
 ];
 
@@ -22,6 +26,7 @@ export function Raktar() {
   const { cikkek, hiba: cikkHiba, betolt: cikkBetolt } = useCikkek(g.gyulekezetId);
   const { adat, hiba: bizHiba, betolt: bizBetolt } = useBizonylatok(g.gyulekezetId, g.ev);
   // a bizonylatok változása a készletet is módosítja
+  const tombok = useNyugtatombok(g.gyulekezetId, `${cikkek?.map((c) => c.keszlet).join()}|${adat?.bizonylatok.length}|${g.ful}`);
   const mind = () => {
     cikkBetolt();
     bizBetolt();
@@ -39,13 +44,15 @@ export function Raktar() {
         setKivalasztott={g.setKivalasztott}
         ev={g.ev}
         setEv={g.setEv}
-        evNelkul={g.ful === "keszlet"}
+        evNelkul={g.ful === "keszlet" || g.ful === "tombok"}
         fulek={FULEK}
         ful={g.ful}
         setFul={g.setFul}
       />
-      {(!g.gyulekezet || (!cikkHiba && !bizHiba && (!cikkek || (!adat && g.ful !== "keszlet" && g.ful !== "nyomtatas")))) && <PageLoader compact />}
-      {g.gyulekezet && <HitelesitesSav gyulekezetId={g.gyulekezetId} />}
+      {(!g.gyulekezet || (!cikkHiba && !bizHiba && (!cikkek || (!adat && (g.ful === "bevetel" || g.ful === "kiadas")) || (!tombok && g.ful === "tombok")))) && <PageLoader compact />}
+      {g.gyulekezet && g.ful !== "tombok" && <HitelesitesSav gyulekezetId={g.gyulekezetId} />}
+      {g.gyulekezet && <NyugtatombSav adat={tombok} />}
+      {g.gyulekezet && g.ful === "tombok" && tombok && <TombFul adat={tombok} />}
       {(cikkHiba || bizHiba) && <Uzenet tone="hiba">{cikkHiba ?? bizHiba}</Uzenet>}
       {g.gyulekezet && cikkek && g.ful === "keszlet" && <KeszletFul key={g.gyulekezetId} gyulekezetId={g.gyulekezetId} cikkek={cikkek} szerkeszthet={g.szerkeszthet} betolt={mind} />}
       {g.gyulekezet && cikkek && adat && (g.ful === "bevetel" || g.ful === "kiadas") && (
@@ -57,6 +64,7 @@ export function Raktar() {
           ev={g.ev}
           adat={adat}
           cikkek={cikkek}
+          tombok={tombok?.tombok ?? []}
           szerkeszthet={g.szerkeszthet}
           betolt={mind}
         />

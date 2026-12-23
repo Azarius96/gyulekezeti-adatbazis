@@ -15,6 +15,7 @@ interface Props {
   disabled?: boolean;
   title?: string;
   cimke?: string;
+  id?: string;
   "data-elso"?: boolean;
 }
 

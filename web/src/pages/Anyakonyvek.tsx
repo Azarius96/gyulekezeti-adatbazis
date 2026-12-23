@@ -146,7 +146,7 @@ function PersonRow({
           display: "grid",
           placeItems: "center",
           fontWeight: 700,
-          fontSize: 13,
+          fontSize: 15,
           flexShrink: 0,
           border: "1px solid var(--color-border)",
         }}

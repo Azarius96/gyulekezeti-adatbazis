@@ -552,18 +552,14 @@ export function Households() {
                       <Link to={`/szemelyek/${t.id}`} className="tag-torzs">
                         <span className="tag-nev" style={color ? { color: color.fg } : undefined}>
                           {szemelyNev(t)}
-                          {t.fizetveIdenre && (
-                            <span title="Idén már fizetett" style={{ color: "var(--color-success)" }}>
-                              {" "}
-                              ✓
-                            </span>
-                          )}
                         </span>
                         <span className="tag-meta">
                         {age !== null && <span>{age} év </span>}
                         {t.elhunyt && <span style={{ color: "var(--color-danger)" }}>(elhunyt) </span>}
                         {t.csaladiAllapot && <span>· {CSALADI_ALLAPOT_NEVEK[t.csaladiAllapot]}</span>}
-                        <DuesBadge dues={t.egyhazfenntarto} becsult={t.egyhazfenntartoBecsult} />
+                        {(!t.fizetveIdenre || t.egyhazfenntarto.kedvezmenyes || t.egyhazfenntarto.felmentve || t.egyhazfenntarto.mentes) && (
+                          <DuesBadge dues={t.egyhazfenntarto} becsult={t.egyhazfenntartoBecsult} />
+                        )}
                         {t.tobbEveElmaradt && (
                           <span style={{ color: "var(--color-danger)", fontWeight: 700, fontSize: "var(--font-size-sm)" }}>
                             {" "}

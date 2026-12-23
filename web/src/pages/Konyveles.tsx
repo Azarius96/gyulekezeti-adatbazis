@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { HitelesitesSav } from "../components/HitelesitesSav";
+import { NyugtatombJelzes } from "../components/NyugtatombJelzes";
 import { useSearchParams } from "react-router-dom";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
@@ -119,6 +120,7 @@ export function Konyveles() {
 
       {gyulekezet && ful === "excel" && <ExcelMentesFul gyulekezetId={gyulekezetId} ev={ev} />}
 
+      {gyulekezet && (ful === "attekintes" || ful === "konyv") && <NyugtatombJelzes gyulekezetId={gyulekezetId} frissit={adat} />}
       {!gyulekezet && <PageLoader compact />}
       {hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
       {gyulekezet && !hiba && ful !== "utalvany" && ful !== "elszamolas" && ful !== "excel" && (!tabla || (!adat && (ful === "attekintes" || ful === "konyv" || ful === "nyomtatas"))) && <PageLoader compact />}
