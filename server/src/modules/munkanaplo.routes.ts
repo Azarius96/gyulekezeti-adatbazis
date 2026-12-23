@@ -3,73 +3,86 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../auth/plugin.js";
 import { gyulHozzaferes, isoNap, napDatum, napSzoveg, nulSzuro, nullaz } from "../lib/gyulHozzaferes.js";
+import { sorbanAllit } from "../lib/sorbanAllit.js";
 import { baniba, ervenyesKonyvelesiNap } from "./konyvelesCalc.js";
-import { ALKALMAK, ALKALOM_KULCSOK, evesOsszesito } from "./munkanaploCalc.js";
+import { KATEKEZIS_JELLEGEK, LATOGATAS_JELLEGEK, NAPSZAKOK, SZOLGALAT_JELLEGEK, osszesito, szarmaztat, tipusStatisztika } from "./munkanaploCalc.js";
+import { FEJEZETEK, JELENTES_MEZOK, MEZO_KULCS_SZERINT, mezoErtek } from "./jelentesMezok.js";
+import { adatlapOlvas, jelentesLanc, naploBetolt } from "./munkanaplo.jelentes.js";
 
 /**
- * LELKIPÁSZTORI MUNKANAPLÓ - három rész: Istentisztelet (igehirdetési alkalmak), Katekézis, Családlátogatás, évi összesítővel
- * és az éves lelkészi jelentés adataival.
+ * LELKIPÁSZTORI MUNKANAPLÓ ÉS LELKÉSZI JELENTÉS
  *
- * FIGYELEM: a hivatalos "Munkanapló_lelkészi jelentések.xlsx" nem állt rendelkezésre, az oszlopok az egyházkerületi
- * adminisztrációs szabályzat (14. Egyházi adminisztráció, VI. pont) alapján készültek; a hivatalos fájllal egyeztethetők.
- *
- * A munkanapló a lelkipásztoré: bárki, aki az adott gyülekezetet szerkesztheti, vezetheti. A törlés puha (papírkosár),
- * a tételek dátuma tetszőleges: a kifelejtett alkalom utólag is pótolható. Minden változás az audit naplóba kerül.
+ * A hivatalos munkafüzet három naplója (Szolgálati alkalmak, Katekézis, Családlátogatás), az évi „Adatlap” és a belőlük
+ * készülő Lelkészi jelentés. A munkanapló a lelkipásztoré: aki a gyülekezetet szerkesztheti, vezetheti. A törlés puha
+ * (papírkosár), a tételek dátuma tetszőleges: a kifelejtett alkalom utólag is pótolható. Minden változás az audit naplóba kerül.
  */
 
-const lista = (ev: number) => ({ gte: napDatum(`${ev}-01-01`), lte: napDatum(`${ev}-12-31`) });
 const egesz = z.number().int().min(0).max(1_000_000).nullish();
 const lejMezo = z.number().refine((n) => n >= 0 && n <= 10_000_000 && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, "nemnegatív, legfeljebb két tizedes").nullish();
+const szoveg = (max: number) => z.string().trim().max(max).nullish();
+const listabol = (lista: string[]) => z.string().refine((v) => lista.includes(v));
 
-const istMezok = {
+const szolgalatMezok = {
   datum: z.string().regex(isoNap),
-  ido: z.string().trim().max(20).nullish(),
-  alkalom: z.string().refine((k) => ALKALOM_KULCSOK.has(k)),
-  szolgalo: z.string().trim().max(200).nullish(),
-  hely: z.string().trim().max(200).nullish(),
-  igehely: z.string().trim().max(200).nullish(),
-  tema: z.string().trim().max(300).nullish(),
-  resztvevok: egesz,
-  urvacsorazok: egesz,
-  adomany: lejMezo,
-  megjegyzes: z.string().trim().max(500).nullish(),
+  jelleg: listabol(SZOLGALAT_JELLEGEK),
+  napszak: listabol(NAPSZAKOK).nullish(),
+  ferfi: egesz,
+  no: egesz,
+  bibliaolvasas: szoveg(200),
+  alapige: szoveg(200),
+  enek1: szoveg(60),
+  enek2: szoveg(60),
+  enek3: szoveg(60),
+  enek4: szoveg(60),
+  enek5: szoveg(60),
+  enek6: szoveg(60),
+  szolgalt: szoveg(200),
+  persely: lejMezo,
+  megjegyzes: szoveg(500),
 };
 const katMezok = {
   datum: z.string().regex(isoNap),
-  csoport: z.string().trim().min(1).max(200),
-  szolgalo: z.string().trim().max(200).nullish(),
-  tema: z.string().trim().max(300).nullish(),
-  jelenlevok: egesz,
-  megjegyzes: z.string().trim().max(500).nullish(),
+  jelleg: listabol(KATEKEZIS_JELLEGEK),
+  reszt: egesz,
+  tananyag: szoveg(300),
+  persely: lejMezo,
+  tartotta: szoveg(200),
+  megjegyzes: szoveg(500),
 };
 const csalMezok = {
   datum: z.string().regex(isoNap),
+  jelleg: listabol(LATOGATAS_JELLEGEK),
   csalad: z.string().trim().min(1).max(300),
   szemelyId: z.string().max(60).nullish(),
-  cim: z.string().trim().max(300).nullish(),
-  szolgalo: z.string().trim().max(200).nullish(),
-  cel: z.string().trim().max(500).nullish(),
-  megjegyzes: z.string().trim().max(500).nullish(),
+  cim: szoveg(300),
+  jelenVolt: szoveg(300),
+  jegyzet: szoveg(500),
 };
 
 function parseHiba(err: z.ZodError): string {
   const mezo = String(err.issues[0]?.path[0] ?? "");
-  const szoveg: Record<string, string> = {
+  const uzenet: Record<string, string> = {
     datum: "A dátum kötelező (ÉÉÉÉ-HH-NN)",
-    alkalom: "Az alkalom típusát a listából kell választani",
-    csoport: "A csoport / osztály megnevezése kötelező",
-    csalad: "A család / személy neve kötelező",
-    resztvevok: "A résztvevők száma 0 vagy annál nagyobb egész szám lehet",
-    urvacsorazok: "Az úrvacsorázók száma 0 vagy annál nagyobb egész szám lehet",
-    jelenlevok: "A jelenlévők száma 0 vagy annál nagyobb egész szám lehet",
-    adomany: "A perselypénz / adomány nemnegatív összeg lehet, legfeljebb két tizedessel",
+    jelleg: "A jelleget a listából kell választani",
+    napszak: "A napszak csak üres (de.), De.2, Du. vagy Du.2 lehet",
+    csalad: "A család neve kötelező",
+    ferfi: "A férfiak száma 0 vagy annál nagyobb egész szám lehet",
+    no: "A nők száma 0 vagy annál nagyobb egész szám lehet",
+    reszt: "A résztvevők száma 0 vagy annál nagyobb egész szám lehet",
+    persely: "A perselypénz nemnegatív összeg lehet, legfeljebb két tizedessel",
   };
-  return szoveg[mezo] ?? "Hibás adatok";
+  return uzenet[mezo] ?? "Hibás adatok";
 }
 
 const gyulEv = z.object({ gyulekezetId: z.string().min(1), ev: z.coerce.number().int().min(2000).max(2100) });
 
-/** Egy rész (istentisztelet / katekézis / családlátogatás) POST, PATCH és puha törlés végpontjai. */
+/** kérés -> adatbázis mezők (az `undefined` mezőket a Prisma nem módosítja) */
+const szov = (v: string | null | undefined) => (v === undefined ? undefined : nullaz(v));
+const penz = (v: number | null | undefined) => (v === undefined ? undefined : v === null ? null : baniba(v) / 100);
+const nap = (v: string | undefined) => (v === undefined ? undefined : napDatum(v));
+const lejBol = (v: unknown) => (v === null || v === undefined ? null : baniba(String(v)) / 100);
+
+/** Egy napló (szolgálati alkalmak / katekézis / családlátogatás) POST, PATCH és puha törlés végpontjai. */
 function reszVegpontok(
   app: FastifyInstance,
   utvonal: string,
@@ -107,7 +120,6 @@ function reszVegpontok(
     if (d.datum !== undefined && !ervenyesKonyvelesiNap(d.datum)) return reply.code(400).send({ error: "Érvénytelen dátum (2000 és 2100 között)" });
     const hiba = ellenorzes ? await ellenorzes(regi.gyulekezetId, d) : null;
     if (hiba) return reply.code(400).send({ error: hiba });
-    // az `undefined` mezőket a Prisma nem módosítja: csak a ténylegesen megkapott mezők változnak
     await modell.update({ where: { id }, data: adat(d) });
     return { ok: true };
   });
@@ -123,68 +135,142 @@ function reszVegpontok(
   });
 }
 
+/** A korábbi (a hivatalos munkafüzet előtti) mezők tartalma, hogy semmi ne tűnjön el a felületről és a nyomtatásból. */
+const regiMezok = (parok: [string, string | number | null][]) => {
+  const s = parok.filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${v}`);
+  return s.length ? s.join(" · ") : null;
+};
+
 export async function munkanaploRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAuth);
   nulSzuro(app);
-
-  app.get("/api/munkanaplo/alkalmak", async () => ({ alkalmak: ALKALMAK }));
 
   app.get("/api/munkanaplo", async (req, reply) => {
     const parsed = gyulEv.safeParse(req.query);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const { gyulekezetId, ev } = parsed.data;
     if (!(await gyulHozzaferes(req, reply, gyulekezetId, false))) return;
-    const where = { gyulekezetId, datum: lista(ev) };
+    const where = { gyulekezetId, datum: { gte: napDatum(`${ev}-01-01`), lte: napDatum(`${ev}-12-31`) } };
     const orderBy = [{ datum: "asc" as const }, { createdAt: "asc" as const }];
-    const [ist, kat, csal] = await Promise.all([
+    const [sz, kat, lat, naplo] = await Promise.all([
       prisma.munkanaploIstentisztelet.findMany({ where, orderBy }),
       prisma.munkanaploKatekezis.findMany({ where, orderBy }),
       prisma.munkanaploCsaladlatogatas.findMany({ where, orderBy }),
+      naploBetolt(gyulekezetId, 2100),
     ]);
-    // az évek listája mindhárom részből (hogy az évválasztó a valós adatokat tükrözze)
-    const evekLista = new Set<number>();
-    for (const sorok of await Promise.all([
-      prisma.munkanaploIstentisztelet.findMany({ where: { gyulekezetId }, select: { datum: true } }),
-      prisma.munkanaploKatekezis.findMany({ where: { gyulekezetId }, select: { datum: true } }),
-      prisma.munkanaploCsaladlatogatas.findMany({ where: { gyulekezetId }, select: { datum: true } }),
-    ])) for (const s of sorok) evekLista.add(s.datum.getUTCFullYear());
+    const evek = new Set([naplo.szolgalatok, naplo.katekezisek, naplo.latogatasok].flatMap((l) => l.map((s) => Number(s.datum.slice(0, 4)))));
 
-    const istDto = ist.map((s) => ({
-      id: s.id, datum: napSzoveg(s.datum), ido: s.ido, alkalom: s.alkalom, szolgalo: s.szolgalo, hely: s.hely, igehely: s.igehely, tema: s.tema,
-      resztvevok: s.resztvevok, urvacsorazok: s.urvacsorazok, adomany: s.adomany === null ? null : baniba(s.adomany) / 100, megjegyzes: s.megjegyzes,
-    }));
-    const katDto = kat.map((s) => ({ id: s.id, datum: napSzoveg(s.datum), csoport: s.csoport, szolgalo: s.szolgalo, tema: s.tema, jelenlevok: s.jelenlevok, megjegyzes: s.megjegyzes }));
-    const csalDto = csal.map((s) => ({ id: s.id, datum: napSzoveg(s.datum), csalad: s.csalad, szemelyId: s.szemelyId, cim: s.cim, szolgalo: s.szolgalo, cel: s.cel, megjegyzes: s.megjegyzes }));
-    const o = evesOsszesito(
+    // a sorszám évente 1-től indul, dátum szerinti sorrendben
+    return {
       ev,
-      istDto.map((s) => ({ datum: s.datum, alkalom: s.alkalom, resztvevok: s.resztvevok, urvacsorazok: s.urvacsorazok, adomanyBani: s.adomany === null ? null : baniba(s.adomany) })),
-      katDto.map((s) => ({ datum: s.datum, csoport: s.csoport, jelenlevok: s.jelenlevok })),
-      csalDto.map((s) => ({ datum: s.datum, csalad: s.csalad })),
-    );
-    return { ev, evek: [...evekLista].sort((a, b) => b - a), istentiszteletek: istDto, katekezisek: katDto, csaladlatogatasok: csalDto, osszesito: o };
+      evek: [...evek].sort((a, b) => b - a),
+      szolgalatok: sz.map((s, i) => ({
+        id: s.id, sorszam: i + 1, datum: napSzoveg(s.datum), jelleg: s.alkalom, napszak: s.napszak ?? "", ferfi: s.ferfi, no: s.no,
+        bibliaolvasas: s.bibliaolvasas, alapige: s.igehely, enek1: s.enek1, enek2: s.enek2, enek3: s.enek3, enek4: s.enek4, enek5: s.enek5, enek6: s.enek6,
+        szolgalt: s.szolgalo, persely: lejBol(s.adomany), megjegyzes: s.megjegyzes,
+        regi: regiMezok([
+          ["idő", s.ido], ["hely", s.hely], ["téma", s.tema],
+          ["résztvevők", s.ferfi === null && s.no === null ? s.resztvevok : null], ["úrvacsorázók", s.urvacsorazok],
+        ]),
+      })),
+      katekezisek: kat.map((s, i) => ({
+        id: s.id, sorszam: i + 1, datum: napSzoveg(s.datum), jelleg: s.csoport, reszt: s.jelenlevok, tananyag: s.tema, persely: lejBol(s.adomany),
+        tartotta: s.szolgalo, megjegyzes: s.megjegyzes,
+      })),
+      latogatasok: lat.map((s, i) => ({
+        id: s.id, sorszam: i + 1, datum: napSzoveg(s.datum), jelleg: s.jelleg, csalad: s.csalad, szemelyId: s.szemelyId, cim: s.cim,
+        jelenVolt: s.jelenVolt, jegyzet: s.megjegyzes, regi: regiMezok([["látogató", s.szolgalo], ["cél", s.cel]]),
+      })),
+      statisztika: tipusStatisztika(ev, naplo.szolgalatok),
+      listak: { szolgalat: SZOLGALAT_JELLEGEK, napszak: NAPSZAKOK, katekezis: KATEKEZIS_JELLEGEK, latogatas: LATOGATAS_JELLEGEK },
+    };
   });
 
-  reszVegpontok(app, "istentisztelet", "munkanaploIstentisztelet", istMezok, (d) => ({
-    datum: d.datum === undefined ? undefined : napDatum(d.datum),
-    ido: d.ido === undefined ? undefined : nullaz(d.ido),
-    alkalom: d.alkalom,
-    szolgalo: d.szolgalo === undefined ? undefined : nullaz(d.szolgalo),
-    hely: d.hely === undefined ? undefined : nullaz(d.hely),
-    igehely: d.igehely === undefined ? undefined : nullaz(d.igehely),
-    tema: d.tema === undefined ? undefined : nullaz(d.tema),
-    resztvevok: d.resztvevok,
-    urvacsorazok: d.urvacsorazok,
-    adomany: d.adomany === undefined ? undefined : d.adomany === null ? null : baniba(d.adomany) / 100,
-    megjegyzes: d.megjegyzes === undefined ? undefined : nullaz(d.megjegyzes),
+  /** A lelkészi jelentés egy évre: az Adatlap mezői (kézi / automatikus) és a származtatott értékek. */
+  app.get("/api/munkanaplo/jelentes", async (req, reply) => {
+    const parsed = gyulEv.safeParse(req.query);
+    if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+    const { gyulekezetId, ev } = parsed.data;
+    if (!(await gyulHozzaferes(req, reply, gyulekezetId, false))) return;
+    const utolso = (await jelentesLanc(gyulekezetId, ev)).at(-1)!;
+    return { ...utolso, szarmaztatott: szarmaztat(utolso.ertekek), fejezetek: FEJEZETEK, meghatarozasok: JELENTES_MEZOK };
+  });
+
+  /** A többéves összesítő (a munkafüzet „Összesítő” oszlopa), legfeljebb 10 évre. */
+  app.get("/api/munkanaplo/osszesito", async (req, reply) => {
+    const parsed = z
+      .object({ gyulekezetId: z.string().min(1), tol: z.coerce.number().int().min(2000).max(2100), ig: z.coerce.number().int().min(2000).max(2100) })
+      .safeParse(req.query);
+    if (!parsed.success || parsed.data.tol > parsed.data.ig || parsed.data.ig - parsed.data.tol > 9) {
+      return reply.code(400).send({ error: "Az összesítő legfeljebb 10 egymást követő évre kérhető" });
+    }
+    const { gyulekezetId, tol, ig } = parsed.data;
+    if (!(await gyulHozzaferes(req, reply, gyulekezetId, false))) return;
+    const lanc = (await jelentesLanc(gyulekezetId, ig, tol)).filter((e) => e.ev >= tol);
+    const ertekek = osszesito(lanc.map((e) => e.ertekek));
+    return { tol, ig, ertekek, szarmaztatott: szarmaztat(ertekek) };
+  });
+
+  /** Az Adatlap kézi értékei: csak a küldött mezők változnak, `null` = vissza az automatikus értékre. */
+  app.patch("/api/munkanaplo/adatlap", async (req, reply) => {
+    const parsed = z
+      .object({ gyulekezetId: z.string().min(1), ev: z.number().int().min(2000).max(2100), valtozasok: z.record(z.unknown()) })
+      .safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+    const { gyulekezetId, ev, valtozasok } = parsed.data;
+    if (!(await gyulHozzaferes(req, reply, gyulekezetId, true))) return;
+
+    const tisztitott: [string, string | number | null][] = [];
+    for (const [kulcs, nyers] of Object.entries(valtozasok)) {
+      const mezo = MEZO_KULCS_SZERINT.get(kulcs);
+      if (!mezo) return reply.code(400).send({ error: "Ismeretlen mező" });
+      const r = mezoErtek(mezo, nyers);
+      if ("hiba" in r) return reply.code(400).send({ error: r.hiba });
+      tisztitott.push([kulcs, r.ertek]);
+    }
+    if (tisztitott.length === 0) return { ok: true };
+
+    // egymás után: két párhuzamos mentés ne írja felül egymás mezőit
+    await sorbanAllit(`adatlap:${gyulekezetId}:${ev}`, async () => {
+      const kulcs = { gyulekezetId_ev: { gyulekezetId, ev } };
+      const adatok = adatlapOlvas((await prisma.lelkesziAdatlap.findUnique({ where: kulcs }))?.adatok);
+      for (const [k, v] of tisztitott) {
+        if (v === null) delete adatok[k];
+        else adatok[k] = v;
+      }
+      const szovegkent = JSON.stringify(adatok);
+      await prisma.lelkesziAdatlap.upsert({ where: kulcs, create: { gyulekezetId, ev, adatok: szovegkent }, update: { adatok: szovegkent } });
+    });
+    return { ok: true };
+  });
+
+  reszVegpontok(app, "istentisztelet", "munkanaploIstentisztelet", szolgalatMezok, (d) => ({
+    datum: nap(d.datum),
+    alkalom: d.jelleg,
+    napszak: szov(d.napszak),
+    ferfi: d.ferfi,
+    no: d.no,
+    bibliaolvasas: szov(d.bibliaolvasas),
+    igehely: szov(d.alapige),
+    enek1: szov(d.enek1),
+    enek2: szov(d.enek2),
+    enek3: szov(d.enek3),
+    enek4: szov(d.enek4),
+    enek5: szov(d.enek5),
+    enek6: szov(d.enek6),
+    szolgalo: szov(d.szolgalt),
+    adomany: penz(d.persely),
+    megjegyzes: szov(d.megjegyzes),
   }));
 
   reszVegpontok(app, "katekezis", "munkanaploKatekezis", katMezok, (d) => ({
-    datum: d.datum === undefined ? undefined : napDatum(d.datum),
-    csoport: d.csoport,
-    szolgalo: d.szolgalo === undefined ? undefined : nullaz(d.szolgalo),
-    tema: d.tema === undefined ? undefined : nullaz(d.tema),
-    jelenlevok: d.jelenlevok,
-    megjegyzes: d.megjegyzes === undefined ? undefined : nullaz(d.megjegyzes),
+    datum: nap(d.datum),
+    csoport: d.jelleg,
+    jelenlevok: d.reszt,
+    tema: szov(d.tananyag),
+    adomany: penz(d.persely),
+    szolgalo: szov(d.tartotta),
+    megjegyzes: szov(d.megjegyzes),
   }));
 
   reszVegpontok(
@@ -193,13 +279,13 @@ export async function munkanaploRoutes(app: FastifyInstance) {
     "munkanaploCsaladlatogatas",
     csalMezok,
     (d) => ({
-      datum: d.datum === undefined ? undefined : napDatum(d.datum),
+      datum: nap(d.datum),
+      jelleg: d.jelleg,
       csalad: d.csalad,
-      szemelyId: d.szemelyId === undefined ? undefined : nullaz(d.szemelyId),
-      cim: d.cim === undefined ? undefined : nullaz(d.cim),
-      szolgalo: d.szolgalo === undefined ? undefined : nullaz(d.szolgalo),
-      cel: d.cel === undefined ? undefined : nullaz(d.cel),
-      megjegyzes: d.megjegyzes === undefined ? undefined : nullaz(d.megjegyzes),
+      szemelyId: szov(d.szemelyId),
+      cim: szov(d.cim),
+      jelenVolt: szov(d.jelenVolt),
+      megjegyzes: szov(d.jegyzet),
     }),
     // a nyilvántartásból választott személynek ugyanahhoz a gyülekezethez kell tartoznia (szabad szöveg is megengedett)
     async (gyulekezetId, d) => {

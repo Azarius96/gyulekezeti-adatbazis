@@ -195,7 +195,7 @@ export function HouseholdDetail() {
                   </span>
                 )}
                 {m.reszbenFizetett && (
-                  <span style={{ color: "#ffb340", fontWeight: 700, fontSize: "var(--font-size-sm)" }}>
+                  <span style={{ color: "var(--color-accent)", fontWeight: 700, fontSize: "var(--font-size-sm)" }}>
                     {" "}
                     · {reszfizetesSzoveg(m.idenFizetett, m.egyhazfenntarto.esedekesOsszeg, m.idenHianyzo)}
                   </span>
@@ -225,7 +225,7 @@ export function HouseholdDetail() {
                 </span>
               )}
               {!m.person.elhunyt && !canEdit && m.reszbenFizetett && (
-                <span className="badge-sm" style={{ borderColor: "#ffb340", color: "#ffb340" }}>
+                <span className="badge-sm" style={{ borderColor: "var(--color-accent)", color: "var(--color-accent)" }}>
                   Részben fizetve
                 </span>
               )}
@@ -255,6 +255,7 @@ export function HouseholdDetail() {
             setUjTag(false);
             load();
           }}
+          onFelveve={load}
         />
       )}
     </div>

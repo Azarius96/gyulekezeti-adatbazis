@@ -3,7 +3,8 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { PageLoader } from "../components/Loading";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
-import { usePaymentSession } from "../context/PaymentSessionContext";
+import { usePaymentSession, type BefizetesValasz } from "../context/PaymentSessionContext";
+import { nyugtaFelirat, type NyugtaJel } from "../lib/nyugta";
 import { CsaladBlokk, SzemelyCsempe } from "../components/CsaladBlokk";
 import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
 import { Csoport } from "../components/Csoport";
@@ -23,6 +24,7 @@ import { useMindenGyulekezet } from "../components/GyulekezetSelect";
 import { AddBurialForm, useCemeteries } from "../components/AddBurialForm";
 import { szemelyNev } from "../lib/nev";
 import { cimkeEv, useHaztartasTagjai } from "../components/SzemelyValaszto";
+import { maiNap } from "../lib/datum";
 
 const tisztsegLabels: Record<string, string> = {
   PRESBITER: "Presbiter",
@@ -74,7 +76,7 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
   const [koltozott, setKoltozott] = useState(false);
   const [kilepesFajta, setKilepesFajta] = useState<KilepesFajta>("ELKOLTOZES");
   const [celEgyhaz, setCelEgyhaz] = useState("");
-  const [koltozesDatum, setKoltozesDatum] = useState(new Date().toISOString().slice(0, 10));
+  const [koltozesDatum, setKoltozesDatum] = useState(maiNap());
   const tobbiTag = Math.max(0, (aktivTagsag?.household._count?.members ?? 1) - 1);
   const [egeszHaztartas, setEgeszHaztartas] = useState(true);
   const cimValtozott =
@@ -1264,7 +1266,7 @@ function DeleteFamilyLinkButton({ linkId, onDone }: { linkId: string; onDone: ()
 }
 
 function PayOffOpeningDebtButton({ personId, nev, osszeg, onDone }: { personId: string; nev: string; osszeg: number; onDone: () => void }) {
-  const { record } = usePaymentSession();
+  const { record, munkamenet } = usePaymentSession();
   const [open, setOpen] = useState(false);
   const [fizetettOsszeg, setFizetettOsszeg] = useState(String(osszeg));
   const [saving, setSaving] = useState(false);
@@ -1279,12 +1281,11 @@ function PayOffOpeningDebtButton({ personId, nev, osszeg, onDone }: { personId: 
     setSaving(true);
     setError(null);
     try {
-      const remaining = Math.max(0, osszeg - paid);
-      await api.put(`/api/persons/${personId}`, { nyitoTartozas: remaining });
-      record({ personId, nev, kind: "dues", ev: null, osszeg: paid });
+      const valasz = await api.post<BefizetesValasz>(`/api/persons/${personId}/nyito-befizetes`, { osszeg: paid, munkamenet });
+      record({ personId, nev, kind: "dues", ev: null, osszeg: paid, valasz });
       onDone();
-    } catch {
-      setError("Nem sikerült rögzíteni a kifizetést");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Nem sikerült rögzíteni a kifizetést");
       setSaving(false);
     }
   }
@@ -1319,6 +1320,50 @@ function PayOffOpeningDebtButton({ personId, nev, osszeg, onDone }: { personId: 
   );
 }
 
+/** A korábbi (nyitó) tartozás törlesztései; a tévesen rögzített visszavonható (a tartozás visszaáll). */
+function NyitoBefizetesek({ befizetesek, canEdit, onChanged }: { befizetesek: NonNullable<PersonDetailType["nyitoBefizetesek"]>; canEdit: boolean; onChanged: () => void }) {
+  const { removeBefizetes } = usePaymentSession();
+  const [hiba, setHiba] = useState<string | null>(null);
+  if (befizetesek.length === 0) return null;
+
+  async function visszavon(id: string, osszeg: number) {
+    if (!window.confirm(`Visszavonja a ${osszeg} lej törlesztést? A korábbi tartozás visszaáll, és a könyvelésből is kikerül.`)) return;
+    try {
+      await api.delete(`/api/nyito-befizetesek/${id}`);
+      setHiba(null);
+      removeBefizetes(id);
+      onChanged();
+    } catch (err) {
+      setHiba(err instanceof Error ? err.message : "A visszavonás nem sikerült");
+    }
+  }
+
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      {befizetesek.map((b) => (
+        <div key={b.id} className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+          <span>
+            Korábbi tartozás törlesztése
+            <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+              {nyugtaFelirat(b.nyugta) ? `${nyugtaFelirat(b.nyugta)} · ` : ""}
+              {new Date(b.datum).toLocaleDateString("hu-HU")}
+            </div>
+          </span>
+          <div className="row" style={{ alignItems: "center" }}>
+            <strong>{b.osszeg} lej</strong>
+            {canEdit && (
+              <button className="btn btn-secondary btn-sm" onClick={() => void visszavon(b.id, b.osszeg)}>
+                Visszavonás
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+      {hiba && <span style={{ color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>{hiba}</span>}
+    </div>
+  );
+}
+
 function formatTimestamp(iso: string): string {
   const d = new Date(iso);
   return d.toLocaleDateString("hu-HU") + " " + d.toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit" });
@@ -1332,6 +1377,7 @@ function EditablePaymentRow({
   kind,
   createdAt,
   updatedAt,
+  nyugta,
   onChanged,
   canEdit,
 }: {
@@ -1342,9 +1388,12 @@ function EditablePaymentRow({
   kind: "dues" | "donation";
   createdAt: string;
   updatedAt: string;
+  nyugta?: NyugtaJel | null;
   onChanged: () => void;
   canEdit: boolean;
 }) {
+  const { frissit, removeBefizetes } = usePaymentSession();
+  const [hiba, setHiba] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [evVal, setEvVal] = useState(String(ev));
   const [osszegVal, setOsszegVal] = useState(osszeg);
@@ -1362,15 +1411,24 @@ function EditablePaymentRow({
         [kind === "dues" ? "megjegyzes" : "celja"]: megjegyzesVal.trim() || null,
       });
       setEditing(false);
+      setHiba(null);
       onChanged();
+      frissit();
+    } catch (err) {
+      setHiba(err instanceof Error ? err.message : "A mentés nem sikerült");
     } finally {
       setSaving(false);
     }
   }
 
   async function remove() {
-    await api.delete(`${base}/${id}`);
-    onChanged();
+    try {
+      await api.delete(`${base}/${id}`);
+      removeBefizetes(id);
+      onChanged();
+    } catch (err) {
+      setHiba(err instanceof Error ? err.message : "A törlés nem sikerült");
+    }
   }
 
   if (editing) {
@@ -1390,6 +1448,7 @@ function EditablePaymentRow({
         <button className="btn btn-secondary btn-sm" onClick={() => setEditing(false)}>
           Mégse
         </button>
+        {hiba && <span style={{ color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>{hiba}</span>}
       </div>
     );
   }
@@ -1402,9 +1461,11 @@ function EditablePaymentRow({
         {ev}
         {extra ? ` — ${extra}` : ""}
         <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
+          {nyugtaFelirat(nyugta) ? `${nyugtaFelirat(nyugta)} · ` : ""}
           Rögzítve: {formatTimestamp(createdAt)}
           {edited ? ` · módosítva: ${formatTimestamp(updatedAt)}` : ""}
         </div>
+        {hiba && <div style={{ color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>{hiba}</div>}
       </span>
       <div className="row" style={{ alignItems: "center" }}>
         <strong>{osszeg} lej</strong>
@@ -1550,28 +1611,33 @@ function QuickPaymentForm({
   defaultEv?: number;
   onAdded: () => void;
 }) {
-  const { record } = usePaymentSession();
+  const { record, munkamenet } = usePaymentSession();
   const [open, setOpen] = useState(false);
   const [ev, setEv] = useState(String(new Date().getFullYear()));
   const [osszeg, setOsszeg] = useState(kind === "dues" && defaultOsszeg !== null ? String(defaultOsszeg) : "");
   const [megjegyzes, setMegjegyzes] = useState("");
   const [saving, setSaving] = useState(false);
+  const [hiba, setHiba] = useState<string | null>(null);
 
   async function handleSave() {
     if (!osszeg) return;
     setSaving(true);
     try {
-      await api.post(kind === "dues" ? "/api/dues-payments" : "/api/donations", {
+      const valasz = await api.post<BefizetesValasz>(kind === "dues" ? "/api/dues-payments" : "/api/donations", {
         personId,
         ev: Number(ev),
         osszeg: Number(osszeg),
         [kind === "dues" ? "megjegyzes" : "celja"]: megjegyzes.trim() || null,
+        munkamenet,
       });
-      record({ personId, nev, kind, ev: Number(ev), osszeg: Number(osszeg) });
+      record({ personId, nev, kind, ev: Number(ev), osszeg: Number(osszeg), valasz });
       setOsszeg("");
       setMegjegyzes("");
       setOpen(false);
+      setHiba(null);
       onAdded();
+    } catch (err) {
+      setHiba(err instanceof Error ? err.message : "Nem sikerült rögzíteni");
     } finally {
       setSaving(false);
     }
@@ -1616,6 +1682,7 @@ function QuickPaymentForm({
       <button className="btn btn-secondary" type="button" onClick={() => setOpen(false)}>
         Mégse
       </button>
+      {hiba && <span style={{ color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>{hiba}</span>}
     </div>
   );
 }
@@ -1714,9 +1781,9 @@ function KoltozesekLista({ person }: { person: PersonDetailType }) {
 /** Egy áttekintő sor: a címke után az adatok, szükség szerint több sorba tördelve. */
 function Sor({ cim, children }: { cim: string; children: ReactNode }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "190px minmax(0, 1fr)", gap: "4px 16px", padding: "8px 0", borderBottom: "1px solid var(--color-border)", alignItems: "baseline" }}>
+    <div className="cimkes-sor">
       <strong>{cim}</strong>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: "4px 16px" }}>{children}</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(190px, 100%), 1fr))", gap: "4px 16px" }}>{children}</div>
     </div>
   );
 }
@@ -1777,7 +1844,7 @@ function MovedAwayBanner({ person, canEdit, onChanged }: { person: PersonDetailT
       className="card stack"
       style={{ gap: 6, background: "rgba(255, 159, 10, 0.14)", border: "1px solid rgba(255, 159, 10, 0.5)" }}
     >
-      <strong style={{ color: "#ffb340" }}>{KILEPES_FELIRAT[move?.fajta ?? "ELKOLTOZES"]} tag</strong>
+      <strong style={{ color: "var(--color-accent)" }}>{KILEPES_FELIRAT[move?.fajta ?? "ELKOLTOZES"]} tag</strong>
       <div style={{ fontSize: "var(--font-size-sm)" }}>A költözés adatai az Anyakönyvi adatok között, a Költözések sorban láthatók. Nem szerepel a statisztikában és a tartozók között.</div>
       {canEdit && (
         <div>
@@ -1806,7 +1873,7 @@ function MoveAwayForm({
   const [celGyulekezetId, setCelGyulekezetId] = useState("");
   const [ujCim, setUjCim] = useState("");
   const [indoklas, setIndoklas] = useState("");
-  const [kezdemenyezve, setKezdemenyezve] = useState(new Date().toISOString().slice(0, 10));
+  const [kezdemenyezve, setKezdemenyezve] = useState(maiNap());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -1920,7 +1987,7 @@ function MoveAwayForm({
   );
 }
 
-interface KapottAjandek { occasionId: string; nev: string; datum: string; ev: number; onresz: number; igenyelt: boolean; fizetett: boolean; fizetettOsszeg: number | null }
+interface KapottAjandek { occasionId: string; nev: string; datum: string; ev: number; onresz: number; igenyelt: boolean; fizetett: boolean; fizetettOsszeg: number | null; nyugta?: NyugtaJel | null }
 
 /** A személy kapott ajándékai (a Pénzügyek → Adományok és ajándékok kijelölései alapján): év, alkalom, igényelt / fizetett. Ha nincs, nem jelenik meg. */
 function KapottAjandekok({ personId }: { personId: string }) {
@@ -1940,7 +2007,10 @@ function KapottAjandekok({ personId }: { personId: string }) {
           <span>{a.nev}</span>
           <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{new Date(a.datum).toLocaleDateString("hu-HU")}</span>
           {a.fizetett ? (
-            <span className="badge">fizetett{a.fizetettOsszeg !== null ? `: ${a.fizetettOsszeg} lej` : ""}</span>
+            <>
+              <span className="badge">fizetett{a.fizetettOsszeg !== null ? `: ${a.fizetettOsszeg} lej` : ""}</span>
+              {nyugtaFelirat(a.nyugta) && <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{nyugtaFelirat(a.nyugta)}</span>}
+            </>
           ) : a.igenyelt ? (
             <span className="badge">igényelt</span>
           ) : null}
@@ -2003,18 +2073,18 @@ export function PersonDetail() {
       ? null
       : person.tartozasOsszeg > 0.01
         ? person.tobbEveElmaradt
-          ? { szoveg: `⚠ Fizetés rendezetlen: ${tartozasSzoveg(person.tartozasOsszeg, person.tartozasEvek)}`, bg: "rgba(255, 69, 58, 0.18)", fg: "#ff7a70" }
+          ? { szoveg: `⚠ Fizetés rendezetlen: ${tartozasSzoveg(person.tartozasOsszeg, person.tartozasEvek)}`, bg: "rgba(255, 69, 58, 0.18)", fg: "var(--color-danger)" }
           : person.reszbenFizetett
             ? {
                 szoveg: `Csak részben fizetett: ${person.idenFizetett} / ${person.egyhazfenntarto.esedekesOsszeg} lej — hátralék: ${person.idenHianyzo} lej`,
                 bg: "rgba(255, 159, 10, 0.16)",
-                fg: "#ffb340",
+                fg: "var(--color-accent)",
               }
-            : { szoveg: `Fizetés rendezetlen: ${tartozasSzoveg(person.tartozasOsszeg, person.tartozasEvek)}`, bg: "rgba(255, 159, 10, 0.16)", fg: "#ffb340" }
+            : { szoveg: `Fizetés rendezetlen: ${tartozasSzoveg(person.tartozasOsszeg, person.tartozasEvek)}`, bg: "rgba(255, 159, 10, 0.16)", fg: "var(--color-accent)" }
         : person.egyhazfenntarto.mentes
-          ? { szoveg: person.egyhazfenntarto.felmentve ? "Felmentve az idei egyházfenntartó alól" : "Mentes az egyházfenntartó alól", bg: "rgba(52, 199, 89, 0.12)", fg: "#3dd873" }
+          ? { szoveg: person.egyhazfenntarto.felmentve ? "Felmentve az idei egyházfenntartó alól" : "Mentes az egyházfenntartó alól", bg: "rgba(52, 199, 89, 0.12)", fg: "var(--color-success)" }
           : (person.egyhazfenntarto.esedekesOsszeg ?? 0) > 0
-            ? { szoveg: "✓ Fizetés rendezve", bg: "rgba(52, 199, 89, 0.16)", fg: "#3dd873" }
+            ? { szoveg: "✓ Fizetés rendezve", bg: "rgba(52, 199, 89, 0.16)", fg: "var(--color-success)" }
             : null;
   // Évenkénti csoportosítás: a részfizetések összeadva; részben fizetett évnél a hátralékkal együtt jelezzük.
   const evCsoportok = (() => {
@@ -2094,7 +2164,8 @@ export function PersonDetail() {
                 display: "flex",
                 alignItems: "center",
                 gap: 12,
-                padding: "12px 16px",
+                flexWrap: "wrap",
+                padding: "10px 14px",
                 borderRadius: "var(--radius-sm)",
                 background: "var(--color-primary-light)",
                 border: "1.5px solid var(--color-primary)",
@@ -2102,7 +2173,7 @@ export function PersonDetail() {
                 color: "var(--color-text)",
               }}
             >
-              <IconMapPin style={{ width: 22, height: 22, color: "var(--color-primary)", flexShrink: 0 }} />
+              <IconMapPin style={{ width: 22, height: 22, color: "var(--color-primary-dark)", flexShrink: 0 }} />
               <span style={{ minWidth: 0 }}>
                 <span style={{ display: "block", fontSize: "var(--font-size-sm)", color: "var(--color-text-muted)" }}>Lakcím</span>
                 <strong style={{ fontSize: "var(--font-size-lg)" }}>
@@ -2111,7 +2182,7 @@ export function PersonDetail() {
                   {currentAddressMembership.household.address.emeletAjto ? `, ${currentAddressMembership.household.address.emeletAjto}` : ""}
                 </strong>
               </span>
-              <span style={{ marginLeft: "auto", color: "var(--color-primary)", fontWeight: 600, whiteSpace: "nowrap" }}>
+              <span style={{ marginLeft: "auto", color: "var(--color-primary-dark)", fontWeight: 600, whiteSpace: "nowrap" }}>
                 Ki lakik itt? →
               </span>
             </Link>
@@ -2226,6 +2297,7 @@ export function PersonDetail() {
                 </div>
               </div>
             )}
+            <NyitoBefizetesek befizetesek={person.nyitoBefizetesek ?? []} canEdit={canEdit} onChanged={load} />
             {person.duesPayments.length === 0 && <p style={{ color: "var(--color-text-muted)", margin: 0 }}>Nincs rögzített befizetés.</p>}
             {evCsoportok.map((g) => (
               <div key={g.ev} className="stack" style={{ gap: 8 }}>
@@ -2237,7 +2309,7 @@ export function PersonDetail() {
                       fontWeight: 600,
                       fontSize: "var(--font-size-sm)",
                       background: g.reszben ? "rgba(255, 159, 10, 0.16)" : "rgba(52, 199, 89, 0.12)",
-                      color: g.reszben ? "#ffb340" : "#3dd873",
+                      color: g.reszben ? "var(--color-accent)" : "var(--color-success)",
                     }}
                   >
                     {g.osszegzoSzoveg}
@@ -2251,6 +2323,7 @@ export function PersonDetail() {
                     osszeg={pay.osszeg}
                     kind="dues"
                     extra={pay.megjegyzes}
+                    nyugta={pay.nyugta}
                     createdAt={pay.createdAt}
                     updatedAt={pay.updatedAt}
                     onChanged={load}
@@ -2284,6 +2357,7 @@ export function PersonDetail() {
               ev={d.ev}
               osszeg={d.osszeg}
               extra={d.celja}
+              nyugta={d.nyugta}
               kind="donation"
               createdAt={d.createdAt}
               updatedAt={d.updatedAt}

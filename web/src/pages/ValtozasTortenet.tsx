@@ -36,6 +36,7 @@ const FIELD_LABELS: Record<string, string> = {
   vallasTipusManualis: "Vallástípus (kézi)", kertSzint: "Kért szint",
   celja: "Célja", fizetett: "Fizetett", fizetettOsszeg: "Befizetett összeg", igenyelt: "Igényelt", onresz: "Önrész",
   fajta: "Kilépés módja", celEgyhaz: "Másik egyház", telefon: "Telefonszám", foglalkozas: "Foglalkozás",
+  szam: "Nyugtaszám", kovetkezo: "Következő nyugtaszám", konyvelendo: "Könyvelendő", leiras: "Leírás",
 };
 
 /** A pénzösszeg a rekordból (befizetés, adomány, ajándék befizetése, sírhelymegváltás, sírhelyár): ha van, a sor fejlécében is látszik. */
@@ -60,7 +61,7 @@ function osszegInfo(item: AuditItem): string | null {
   return reszek.join(" · ");};
 
 // Technikai mezők, amiket sosem mutatunk a változás-listában.
-const HIDDEN_FIELDS = new Set(["id", "createdAt", "updatedAt", "deletedAt", "passwordHash"]);
+const HIDDEN_FIELDS = new Set(["id", "createdAt", "updatedAt", "deletedAt", "passwordHash", "munkamenet", "nevKezi", "megjegyzesKezi", "autoTorolve"]);
 
 const fieldLabel = (key: string) => FIELD_LABELS[key] ?? key;
 const isTechnical = (key: string) => HIDDEN_FIELDS.has(key) || /Id$/.test(key);
@@ -118,6 +119,10 @@ const ENTITY_LABELS: Record<string, string> = {
   MunkanaploIstentisztelet: "Munkanapló – istentisztelet",
   MunkanaploKatekezis: "Munkanapló – katekézis",
   MunkanaploCsaladlatogatas: "Munkanapló – családlátogatás",
+  LelkesziAdatlap: "Lelkészi jelentés – adatlap",
+  NyugtaSzamozas: "Nyugtaszámozás",
+  Nyugta: "Nyugta",
+  NyugtaTetel: "Nyugta befizetése",
 };
 
 const ACTION_LABELS: Record<string, { label: string; color: string }> = {

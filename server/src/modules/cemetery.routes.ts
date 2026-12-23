@@ -5,6 +5,8 @@ import { getAccessibleGyulekezetIds, canEditGyulekezet, isAdmin } from "../auth/
 import { requireAuth } from "../auth/plugin.js";
 import { applyWidowhoodCascade, endPositionsOnDeath } from "./family.js";
 import { szovegesSema, szovegesMezok } from "../lib/anyakonyvMezok.js";
+import { befizetesModosit, befizetesRogzit, befizetesTetel, befizetesTorol, nyugtaSzamok, nyugtaTranzakcio } from "./nyugtaKonyveles.js";
+import { munkamenetSema, munkamenetVagyUj } from "./nyugta.routes.js";
 
 /**
  * TEMETŐ MODUL
@@ -154,10 +156,18 @@ export async function cemeteryRoutes(app: FastifyInstance) {
         },
       },
     });
+    const szamok = await nyugtaSzamok("SIRHELY", cemeteries.flatMap((c) => c.parcellak.flatMap((p) => p.sirhelyek.flatMap((sh) => sh.purchases.map((v) => v.id)))));
     return cemeteries.map((c) => ({
       ...c,
       burials: c.burials.map(temetesEvekkel),
-      parcellak: c.parcellak.map((p) => ({ ...p, sirhelyek: p.sirhelyek.map((sh) => ({ ...sh, burials: sh.burials.map(temetesEvekkel) })) })),
+      parcellak: c.parcellak.map((p) => ({
+        ...p,
+        sirhelyek: p.sirhelyek.map((sh) => ({
+          ...sh,
+          burials: sh.burials.map(temetesEvekkel),
+          purchases: sh.purchases.map((v) => ({ ...v, nyugta: szamok.get(v.id) ?? null })),
+        })),
+      })),
     }));
   });
 
@@ -472,6 +482,7 @@ export async function cemeteryRoutes(app: FastifyInstance) {
       megvaltoPersonId: z.string().optional().nullable(),
       datuma: z.string(),
       osszeg: z.number().nonnegative().optional(),
+      munkamenet: munkamenetSema,
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
@@ -489,17 +500,23 @@ export async function cemeteryRoutes(app: FastifyInstance) {
     const lejarat = new Date(datuma);
     lejarat.setFullYear(lejarat.getFullYear() + ervenyessegEv);
 
-    const purchase = await prisma.gravePurchase.create({
-      data: {
-        sirhelyId: parsed.data.sirhelyId,
-        megvaltoNeve: parsed.data.megvaltoNeve,
-        megvaltoPersonId: parsed.data.megvaltoPersonId ?? null,
-        datuma,
-        osszeg,
-        lejarat,
-      },
+    return nyugtaTranzakcio(gyulekezetId, async (tx) => {
+      const purchase = await tx.gravePurchase.create({
+        data: {
+          sirhelyId: parsed.data.sirhelyId,
+          megvaltoNeve: parsed.data.megvaltoNeve,
+          megvaltoPersonId: parsed.data.megvaltoPersonId ?? null,
+          datuma,
+          osszeg,
+          lejarat,
+        },
+      });
+      const r = await befizetesRogzit(tx, {
+        gyulekezetId, tipus: "SIRHELY", hivatkozasId: purchase.id, osszeg, datum: datuma,
+        nev: parsed.data.megvaltoNeve, munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
+      });
+      return { ...purchase, hivatkozas: { tipus: "SIRHELY", id: purchase.id }, gyulekezetId, szamozas: r.szamozas, nyugta: r.nyugta, regi: r.regi };
     });
-    return purchase;
   });
 
   app.put("/api/temeto/grave-purchases/:id", async (req, reply) => {
@@ -519,7 +536,10 @@ export async function cemeteryRoutes(app: FastifyInstance) {
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
-    const purchase = await prisma.gravePurchase.update({
+    const konyvelt = await befizetesTetel("SIRHELY", id);
+    if (konyvelt && !canEditGyulekezet(user, konyvelt.gyulekezetId)) return reply.code(403).send({ error: "Nincs jogosultság" });
+    const purchase = await nyugtaTranzakcio(konyvelt?.gyulekezetId ?? existing.sirhely.parcella.cemetery.gyulekezetId, async (tx) => {
+      const uj = await tx.gravePurchase.update({
       where: { id },
       data: {
         ...(parsed.data.megvaltoNeve !== undefined ? { megvaltoNeve: parsed.data.megvaltoNeve } : {}),
@@ -528,6 +548,13 @@ export async function cemeteryRoutes(app: FastifyInstance) {
         ...(parsed.data.osszeg !== undefined ? { osszeg: parsed.data.osszeg } : {}),
         ...(parsed.data.lejarat !== undefined ? { lejarat: new Date(parsed.data.lejarat) } : {}),
       },
+      });
+      await befizetesModosit(tx, "SIRHELY", id, {
+        osszeg: parsed.data.osszeg,
+        datum: parsed.data.datuma !== undefined ? uj.datuma ?? undefined : undefined,
+        nev: parsed.data.megvaltoNeve,
+      });
+      return uj;
     });
     return purchase;
   });
@@ -540,7 +567,12 @@ export async function cemeteryRoutes(app: FastifyInstance) {
     if (!isAdmin(user) && !canEditGyulekezet(user, existing.sirhely.parcella.cemetery.gyulekezetId)) {
       return reply.code(403).send({ error: "Nincs jogosultság" });
     }
-    await prisma.gravePurchase.update({ where: { id }, data: { deletedAt: new Date() } });
+    const konyvelt = await befizetesTetel("SIRHELY", id);
+    if (konyvelt && !canEditGyulekezet(user, konyvelt.gyulekezetId)) return reply.code(403).send({ error: "Nincs jogosultság" });
+    await nyugtaTranzakcio(konyvelt?.gyulekezetId ?? existing.sirhely.parcella.cemetery.gyulekezetId, async (tx) => {
+      await tx.gravePurchase.update({ where: { id }, data: { deletedAt: new Date() } });
+      await befizetesTorol(tx, "SIRHELY", id);
+    });
     return { ok: true };
   });
 }

@@ -95,7 +95,7 @@ async function regotaNemFizetok(gyulekezetId: string, ev: number): Promise<numbe
  * követve, ezeket a felület üresen hagyott, kézzel kitöltendő mezőkként kínálja fel - amit tudunk,
  * azt kiszámoljuk, amit nem, azt nem találjuk ki.
  */
-async function computeLelekszamAdatok(gyulekezetId: string, ev: number) {
+export async function computeLelekszamAdatok(gyulekezetId: string, ev: number) {
   const evKezdete = new Date(ev, 0, 1);
   const evVege = new Date(ev, 11, 31, 23, 59, 59);
   const elozoEvVege = new Date(ev - 1, 11, 31, 23, 59, 59);
@@ -205,6 +205,9 @@ async function computeLelekszamAdatok(gyulekezetId: string, ev: number) {
   let csaladokVegyesKezi = 0; // ebből a lelkész által kézzel megadott
   let csaladokOzvegy = 0;
   let csaladokEgyedulallo = 0;
+  // A lelkészi jelentés 22. pontja: a négy csoport összege a családok száma, ezért itt minden család pontosan egy csoportba kerül
+  // (az egyszemélyes özvegy / 30 év feletti nőtlen, hajadon háztartás nem számít még egyező vagy vegyes vallásúnak is).
+  const kizarolagos = { egyezo: 0, vegyes: 0, ozvegy: 0, egyedulallo: 0 };
   for (const h of households) {
     const besorolas = csaladVallasBesorolas(h.vallasTipusManualis, h.members.map((m) => m.person), { nevekbol });
     if (besorolas.tipus === "EGYEZO") csaladokEgyezoVallasu++;
@@ -215,11 +218,19 @@ async function computeLelekszamAdatok(gyulekezetId: string, ev: number) {
     }
 
     const eloHaztartasTagok = h.members.filter((m) => !m.person.elhunyt);
+    let egyedul: "ozvegy" | "egyedulallo" | null = null;
     if (eloHaztartasTagok.length === 1) {
       const p = eloHaztartasTagok[0].person;
-      if (p.csaladiAllapot === "OZVEGY") csaladokOzvegy++;
-      if (p.csaladiAllapot === "NOTLEN_HAJADON" && p.szuletesiDatum && ageOn(p.szuletesiDatum, evVege) >= 30) csaladokEgyedulallo++;
+      if (p.csaladiAllapot === "OZVEGY") {
+        csaladokOzvegy++;
+        egyedul = "ozvegy";
+      }
+      if (p.csaladiAllapot === "NOTLEN_HAJADON" && p.szuletesiDatum && ageOn(p.szuletesiDatum, evVege) >= 30) {
+        csaladokEgyedulallo++;
+        egyedul = "egyedulallo";
+      }
     }
+    if (eloHaztartasTagok.length > 0) kizarolagos[egyedul ?? (besorolas.tipus === "EGYEZO" ? "egyezo" : "vegyes")]++;
   }
 
   let hazassagEgyezoVallasu = 0;
@@ -247,6 +258,7 @@ async function computeLelekszamAdatok(gyulekezetId: string, ev: number) {
     csaladokVegyesKezi,
     csaladokOzvegy,
     csaladokEgyedulallo,
+    jelentesCsaladok: kizarolagos,
     hazassagokSzama: hazassagok.length,
     hazassagEgyezoVallasu,
     hazassagNemEgyezoVallasu,

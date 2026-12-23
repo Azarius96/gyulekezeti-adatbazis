@@ -5,12 +5,13 @@ import { Osszecsukhato, Uzenet } from "../../components/ui/Modul";
 import { IconInfo } from "../../components/icons";
 import { HONAPOK, tetelCsoportok, useFejlec, type EvAdat, type Tabla } from "./common";
 import { csoportNaploNyomtat, extrasDeCont, foKonyv, kasszakonyvNap, kiadasosNapok, kiseroivNap, szamlaNaplo, type CsoportSor } from "./nyomtatvanyok";
+import { maiNap } from "../../lib/datum";
 
 /** Nyomtatási központ: a hivatalos könyvelési lapok a felvitt tételekből. */
 export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, adat, tabla }: { gyulekezetId: string; gyulekezetNev: string; ev: number; adat: EvAdat; tabla: Tabla }) {
   const fejlec = useFejlec(gyulekezetId);
   const kassza = adat.szamlak.find((s) => s.tipus === "KASSZA");
-  const ma = new Date().toISOString().slice(0, 10);
+  const ma = maiNap();
   const [nap, setNap] = useState(ma.startsWith(String(ev)) ? ma : `${ev}-01-01`);
   const [naploSzamla, setNaploSzamla] = useState(kassza?.id ?? adat.szamlak[0]?.id ?? "");
   const [naploHonap, setNaploHonap] = useState<string>("ev");

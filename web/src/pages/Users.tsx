@@ -5,6 +5,8 @@ import { api } from "../lib/api";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
 import type { UserRoleEntry } from "../lib/types";
 import { TovabbkepzesSzekcio, Tovabbkepzesek } from "./Tovabbkepzesek";
+import { TabSav } from "../components/ui/Modul";
+import { maiNap } from "../lib/datum";
 
 interface UserRow {
   id: string;
@@ -121,14 +123,12 @@ export function Users() {
               </button>
             )}
           </div>
-          <div className="row">
-            <button className={tab === "felhasznalok" ? "btn" : "btn btn-secondary"} onClick={() => setTab("felhasznalok")}>
-              Felhasználók
-            </button>
-            <button className={tab === "tovabbkepzesek" ? "btn" : "btn btn-secondary"} onClick={() => setTab("tovabbkepzesek")}>
-              Lelkészek továbbképzése
-            </button>
-          </div>
+          <TabSav
+            fulek={[{ id: "felhasznalok", cim: "Felhasználók" }, { id: "tovabbkepzesek", cim: "Lelkészek továbbképzése" }] as const}
+            ful={tab}
+            setFul={setTab}
+            cimke="Felhasználók"
+          />
         </>
       )}
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
@@ -354,7 +354,7 @@ function addMonths(dateStr: string, months: number): string {
 }
 
 function PaymentEditor({ user, onChanged }: { user: UserRow; onChanged: () => void }) {
-  const [paidAt, setPaidAt] = useState(toDateInputValue(user.paymentPaidAt) || new Date().toISOString().slice(0, 10));
+  const [paidAt, setPaidAt] = useState(toDateInputValue(user.paymentPaidAt) || maiNap());
   const [validUntil, setValidUntil] = useState(toDateInputValue(user.paymentValidUntil));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

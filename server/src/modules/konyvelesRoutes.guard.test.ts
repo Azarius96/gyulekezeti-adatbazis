@@ -27,11 +27,12 @@ test("könyvelés: a groupBy a papírkosárban lévő tételeket kizárja", () =
   assert.match(m![0], /deletedAt: null/);
 });
 
-test("könyvelés: a dátumokat valódi naptári napra ellenőrzi, az összeget legalább 1 banira", () => {
+// a tételeknél az Excelhez hasonlóan negatív és 0 összeg is könyvelhető; az átvezetés (POST és PATCH) legalább 1 bani
+test("könyvelés: a dátumokat valódi naptári napra ellenőrzi, az átvezetés összegét legalább 1 banira", () => {
   assert.ok((src.match(/ervenyesKonyvelesiNap\(d\.datum\)/g) ?? []).length >= 3, "tétel POST, PATCH, átvezetés");
   assert.match(src, /ervenyesNap\(d\.gyulesDatuma\)/);
   assert.match(src, /ervenyesNap\(tol\) \|\| !ervenyesNap\(ig\)/);
-  assert.ok((src.match(/osszegHiba\(/g) ?? []).length >= 3);
+  assert.ok((src.match(/osszegHiba\(/g) ?? []).length >= 2, "átvezetés POST és PATCH");
 });
 
 test("könyvelés és iktató: a NUL karaktert elutasítják (különben 500-as hiba az adatbázisból)", () => {

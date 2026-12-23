@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 /** A besorolás forrása: KEZI (a lelkész adta meg), VALLAS (rögzített vallások), NEV (román hangzású név), ALAP (nincs jele a vegyes vallásnak). */
 export type VallasForras = "KEZI" | "VALLAS" | "NEV" | "ALAP";
 
-const VEGYES_STILUS = { background: "rgba(255, 159, 10, 0.16)", color: "#ffb340", fontWeight: 600 } as const;
+const VEGYES_STILUS = { background: "rgba(255, 159, 10, 0.16)", color: "var(--color-accent)", fontWeight: 600 } as const;
 const EGYEZO_STILUS = { background: "rgba(150, 150, 150, 0.14)", color: "var(--color-text-muted)", fontWeight: 600 } as const;
 
 const FORRAS_FELIRAT: Record<VallasForras, string> = { KEZI: "kézi", VALLAS: "vallásból", NEV: "névből", ALAP: "automatikus" };

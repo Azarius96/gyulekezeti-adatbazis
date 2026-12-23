@@ -140,7 +140,7 @@ export const KEDVEZMENY_BG = "rgba(125, 122, 255, 0.2)";
 
 /** Mentesség = zöld, kedvezmény = indigó, egyébként nincs kiemelés. */
 export function duesColor(d: DuesResult): { bg: string; fg: string } | null {
-  if (d.mentes) return { bg: "rgba(52, 199, 89, 0.16)", fg: "#3dd873" };
+  if (d.mentes) return { bg: "rgba(52, 199, 89, 0.16)", fg: "var(--color-success)" };
   if (d.kedvezmenyes) return { bg: KEDVEZMENY_BG, fg: KEDVEZMENY_FG };
   return null;
 }
@@ -151,8 +151,8 @@ export function memberHighlight(
   tobbEveElmaradt: boolean,
   reszbenFizetett = false
 ): { bg: string; fg: string } | null {
-  if (tobbEveElmaradt) return { bg: "rgba(255, 69, 58, 0.18)", fg: "#ff7a70" };
-  if (reszbenFizetett) return { bg: "rgba(255, 159, 10, 0.16)", fg: "#ffb340" };
+  if (tobbEveElmaradt) return { bg: "rgba(255, 69, 58, 0.18)", fg: "var(--color-danger)" };
+  if (reszbenFizetett) return { bg: "rgba(255, 159, 10, 0.16)", fg: "var(--color-accent)" };
   return duesColor(d);
 }
 
@@ -225,8 +225,10 @@ export interface PersonDetail extends PersonListItem {
   foglalkozas?: string | null;
   telefon?: string | null;
   positions: { id: string; tisztseg: string; kezdete: string; mandatumVege?: string | null; vege: string | null }[];
-  duesPayments: { id: string; ev: number; osszeg: string; megjegyzes: string | null; createdAt: string; updatedAt: string }[];
-  donations: { id: string; ev: number; osszeg: string; celja: string | null; createdAt: string; updatedAt: string }[];
+  duesPayments: { id: string; ev: number; osszeg: string; megjegyzes: string | null; createdAt: string; updatedAt: string; nyugta?: { szam: string | null; bank: boolean; kimaradt: boolean } | null }[];
+  donations: { id: string; ev: number; osszeg: string; celja: string | null; createdAt: string; updatedAt: string; nyugta?: { szam: string | null; bank: boolean; kimaradt: boolean } | null }[];
+  /** A korábbi (nyitó) tartozás rögzített törlesztései. */
+  nyitoBefizetesek?: { id: string; osszeg: number; datum: string; nyugta: { szam: string | null; bank: boolean; kimaradt: boolean } | null }[];
   egyhazfenntarto: DuesResult;
   /** Igaz, ha nincs rögzített születési dátum, ezért az általános (sztenderd) díjszabás szerinti összeg szerepel. */
   egyhazfenntartoBecsult: boolean;

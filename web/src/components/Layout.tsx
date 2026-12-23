@@ -1,4 +1,4 @@
-import { Suspense, useState, useRef } from "react";
+import { Fragment, Suspense, useState, useRef } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { PaymentSessionWidget } from "./PaymentSessionWidget";
@@ -31,19 +31,29 @@ import {
   IconNotebook,
 } from "./icons";
 
+const attekintesNavItem = { to: "/", label: "Áttekintés", end: true, icon: IconChurch, tone: "blue" };
+
 const navItems = [
   { to: "/haztartasok", label: "Háztartások", icon: IconHome, tone: "orange" },
+  { to: "/anyakonyvek", label: "Anyakönyvek", icon: IconBook, tone: "purple" },
+  { to: "/temeto", label: "Temető", icon: IconCross, tone: "graphite" },
   { to: "/penzugyek", label: "Pénzügyek", icon: IconWallet, tone: "green" },
   { to: "/konyveles", label: "Könyvelés", icon: IconLedger, tone: "teal" },
   { to: "/iktato", label: "Iktató", icon: IconInbox, tone: "indigo" },
+  { to: "/munkanaplo", label: "Munkanapló", icon: IconNotebook, tone: "blue" },
   { to: "/raktar", label: "Raktár", icon: IconBox, tone: "pink" },
   { to: "/leltar", label: "Leltár", icon: IconLeltar, tone: "orange" },
-  { to: "/munkanaplo", label: "Munkanapló", icon: IconNotebook, tone: "blue" },
-  { to: "/temeto", label: "Temető", icon: IconCross, tone: "graphite" },
-  { to: "/anyakonyvek", label: "Anyakönyvek", icon: IconBook, tone: "purple" },
   { to: "/dokumentumok", label: "Letölthető dokumentumok", end: false, icon: IconDownload, tone: "muted" },
   { to: "/valtozas-tortenet", label: "Változás-történet", end: false, icon: IconClock, tone: "indigo" },
   { to: "/papirkosar", label: "Papírkosár", end: false, icon: IconTrash, tone: "muted" },
+];
+
+/** A menü csoportjai (a sorrend a fenti tömböké); ami egyikben sincs, a „Kezelés” alá kerül. */
+const NAV_CSOPORTOK: { cim: string; utak: string[] }[] = [
+  { cim: "", utak: ["/"] },
+  { cim: "Nyilvántartás", utak: ["/haztartasok", "/anyakonyvek", "/temeto"] },
+  { cim: "Pénz és iroda", utak: ["/penzugyek", "/konyveles", "/iktato", "/munkanaplo", "/raktar", "/leltar"] },
+  { cim: "Egyéb", utak: ["/dokumentumok", "/valtozas-tortenet", "/papirkosar"] },
 ];
 
 // Egy sima lelkésznek nem releváns (a saját gyülekezetén túlmutató szervezeti áttekintést ad) -
@@ -81,14 +91,21 @@ export function Layout() {
   const admin = isAdmin(user);
   const statsOnly = isStatsOnly(user);
   const items = statsOnly
-    ? [gyulekezetekNavItem, lelekszamNavItem] // püspök: csak statisztikai oldalak
+    ? [attekintesNavItem, gyulekezetekNavItem, lelekszamNavItem] // püspök: csak statisztikai oldalak
     : [
+        attekintesNavItem,
         ...navItems,
         ...(admin || isEsperesOrPuspok ? [szervezetNavItem] : []),
         ...(admin ? adminNavItems : isEsperes || ownGyulekezetIds(user).length > 0 ? [gyulekezetekNavItem] : []),
         // A rendszergazda a Felhasználók oldal "Lelkészek továbbképzése" fülén éri el; a lelkészértekezleti elnök és a lelkészek külön menüpontból.
         ...(!admin && (canManageTovabbkepzes(user) || isLelkesz(user)) ? [tovabbkepzesNavItem] : []),
       ];
+  const csoportositott = NAV_CSOPORTOK.map((cs) => ({
+    cim: cs.cim,
+    elemek: cs.utak.map((ut) => items.find((i) => i.to === ut)).filter((i): i is (typeof items)[number] => Boolean(i)),
+  }));
+  const besorolt = new Set(NAV_CSOPORTOK.flatMap((cs) => cs.utak));
+  csoportositott.push({ cim: "Kezelés", elemek: items.filter((i) => !besorolt.has(i.to)) });
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -104,134 +121,73 @@ export function Layout() {
       {mobileNavOpen && (
         <div
           onClick={() => setMobileNavOpen(false)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.5)",
-            zIndex: 39,
-          }}
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 39 }}
           className="sidebar-overlay"
         />
       )}
-      <nav
-        className={`app-sidebar${mobileNavOpen ? " app-sidebar--open" : ""}`}
-        style={{
-          width: 264,
-          flexShrink: 0,
-          background: "rgba(14, 22, 46, 0.5)",
-          backdropFilter: "blur(24px) saturate(1.8)",
-          WebkitBackdropFilter: "blur(24px) saturate(1.8)",
-          borderRight: "1px solid var(--color-border)",
-          padding: "var(--space-3) var(--space-2)",
-          display: "flex",
-          flexDirection: "column",
-          gap: 4,
-          position: "sticky",
-          top: 0,
-          height: "100vh",
-          overflowY: "auto",
-          zIndex: 40,
-        }}
-      >
+      <nav className={`app-sidebar${mobileNavOpen ? " app-sidebar--open" : ""}`} aria-label="Főmenü">
         {/* Az oldalsáv fejléce egyben a főoldal (Áttekintés) linkje. */}
-        <Link
-          to="/"
-          title="Főoldal"
-          onClick={() => setMobileNavOpen(false)}
-          style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 12px 22px", textDecoration: "none", color: "inherit" }}
-        >
-          <div className="icon-tile icon-tile--blue" style={{ width: 38, height: 38, borderRadius: 11 }}>
-            <IconChurch style={{ width: 20, height: 20 }} />
-          </div>
-          <div
-            style={{
-              fontFamily: "var(--font-display)",
-              fontSize: 17,
-              fontWeight: 800,
-              lineHeight: 1.15,
-              letterSpacing: "-0.01em",
-              color: "var(--color-text)",
-            }}
-          >
+        <Link to="/" title="Főoldal" onClick={() => setMobileNavOpen(false)} className="oldalsav-fej">
+          <span className="icon-tile icon-tile--blue">
+            <IconChurch style={{ width: 19, height: 19 }} />
+          </span>
+          <span className="oldalsav-nev">
             Gyülekezeti
             <br />
             adatbázis
-          </div>
+          </span>
         </Link>
 
         {gyulekezetek.length > 1 && (
-          <div style={{ padding: "0 8px 12px" }}>
+          <div className="oldalsav-gyulekezet">
             <GyulekezetSelect value={selectedId} onChange={setSelectedId} gyulekezetek={gyulekezetek} />
           </div>
         )}
 
-        {items.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              onClick={() => setMobileNavOpen(false)}
-              className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
-            >
-              <span
-                className={`icon-tile icon-tile--${item.tone}`}
-                style={{ width: 30, height: 30, borderRadius: 9, flexShrink: 0 }}
-              >
-                <Icon style={{ width: 16, height: 16 }} />
-              </span>
-              <span>{item.label}</span>
-            </NavLink>
-          );
-        })}
+        {csoportositott
+          .filter((cs) => cs.elemek.length > 0)
+          .map((cs) => (
+            <Fragment key={cs.cim || "fo"}>
+              {cs.cim && <div className="nav-csoport">{cs.cim}</div>}
+              {cs.elemek.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    onClick={() => setMobileNavOpen(false)}
+                    className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
+                  >
+                    <span className={`icon-tile icon-tile--${item.tone}`}>
+                      <Icon style={{ width: 17, height: 17 }} />
+                    </span>
+                    <span>{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </Fragment>
+          ))}
 
-        <div style={{ marginTop: "auto", paddingTop: "var(--space-2)", position: "relative" }} ref={menuRef}>
+        <div className="oldalsav-lab" ref={menuRef}>
           {menuOpen && (
-            <div className="menu-panel" style={{ bottom: "calc(100% + 8px)", left: 8, right: 8 }} onMouseLeave={() => setMenuOpen(false)}>
+            <div className="menu-panel" style={{ bottom: "calc(100% + 8px)", left: 0, right: 0 }} onMouseLeave={() => setMenuOpen(false)}>
               <button className="menu-item" onClick={handleLogout}>
                 <IconLogout style={{ width: 18, height: 18 }} />
                 Kijelentkezés
               </button>
             </div>
           )}
-          <button
-            onClick={() => setMenuOpen((v) => !v)}
-            style={{
-              width: "100%",
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              padding: "10px 12px",
-              borderRadius: 14,
-              background: "var(--color-surface-alt)",
-              border: "1px solid var(--color-border)",
-              cursor: "pointer",
-              textAlign: "left",
-            }}
-          >
-            <div
-              className="icon-tile icon-tile--orange"
-              style={{ width: 38, height: 38, borderRadius: "50%", fontWeight: 800, fontSize: 14 }}
-            >
-              {initials(user?.nev)}
-            </div>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--color-text)" }}>
+          <button type="button" className="oldalsav-felhasznalo" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
+            <span className="monogram">{initials(user?.nev)}</span>
+            <span style={{ minWidth: 0, flex: 1 }}>
+              <span style={{ display: "block", fontWeight: 700, fontSize: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {user?.nev}
-              </div>
-              <div
-                style={{
-                  fontSize: 14,
-                  color: "var(--color-text-muted)",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {user?.roles.map((r) => r.szerepKor).join(", ")}
-              </div>
-            </div>
+              </span>
+              <span style={{ display: "block", fontSize: 12.5, color: "var(--color-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {Array.from(new Set(user?.roles.map((r) => r.szerepKor))).join(", ")}
+              </span>
+            </span>
             <IconChevronDown style={{ width: 16, height: 16, color: "var(--color-text-muted)", flexShrink: 0 }} />
           </button>
           <RendszerInfo />

@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
-import { usePaymentSession } from "../context/PaymentSessionContext";
+import { parsePenz } from "../pages/konyveles/common";
+import { useMentesZar } from "./gyors/gyors";
+import { usePaymentSession, type BefizetesValasz } from "../context/PaymentSessionContext";
 
 interface HianyzoEv {
   ev: number;
@@ -32,7 +34,7 @@ export function QuickPay({
   /** Igaz, ha idén már fizetett, de még nem a teljes összeget. */
   reszbenFizetett?: boolean;
 }) {
-  const { record } = usePaymentSession();
+  const { record, munkamenet } = usePaymentSession();
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<"dues" | "donation">("dues");
@@ -42,6 +44,12 @@ export function QuickPay({
   const [osszeg, setOsszeg] = useState(defaultOsszeg !== null ? String(defaultOsszeg) : "");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const osszegRef = useRef<HTMLInputElement>(null);
+  const zar = useMentesZar();
+  // az előtöltött összeg kijelölve marad: Enter elfogadja, gépelés felülírja
+  useEffect(() => {
+    if (open && document.activeElement === osszegRef.current) osszegRef.current?.select();
+  }, [open, hianyzoEvek]);
 
   useEffect(() => {
     if (!open || kind !== "dues" || hianyzoEvek !== null) return;
@@ -68,17 +76,22 @@ export function QuickPay({
     if (match) setOsszeg(String(match.hianyzo));
   }
 
-  async function handleSave() {
+  const handleSave = () => zar(mentes);
+
+  async function mentes() {
     if (!osszeg) return;
+    const fizetett = parsePenz(osszeg);
+    if (!(fizetett > 0)) return setError("Pozitív összeget adj meg (pl. 150 vagy 150,50)");
     setSaving(true);
     setError(null);
     try {
-      await api.post(kind === "dues" ? "/api/dues-payments" : "/api/donations", {
+      const valasz = await api.post<BefizetesValasz>(kind === "dues" ? "/api/dues-payments" : "/api/donations", {
         personId,
         ev: Number(ev),
-        osszeg: Number(osszeg),
+        osszeg: fizetett,
+        munkamenet,
       });
-      record({ personId, nev, kind, ev: Number(ev), osszeg: Number(osszeg) });
+      record({ personId, nev, kind, ev: Number(ev), osszeg: fizetett, valasz });
       setOsszeg("");
       setHianyzoEvek(null);
       setSaved(true);
@@ -96,8 +109,8 @@ export function QuickPay({
   if (!open) {
     return (
       <button
-        className={fizetveIdenre ? "btn btn-sm" : "btn btn-secondary btn-sm"}
-        style={reszbenFizetett ? { borderColor: "#ffb340", color: "#ffb340" } : undefined}
+        className={fizetveIdenre ? "btn btn-secondary btn-sm btn-kesz" : "btn btn-secondary btn-sm"}
+        style={reszbenFizetett ? { borderColor: "var(--color-accent)", color: "var(--color-accent)" } : undefined}
         title={reszbenFizetett ? "Részben fizetett - a hátralék előtöltődik" : undefined}
         onClick={(e) => {
           e.preventDefault();
@@ -112,7 +125,18 @@ export function QuickPay({
   const showYearSelect = kind === "dues" && !customEv && hianyzoEvek !== null && hianyzoEvek.length > 0;
 
   return (
-    <span className="row" style={{ alignItems: "center" }} onClick={(e) => e.preventDefault()}>
+    <span
+      className="row"
+      style={{ alignItems: "center" }}
+      onClick={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setOpen(false);
+        else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+          e.preventDefault();
+          if (!e.repeat) void handleSave();
+        }
+      }}
+    >
       <select
         value={kind}
         onChange={(e) => {
@@ -135,7 +159,7 @@ export function QuickPay({
       ) : (
         <input type="number" placeholder="Év" style={{ width: 95 }} value={ev} onChange={(e) => setEv(e.target.value)} />
       )}
-      <input type="number" placeholder="Összeg" style={{ width: 115 }} value={osszeg} onChange={(e) => setOsszeg(e.target.value)} />
+      <input ref={osszegRef} autoFocus onFocus={(e) => e.target.select()} inputMode="decimal" autoComplete="off" placeholder="Összeg" aria-label="Összeg (lej)" style={{ width: 115 }} value={osszeg} onChange={(e) => setOsszeg(e.target.value)} />
       <button className="btn btn-secondary btn-sm" disabled={saving} onClick={handleSave}>
         {saved ? "Mentve ✓" : "Mentés"}
       </button>

@@ -15,9 +15,8 @@ import {
   IconHome,
   IconGift,
   IconClock,
-  IconChevronRight,
 } from "../components/icons";
-import type { ComponentType, ReactNode, SVGProps } from "react";
+import type { ComponentType, SVGProps } from "react";
 
 const CHART_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
 
@@ -60,27 +59,21 @@ function StatCard({
     blue: "icon-tile--teal",
   }[tone];
 
-  const Wrapper = (props: { children: ReactNode }) =>
-    to ? (
-      <Link to={to} className="card" style={{ textDecoration: "none", color: "inherit", display: "flex", flexDirection: "column" }}>
-        {props.children}
-      </Link>
-    ) : (
-      <div className="card" style={{ display: "flex", flexDirection: "column" }}>
-        {props.children}
-      </div>
-    );
-
-  return (
-    <Wrapper>
-      <div className={`icon-tile ${toneClass}`} style={{ marginBottom: 14 }}>
-        <Icon style={{ width: 22, height: 22 }} />
-      </div>
-      <div style={{ fontFamily: "var(--font-display)", fontSize: "var(--font-size-xl)", fontWeight: 800, color: "var(--color-text)", lineHeight: 1 }}>
-        {value}
-      </div>
-      <div style={{ color: "var(--color-text-muted)", marginTop: 6, minHeight: 60, lineHeight: 1.5 }}>{label}</div>
-    </Wrapper>
+  const tartalom = (
+    <>
+      <span className={`icon-tile ${toneClass}`}>
+        <Icon style={{ width: 20, height: 20 }} />
+      </span>
+      <span className="kv-stat-szoveg">
+        <span className="kv-stat-ertek">{value}</span>
+        <span className="kv-stat-cim">{label}</span>
+      </span>
+    </>
+  );
+  return to ? (
+    <Link to={to} className="kv-stat kv-stat--gomb">{tartalom}</Link>
+  ) : (
+    <div className="kv-stat">{tartalom}</div>
   );
 }
 
@@ -152,23 +145,31 @@ export function Dashboard() {
   const statsOnly = isStatsOnly(user);
   const linkTo = (to: string) => (statsOnly ? undefined : to);
 
+  const reszletek = stats
+    ? [
+        { label: "Férfiak", value: stats.ferfiak, to: `/haztartasok?elhunyt=false&nem=FERFI${gy}` },
+        { label: "Nők", value: stats.nok, to: `/haztartasok?elhunyt=false&nem=NO${gy}` },
+        { label: "18 év alattiak", value: stats.fiatalkoruak, to: `/haztartasok?elhunyt=false&korIg=17${gy}` },
+        { label: "Konfirmáló korúak (12-14 év)", value: stats.konfirmaloKoruak, to: `/haztartasok?elhunyt=false&korTol=12&korIg=14${gy}` },
+        { label: "Presbiterek", value: stats.presbiterek, to: `/haztartasok?tisztseg=PRESBITER,POTPRESBITER${gy}` },
+        { label: "Gondnokok", value: stats.gondnokok, to: `/haztartasok?tisztseg=GONDNOK,FOGONDNOK${gy}` },
+        { label: "Nőszövetségi tagok", value: stats.noszovetseg, to: `/haztartasok?tisztseg=NOSZOVETSEGI_TAG,NOSZOVETSEGI_ELNOK${gy}` },
+      ]
+    : [];
+
   return (
     <div className="stack">
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-        <div>
-          <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>
-            {greeting()}, {firstName(user?.nev)}! 👋
-          </h1>
-          <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>Áttekintés a gyülekezet aktuális helyzetéről.</p>
-        </div>
+      <div>
+        <h1 style={{ margin: 0 }}>
+          {greeting()}, {firstName(user?.nev)}!
+        </h1>
+        <p className="oldal-alcim">Áttekintés a gyülekezet aktuális helyzetéről.</p>
       </div>
 
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
 
       {!statsOnly && (
-      <div className="card stack">
-        <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Gyors műveletek</h2>
-        <div className="card-grid">
+        <nav className="gyors-muveletek" aria-label="Gyors műveletek">
           {visibleQuickActions.map((a) => {
             const Icon = a.icon;
             return (
@@ -180,41 +181,20 @@ export function Dashboard() {
                   e.preventDefault();
                   document.getElementById(a.horgony)?.scrollIntoView({ behavior: "smooth", block: "start" });
                 }}
-                className="row"
-                style={{
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "nowrap",
-                  textDecoration: "none",
-                  color: "var(--color-text)",
-                  padding: "12px 14px",
-                  borderRadius: "var(--radius-sm)",
-                  background: "var(--color-surface-alt)",
-                }}
               >
-                <span className="row" style={{ alignItems: "center", gap: 10, flexWrap: "nowrap" }}>
-                  <Icon style={{ width: 19, height: 19, color: "var(--color-primary-dark)", flexShrink: 0 }} />
-                  {a.label}
-                </span>
-                <IconChevronRight style={{ width: 17, height: 17, color: "var(--color-text-muted)", flexShrink: 0 }} />
+                <Icon />
+                {a.label}
               </Link>
             );
           })}
-        </div>
-      </div>
+        </nav>
       )}
 
       {stats && (
         <>
-          <div className="card-grid">
+          <div className="kv-stat-racs">
             <StatCard label="Összlétszám (élő tagok)" value={stats.osszlétszám} to={linkTo(`/haztartasok?elhunyt=false${gy}`)} icon={IconUsers} tone="blue" />
-            <StatCard
-              label={`Elhunytak (${currentYear})`}
-              value={stats.elhunytakIdenre}
-              to={linkTo("/temeto")}
-              icon={IconCross}
-              tone="muted"
-            />
+            <StatCard label={`Elhunytak (${currentYear})`} value={stats.elhunytakIdenre} to={linkTo("/temeto")} icon={IconCross} tone="muted" />
             <StatCard
               label={`Elköltözött, átiratkozott (${currentYear})`}
               value={stats.elkoltoztekIdenre}
@@ -224,86 +204,58 @@ export function Dashboard() {
             />
           </div>
 
-          <div className="card stack" style={{ padding: 0 }}>
-            {[
-              { label: "Férfiak", value: stats.ferfiak, to: `/haztartasok?elhunyt=false&nem=FERFI${gy}` },
-              { label: "Nők", value: stats.nok, to: `/haztartasok?elhunyt=false&nem=NO${gy}` },
-              { label: "18 év alattiak", value: stats.fiatalkoruak, to: `/haztartasok?elhunyt=false&korIg=17${gy}` },
-              {
-                label: "Konfirmáló korúak (12-14 év)",
-                value: stats.konfirmaloKoruak,
-                to: `/haztartasok?elhunyt=false&korTol=12&korIg=14${gy}`,
-              },
-              { label: "Presbiterek", value: stats.presbiterek, to: `/haztartasok?tisztseg=PRESBITER,POTPRESBITER${gy}` },
-              { label: "Gondnokok", value: stats.gondnokok, to: `/haztartasok?tisztseg=GONDNOK,FOGONDNOK${gy}` },
-              { label: "Nőszövetségi tagok", value: stats.noszovetseg, to: `/haztartasok?tisztseg=NOSZOVETSEGI_TAG,NOSZOVETSEGI_ELNOK${gy}` },
-            ].map((row, i, arr) => {
-              const rowStyle = {
-                justifyContent: "space-between",
-                padding: "12px 18px",
-                borderBottom: i < arr.length - 1 ? "1px solid var(--color-border)" : "none",
-                textDecoration: "none",
-                color: "inherit",
-              };
-              const inner = (
-                <>
+          <div className="szam-racs">
+            {reszletek.map((row) =>
+              statsOnly ? (
+                <div key={row.label}>
                   <span>{row.label}</span>
                   <strong>{row.value}</strong>
-                </>
-              );
-              return statsOnly ? (
-                <div key={row.label} className="row" style={rowStyle}>
-                  {inner}
                 </div>
               ) : (
-                <Link key={row.label} to={row.to} className="row" style={rowStyle}>
-                  {inner}
+                <Link key={row.label} to={row.to}>
+                  <span>{row.label}</span>
+                  <strong>{row.value}</strong>
                 </Link>
-              );
-            })}
+              )
+            )}
           </div>
         </>
       )}
 
-      <div className="row" style={{ alignItems: "stretch", flexWrap: "wrap" }}>
+      <div className="attekintes-also">
+        {!statsOnly && (
+          <div id="naptar" style={{ scrollMarginTop: 80, minWidth: 0 }}>
+            <EventsBoard gyulekezetId={gyulekezetId} />
+          </div>
+        )}
         {stats && (
-          <div className="card stack" style={{ flex: "2 1 420px" }}>
-            <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Kor szerinti megoszlás</h2>
-            <p style={{ margin: 0, color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>Az előző év december 31-i életkor szerint (ugyanígy számol az egyházfenntartói díjszabás is: a kedvezmény attól az évtől jár, amelyet megelőző december 31-ig a kedvezményes kort már betöltötte).</p>
-            <div className="row" style={{ alignItems: "center", flexWrap: "nowrap", gap: "var(--space-3)" }}>
-              <div style={{ width: 180, height: 180, flexShrink: 0, position: "relative" }}>
+          <div className="card stack">
+            <h2 className="szakasz-h">Kor szerinti megoszlás</h2>
+            <p style={{ margin: 0, color: "var(--color-text-muted)", fontSize: 14 }}>Az előző év december 31-i életkor szerint (ugyanígy számol az egyházfenntartói díjszabás is: a kedvezmény attól az évtől jár, amelyet megelőző december 31-ig a kedvezményes kort már betöltötte).</p>
+            <div className="kor-diagram">
+              <div style={{ width: 164, height: 164, flexShrink: 0, position: "relative" }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie data={stats.korEloszlas} dataKey="count" nameKey="label" innerRadius={55} outerRadius={82} paddingAngle={2} stroke="none">
+                    <Pie data={stats.korEloszlas} dataKey="count" nameKey="label" innerRadius={52} outerRadius={78} paddingAngle={2} stroke="none" isAnimationActive={false}>
                       {stats.korEloszlas.map((_, i) => (
                         <Cell key={i} fill={sliceColor(stats.korEloszlas[i].label, i)} />
                       ))}
                     </Pie>
                   </PieChart>
                 </ResponsiveContainer>
-                <div
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    pointerEvents: "none",
-                  }}
-                >
-                  <div style={{ fontFamily: "var(--font-display)", fontWeight: 800, fontSize: 26 }}>{stats.osszlétszám}</div>
-                  <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>összesen</div>
+                <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
+                  <div style={{ fontFamily: "var(--font-display)", fontWeight: 800, fontSize: 24 }}>{stats.osszlétszám}</div>
+                  <div style={{ color: "var(--color-text-muted)", fontSize: 13 }}>összesen</div>
                 </div>
               </div>
-              <div className="stack" style={{ gap: 10, flex: 1 }}>
+              <div className="stack" style={{ gap: 8, flex: "1 1 180px", fontSize: "var(--font-size-sm)", fontVariantNumeric: "tabular-nums" }}>
                 {stats.korEloszlas.map((b, i) => (
-                  <div key={b.label} className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-                    <span className="row" style={{ alignItems: "center", gap: 8 }}>
-                      <span style={{ width: 11, height: 11, borderRadius: "50%", background: sliceColor(b.label, i), display: "inline-block" }} />
+                  <div key={b.label} className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "nowrap" }}>
+                    <span className="row" style={{ alignItems: "center", gap: 8, flexWrap: "nowrap" }}>
+                      <span style={{ width: 10, height: 10, borderRadius: "50%", background: sliceColor(b.label, i), flexShrink: 0 }} />
                       {b.label}
                     </span>
-                    <strong>
+                    <strong style={{ whiteSpace: "nowrap" }}>
                       {b.count}{" "}
                       <span style={{ color: "var(--color-text-muted)", fontWeight: 400 }}>
                         ({stats.osszlétszám > 0 ? Math.round((b.count / stats.osszlétszám) * 100) : 0}%)
@@ -315,16 +267,11 @@ export function Dashboard() {
             </div>
           </div>
         )}
-        {!statsOnly && (
-          <div id="naptar" style={{ flex: "1 1 320px", scrollMarginTop: 80 }}>
-            <EventsBoard gyulekezetId={gyulekezetId} />
-          </div>
-        )}
       </div>
 
       {stats && !statsOnly && (
-        <div className="card stack">
-          <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Legutóbbi aktivitás</h2>
+        <div className="card stack" style={{ gap: 2 }}>
+          <h2 className="szakasz-h">Legutóbbi aktivitás</h2>
           {stats.legutobbiAktivitas.length === 0 && (
             <p style={{ color: "var(--color-text-muted)", margin: 0 }}>Még nincs rögzített tevékenység.</p>
           )}
@@ -333,9 +280,9 @@ export function Dashboard() {
               key={a.id}
               to={`/szemelyek/${a.personId}`}
               className="row"
-              style={{ alignItems: "center", justifyContent: "space-between", textDecoration: "none", color: "inherit" }}
+              style={{ alignItems: "center", justifyContent: "space-between", flexWrap: "nowrap", gap: 10, padding: "5px 8px", borderRadius: "var(--radius-sm)", textDecoration: "none", color: "inherit" }}
             >
-              <span className="row" style={{ alignItems: "center", gap: 10, flexWrap: "nowrap" }}>
+              <span className="row" style={{ alignItems: "center", gap: 10, flexWrap: "nowrap", minWidth: 0 }}>
                 <span
                   style={{
                     width: 34,

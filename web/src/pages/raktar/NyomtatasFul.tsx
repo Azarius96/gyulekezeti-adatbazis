@@ -4,10 +4,11 @@ import { Kartya, NyomtatGomb, hibaSzoveg } from "../../lib/gyulEv";
 import { Uzenet } from "../../components/ui/Modul";
 import type { Cikk } from "./common";
 import { anyagraktarKonyvNyomtat, leltarNyomtat, vagyonleltarNyomtat, type KonyvAdat, type LeltarAdat, type VagyonleltarAdat } from "./nyomtatvanyok";
+import { maiNap } from "../../lib/datum";
 
 /** Nyomtatási központ: anyagraktárkönyv, leltárív, vagyonleltári jelentés (a kísérőívek a Bevételezés / Kiadás fülön, soronként nyomtathatók). */
 export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, cikkek }: { gyulekezetId: string; gyulekezetNev: string; ev: number; cikkek: Cikk[] }) {
-  const ma = new Date().toISOString().slice(0, 10);
+  const ma = maiNap();
   const [cikkId, setCikkId] = useState("");
   // a leltár napja a választott évhez igazodik (más év nézetében az év vége), különben „nincs nyomtatható adat” lenne
   const [leltarDatum, setLeltarDatum] = useState(ma.startsWith(String(ev)) ? ma : `${ev}-12-31`);

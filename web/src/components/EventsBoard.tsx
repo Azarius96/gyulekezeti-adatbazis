@@ -106,8 +106,8 @@ export function EventsBoard({ gyulekezetId }: { gyulekezetId: string }) {
 
   return (
     <div className="card stack">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Hirdetőtábla</h2>
+      <div className="oldal-fej">
+        <h2 className="szakasz-h">Hirdetőtábla</h2>
         {canCreate && (
           <button className="btn btn-secondary" onClick={() => setShowForm((v) => !v)}>
             {showForm ? "Mégse" : "Új esemény"}

@@ -5,6 +5,7 @@ import { DateInput } from "./DateInput";
 import { MezoLista, HALOTTI_MEZOK, uresErtekek, torzsBol } from "./AnyakonyviMezok";
 import { szemelyNev } from "../lib/nev";
 import { LEJARAT_ELORE_JELZES_HONAP, temetoSorrend } from "../lib/temeto";
+import { maiNap } from "../lib/datum";
 
 export interface PersonRef {
   id: string;
@@ -29,6 +30,7 @@ export interface PurchaseData {
   datuma: string | null;
   osszeg: string | null;
   lejarat: string;
+  nyugta?: { szam: string | null; bank: boolean; kimaradt: boolean } | null;
 }
 
 export interface SirhelyData {
@@ -98,9 +100,9 @@ export function AddBurialForm({
   const [parcellaJelzes, setParcellaJelzes] = useState("");
   const [sirhelyJelzes, setSirhelyJelzes] = useState("");
   const [elhunytDatuma, setElhunytDatuma] = useState(
-    initialElhunytDatuma ? initialElhunytDatuma.slice(0, 10) : new Date().toISOString().slice(0, 10)
+    initialElhunytDatuma ? initialElhunytDatuma.slice(0, 10) : maiNap()
   );
-  const [datuma, setDatuma] = useState(new Date().toISOString().slice(0, 10));
+  const [datuma, setDatuma] = useState(maiNap());
   const [halottiAnyakonyviSzam, setHalottiAnyakonyviSzam] = useState("");
   // A halotti anyakönyv további (papír) mezői
   const [halottiReszletek, setHalottiReszletek] = useState(() => uresErtekek(HALOTTI_MEZOK));

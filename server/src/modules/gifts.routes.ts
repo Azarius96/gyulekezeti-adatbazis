@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../auth/plugin.js";
 import { canAccessGyulekezet, canEditGyulekezet } from "../auth/scope.js";
+import { befizetesModosit, befizetesRogzit, befizetesTetel, befizetesTorol, nyugtaInfo, nyugtaSzamok, nyugtaTranzakcio, type Tx } from "./nyugtaKonyveles.js";
+import { munkamenetSema, munkamenetVagyUj } from "./nyugta.routes.js";
 import { ajandekAllapotValtozas, dayString, gyerekSor, haztartasSorrend, localDay, szuroGyerekek, type AjandekAllapot, type GyerekForras } from "./gifts.js";
 
 /**
@@ -70,10 +72,12 @@ export async function giftsRoutes(app: FastifyInstance) {
     if (!(await canAccessGyulekezet(req.currentUser!, person.gyulekezetId))) return reply.code(403).send({ error: "Nincs jogosultság" });
     const rows = await prisma.giftRecipient.findMany({
       where: { personId: id },
-      select: { ...recipientSelect, occasion: { select: { id: true, nev: true, datum: true, onresz: true } } },
+      select: { id: true, ...recipientSelect, occasion: { select: { id: true, nev: true, datum: true, onresz: true } } },
     });
+    const szamok = await nyugtaSzamok("AJANDEK", rows.map((r) => r.id));
     return rows
       .map((r) => ({
+        nyugta: szamok.get(r.id) ?? null,
         occasionId: r.occasion.id,
         nev: r.occasion.nev,
         datum: dayString(r.occasion.datum),
@@ -120,9 +124,14 @@ export async function giftsRoutes(app: FastifyInstance) {
     if (!o) return reply.code(404).send({ error: "Nem található" });
     if (!canEditGyulekezet(req.currentUser!, o.gyulekezetId)) return reply.code(403).send({ error: "Nincs jogosultság" });
     // A jelölések egyenként törlődnek, hogy az audit naplóban is nyomuk maradjon.
-    const rec = await prisma.giftRecipient.findMany({ where: { occasionId: id }, select: { id: true } });
-    for (const r of rec) await prisma.giftRecipient.delete({ where: { id: r.id } });
-    await prisma.giftOccasion.delete({ where: { id } });
+    await nyugtaTranzakcio(o.gyulekezetId, async (tx) => {
+      const rec = await tx.giftRecipient.findMany({ where: { occasionId: id }, select: { id: true } });
+      for (const r of rec) {
+        await befizetesTorol(tx, "AJANDEK", r.id);
+        await tx.giftRecipient.delete({ where: { id: r.id } });
+      }
+      await tx.giftOccasion.delete({ where: { id } });
+    });
     return { ok: true };
   });
 
@@ -204,7 +213,10 @@ export async function giftsRoutes(app: FastifyInstance) {
         await prisma.giftRecipient.create({ data: { occasionId: id, personId: pid, gyulekezetId: o.gyulekezetId } });
         valtozott++;
       } else if (!parsed.data.kap && rid) {
-        await prisma.giftRecipient.delete({ where: { id: rid } });
+        await nyugtaTranzakcio(o.gyulekezetId, async (tx) => {
+          await befizetesTorol(tx, "AJANDEK", rid);
+          await tx.giftRecipient.delete({ where: { id: rid } });
+        });
         valtozott++;
       }
     }
@@ -216,17 +228,46 @@ export async function giftsRoutes(app: FastifyInstance) {
   app.patch("/api/gift-occasions/:id/recipients/:personId", async (req, reply) => {
     const { id, personId } = req.params as { id: string; personId: string };
     const parsed = z
-      .object({ igenyelt: z.boolean().optional(), fizetett: z.boolean().optional(), fizetettOsszeg: z.number().min(0).max(1_000_000).nullable().optional() })
+      .object({ igenyelt: z.boolean().optional(), fizetett: z.boolean().optional(), fizetettOsszeg: z.number().min(0).max(1_000_000).nullable().optional(), munkamenet: munkamenetSema })
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const o = await loadOccasion(id);
     if (!o) return reply.code(404).send({ error: "Nem található" });
     if (!canEditGyulekezet(req.currentUser!, o.gyulekezetId)) return reply.code(403).send({ error: "Nincs jogosultság" });
-    const r = await prisma.giftRecipient.findUnique({ where: { occasionId_personId: { occasionId: id, personId } }, select: { id: true, ...recipientSelect } });
-    if (!r) return reply.code(404).send({ error: "A gyerek nincs kijelölve erre az alkalomra" });
-    const uj = ajandekAllapotValtozas(allapot(r), parsed.data, Number(o.onresz));
-    await prisma.giftRecipient.update({ where: { id: r.id }, data: { igenyelt: uj.igenyelt, fizetett: uj.fizetett, fizetettOsszeg: uj.fizetettOsszeg } });
+    const talalt = await prisma.giftRecipient.findUnique({ where: { occasionId_personId: { occasionId: id, personId } }, select: { id: true } });
+    if (!talalt) return reply.code(404).send({ error: "A gyerek nincs kijelölve erre az alkalomra" });
+    const konyvelt = await befizetesTetel("AJANDEK", talalt.id);
+    if (konyvelt && !canEditGyulekezet(req.currentUser!, konyvelt.gyulekezetId)) return reply.code(403).send({ error: "Nincs jogosultság" });
+    // az állapot és a könyvelés egy tranzakcióban; a régi állapot is a zár alatt olvasva (két párhuzamos mentés ne könyveljen kétszer)
+    const { uj, rogzites } = await nyugtaTranzakcio(o.gyulekezetId, async (tx) => {
+      const r = (await tx.giftRecipient.findUnique({
+        where: { id: talalt.id },
+        select: { id: true, ...recipientSelect, person: { select: { vezeteknev: true, keresztnev: true } } },
+      }))!;
+      const uj = ajandekAllapotValtozas(allapot(r), parsed.data, Number(o.onresz));
+      await tx.giftRecipient.update({ where: { id: r.id }, data: { igenyelt: uj.igenyelt, fizetett: uj.fizetett, fizetettOsszeg: uj.fizetettOsszeg } });
+      const fizetve = (a: AjandekAllapot) => (a.fizetett ? a.fizetettOsszeg ?? 0 : 0);
+      let rogzites = null;
+      if (await befizetesTetel("AJANDEK", r.id, tx)) {
+        if (fizetve(uj) > 0) await befizetesModosit(tx, "AJANDEK", r.id, { osszeg: fizetve(uj) });
+        else await befizetesTorol(tx, "AJANDEK", r.id);
+      } else if (fizetve(allapot(r)) <= 0 && fizetve(uj) > 0) {
+        // csak a most befizetett önrész könyvelődik; a régebben fizetettre jelölt összeg javítása nem
+        rogzites = await befizetesRogzit(tx, {
+          gyulekezetId: o.gyulekezetId, tipus: "AJANDEK", hivatkozasId: r.id, osszeg: fizetve(uj), datum: new Date(),
+          nev: `${r.person.vezeteknev} ${r.person.keresztnev}`, leiras: o.nev, munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
+        });
+      }
+      return { uj, rogzites };
+    });
     const rec = await prisma.giftRecipient.findMany({ where: { occasionId: id }, select: recipientSelect });
-    return { allapot: uj, osszesito: osszesito(rec) };
+    return {
+      allapot: uj,
+      osszesito: osszesito(rec),
+      hivatkozas: { tipus: "AJANDEK", id: talalt.id },
+      gyulekezetId: o.gyulekezetId,
+      szamozas: rogzites?.szamozas ?? !!(await prisma.nyugtaSzamozas.findUnique({ where: { gyulekezetId: o.gyulekezetId } })),
+      nyugta: rogzites?.nyugta ?? (konyvelt?.nyugtaId ? await nyugtaInfo(prisma as unknown as Tx, konyvelt.nyugtaId) : null),
+    };
   });
 }

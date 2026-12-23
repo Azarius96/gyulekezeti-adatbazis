@@ -1,12 +1,18 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../../lib/api";
 import {
   beadvanySzoveg, datumHu, iktatoszam, irattariJel,
   type IktatoEv, type IktatoTetel, type Irany, type Iratgyujto,
 } from "./common";
 import { iktatoPecset } from "./nyomtatvanyok";
+import { BillentyuSugo } from "../../components/gyors/BillentyuSugo";
+import { DatumMezo } from "../../components/gyors/DatumMezo";
+import { Kombo, javaslatLista } from "../../components/gyors/Kombo";
+import { IconMasolas } from "../../components/gyors/ikonok";
+import { emlek, emlekbe, norm, urlapBillentyuk, useAutoKitoltes, useElsoMezo, useJavaslatok, useMentesZar } from "../../components/gyors/gyors";
 import { IkonGomb, Pill, StatKartya, StatRacs, SzakaszCim, TablaKartya, UresSor, UrlapFej, UrlapLab, Uzenet, Valto } from "../../components/ui/Modul";
 import { IconClock, IconInbox, IconPencil, IconPlus, IconPrinter, IconX } from "../../components/icons";
+import { maiNap } from "../../lib/datum";
 
 interface Props {
   gyulekezetId: string;
@@ -35,11 +41,10 @@ interface Urlap {
   megjegyzes: string;
 }
 
-const MA = () => new Date().toISOString().slice(0, 10);
 
 /** Az új tétel alapdátuma: ma, ha az az évbe esik és nem korábbi az eddigi legkésőbbinél; különben a legkésőbbi nap (növekvő sorrend). */
 function alapDatum(ev: number, utolso: string | null): string {
-  const ma = MA();
+  const ma = maiNap();
   if (ma.startsWith(String(ev)) && (!utolso || ma >= utolso)) return ma;
   return utolso ?? `${ev}-01-01`;
 }
@@ -63,10 +68,30 @@ const uresUrlap = (ev: number, utolso: string | null, irany: Irany = "ERKEZETT")
 
 const hibaSzoveg = (e: unknown) => (e instanceof Error ? e.message : "A mentés nem sikerült");
 
+/** A korábbi iktatásokból levezetett javaslatok (GET /api/javaslatok?terulet=iktato). */
+interface Elozmenyek {
+  tagok: string[];
+  cimek: { cim: string; iratgyujto: string | null }[];
+  targyak: { targy: string; iratgyujto: string | null }[];
+}
+
 /** Az iktatókönyv: új irat iktatása (automatikus szám) és az év iratainak listája az Excel színeivel. */
 export function Iktatokonyv({ gyulekezetId, gyulekezetNev, ev, adat, iratgyujtok, szerkeszthet, betolt }: Props) {
   const utolsoDatum = adat.kovetkezo.utolsoDatum;
-  const [urlap, setUrlap] = useState<Urlap>(() => uresUrlap(ev, utolsoDatum));
+  const alapIrany = (): Irany => (emlek<{ irany: Irany }>(gyulekezetId, "iktato").irany === "KULDOTT" ? "KULDOTT" : "ERKEZETT");
+  const [urlap, setUrlap] = useState<Urlap>(() => uresUrlap(ev, utolsoDatum, alapIrany()));
+  const urlapRef = useRef<HTMLFormElement>(null);
+  const fokuszElso = useElsoMezo(urlapRef, szerkeszthet);
+  const zar = useMentesZar();
+  const autoCim = useAutoKitoltes<Urlap>();
+  const autoTargy = useAutoKitoltes<Urlap>();
+  const autoValasz = useAutoKitoltes<Urlap>();
+  const autoTorol = () => {
+    autoCim.torol();
+    autoTargy.torol();
+    autoValasz.torol();
+  };
+  const [javaslatok, javaslatokUjra] = useJavaslatok<Elozmenyek>(gyulekezetId, "iktato", szerkeszthet);
   const [uzenet, setUzenet] = useState<string | null>(null);
   const [siker, setSiker] = useState<{ szoveg: string; figyelmeztetesek: string[] } | null>(null);
   const [mentes, setMentes] = useState(false);
@@ -90,8 +115,60 @@ export function Iktatokonyv({ gyulekezetId, gyulekezetNev, ev, adat, iratgyujtok
   const elonezetSzam = urlap.id ? szerkesztett?.szam : urlap.valaszE ? adat.kovetkezo.valaszSzam : adat.kovetkezo.szam;
   const elonezetGyujto = urlap.iratgyujto && !urlap.id ? adat.kovetkezo.gyujto[urlap.iratgyujto] : null;
 
+  /** Az ismert cím / tárgy a legutóbb használt iratgyűjtőt adja (csak üres vagy így kitöltött mezőbe). */
+  function gyujtoJavaslat(auto: typeof autoCim, iratgyujto: string | null | undefined): boolean {
+    if (urlap.id) return false;
+    const valtozas = auto.kitoltes(urlap, { iratgyujto: iratgyujto ?? "" }, uresUrlap(ev, utolsoDatum));
+    if (Object.keys(valtozas).length === 0) return false;
+    setUrlap((u) => ({ ...u, ...valtozas }));
+    return true;
+  }
+
+  /** Válasz: a cím és az iratgyűjtő az előző iratból (amíg nincs kézzel kitöltve). */
+  function valaszValt(valaszE: boolean) {
+    const valtozas = autoValasz.kitoltes(urlap, valaszE && utolso ? { cim: utolso.cim, iratgyujto: utolso.iratgyujto ?? "" } : {}, uresUrlap(ev, utolsoDatum));
+    setUrlap((u) => ({ ...u, ...valtozas, valaszE }));
+  }
+
+  /** Hasonló irat iktatása: az irány, cím, tárgy és iratgyűjtő az űrlapba kerül (iktatás csak Enterre / gombra). */
+  function masol(t: IktatoTetel) {
+    setSiker(null);
+    setUzenet(null);
+    autoTorol();
+    setUrlap((u) => ({
+      ...uresUrlap(ev, utolsoDatum, t.irany), datum: u.id ? alapDatum(ev, utolsoDatum) : u.datum,
+      cim: t.cim, targy: t.targy, iratgyujto: t.iratgyujto ?? "", lapok: String(t.lapok),
+    }));
+    fokuszElso();
+  }
+  const utolsoErvenyes = [...tetelek].reverse().find((t) => !t.sztorno);
+
+  function megse() {
+    autoTorol();
+    setUrlap(uresUrlap(ev, utolsoDatum, alapIrany()));
+    setUzenet(null);
+    fokuszElso();
+  }
+
+  function gyorsBillentyu(e: KeyboardEvent<HTMLFormElement>) {
+    if (e.altKey && (e.code === "KeyE" || e.code === "KeyK")) {
+      e.preventDefault();
+      setUrlap((u) => ({ ...u, irany: e.code === "KeyE" ? "ERKEZETT" : "KULDOTT" }));
+    } else if (e.altKey && e.code === "KeyV" && !urlap.id && valaszLehet) {
+      e.preventDefault();
+      valaszValt(!urlap.valaszE);
+    } else if (e.altKey && e.code === "KeyM" && !urlap.id && utolsoErvenyes) {
+      e.preventDefault();
+      masol(utolsoErvenyes);
+    } else urlapBillentyuk(e, urlap.id ? megse : undefined);
+  }
+
   async function ment(e: React.FormEvent) {
     e.preventDefault();
+    await zar(mentes_);
+  }
+
+  async function mentes_() {
     setUzenet(null);
     setSiker(null);
     const lapok = urlap.lapok.trim() === "" ? 1 : Number(urlap.lapok);
@@ -126,7 +203,11 @@ export function Iktatokonyv({ gyulekezetId, gyulekezetNev, ev, adat, iratgyujtok
         });
       }
       // a következő irat gyakran ugyanarra a napra szól: a dátum és az irány megmarad
+      emlekbe(gyulekezetId, "iktato", { irany: urlap.irany });
+      autoTorol();
       setUrlap({ ...uresUrlap(ev, utolsoDatum, urlap.irany), datum: urlap.datum });
+      fokuszElso();
+      javaslatokUjra();
       betolt();
     } catch (err) {
       setUzenet(hibaSzoveg(err));
@@ -138,6 +219,8 @@ export function Iktatokonyv({ gyulekezetId, gyulekezetNev, ev, adat, iratgyujtok
   function szerkeszt(t: IktatoTetel) {
     setSiker(null);
     setUzenet(null);
+    autoTorol();
+    fokuszElso();
     setUrlap({
       id: t.id,
       datum: t.datum,
@@ -164,7 +247,7 @@ export function Iktatokonyv({ gyulekezetId, gyulekezetNev, ev, adat, iratgyujtok
     if (ok === null) return;
     try {
       await api.post(`/api/iktato/${t.id}/sztorno`, { ok });
-      if (urlap.id === t.id) setUrlap(uresUrlap(ev, utolsoDatum));
+      if (urlap.id === t.id) megse();
       betolt();
     } catch (err) {
       setUzenet(hibaSzoveg(err));
@@ -209,7 +292,7 @@ export function Iktatokonyv({ gyulekezetId, gyulekezetNev, ev, adat, iratgyujtok
       )}
 
       {szerkeszthet && (
-        <form className={`card stack kv-urlap${urlap.irany === "KULDOTT" ? " kv-urlap--kiadas" : ""}${urlap.id ? " kv-urlap--szerk" : ""}`} onSubmit={ment}>
+        <form ref={urlapRef} onKeyDown={gyorsBillentyu} className={`card stack kv-urlap${urlap.irany === "KULDOTT" ? " kv-urlap--kiadas" : ""}${urlap.id ? " kv-urlap--szerk" : ""}`} onSubmit={ment}>
           <UrlapFej
             cim={
               <>
@@ -236,30 +319,43 @@ export function Iktatokonyv({ gyulekezetId, gyulekezetNev, ev, adat, iratgyujtok
             </div>
             <div className="field kv-s3">
               <label>Érkezés / küldés dátuma</label>
-              <input type="date" value={urlap.datum} min={urlap.id ? `${ev}-01-01` : (utolsoDatum ?? `${ev}-01-01`)} max={`${ev}-12-31`} onChange={(e) => setUrlap({ ...urlap, datum: e.target.value })} required />
+              <DatumMezo value={urlap.datum} min={urlap.id ? `${ev}-01-01` : (utolsoDatum ?? `${ev}-01-01`)} max={`${ev}-12-31`} onChange={(datum) => setUrlap((u) => ({ ...u, datum }))} required />
+            </div>
+            <div className="field kv-s6">
+              <label>Cím (kitől / kinek) *</label>
+              <Kombo
+                data-elso
+                value={urlap.cim}
+                onChange={(cim) => setUrlap((u) => ({ ...u, cim }))}
+                onKesz={(cim) => gyujtoJavaslat(autoCim, javaslatok?.cimek.find((x) => norm(x.cim) === norm(cim))?.iratgyujto)}
+                javaslatok={javaslatLista((javaslatok?.cimek ?? []).map((x) => ({ ertek: x.cim })), javaslatok?.tagok)}
+                required
+              />
+            </div>
+            <div className="field kv-s12">
+              <label>Tárgykivonat *</label>
+              <Kombo
+                value={urlap.targy}
+                onChange={(targy) => setUrlap((u) => ({ ...u, targy }))}
+                onKesz={(targy) => gyujtoJavaslat(autoTargy, javaslatok?.targyak.find((x) => norm(x.targy) === norm(targy))?.iratgyujto)}
+                javaslatok={javaslatLista((javaslatok?.targyak ?? []).map((x) => ({ ertek: x.targy })))}
+                required
+              />
             </div>
             <div className="field kv-s3">
               <label>Küldő iktatószáma</label>
-              <input value={urlap.kuldoIktatoszam} onChange={(e) => setUrlap({ ...urlap, kuldoIktatoszam: e.target.value })} placeholder="pl. 479/2027" />
+              <input autoComplete="off" value={urlap.kuldoIktatoszam} onChange={(e) => setUrlap({ ...urlap, kuldoIktatoszam: e.target.value })} placeholder="pl. 479/2027" />
             </div>
             <div className="field kv-s3">
               <label>Küldő keltezése</label>
-              <input type="date" value={urlap.kuldoKelte} onChange={(e) => setUrlap({ ...urlap, kuldoKelte: e.target.value })} title="Ha üresen hagyod, de a küldő iktatószáma ki van töltve, az érkezés napja lesz." />
+              <DatumMezo value={urlap.kuldoKelte} alap={urlap.datum} onChange={(kuldoKelte) => setUrlap((u) => ({ ...u, kuldoKelte }))} title="Ha üresen hagyod, de a küldő iktatószáma ki van töltve, az érkezés napja lesz." />
             </div>
             {!urlap.id && (
-              <label className="kv-jelolo kv-s12" title="A válasz nem kap külön iktatószámot: az előző sor számát viseli." style={{ gridColumn: "1 / -1" }}>
-                <input type="checkbox" checked={urlap.valaszE} disabled={!valaszLehet} onChange={(e) => setUrlap({ ...urlap, valaszE: e.target.checked })} />
+              <label className="kv-jelolo kv-s12" title="A válasz nem kap külön iktatószámot: az előző sor számát viseli (Alt+V)." style={{ gridColumn: "1 / -1" }}>
+                <input type="checkbox" checked={urlap.valaszE} disabled={!valaszLehet} onChange={(e) => valaszValt(e.target.checked)} />
                 <span>Válasz {valaszLehet ? `(az előző irat száma: ${adat.kovetkezo.valaszSzam})` : utolso ? "(nem lehetséges: az utolsó tétel sztornózott)" : "(nem lehetséges: még nincs előző irat)"}</span>
               </label>
             )}
-            <div className="field kv-s4">
-              <label>Cím (kitől / kinek) *</label>
-              <input value={urlap.cim} onChange={(e) => setUrlap({ ...urlap, cim: e.target.value })} required />
-            </div>
-            <div className="field kv-s8">
-              <label>Tárgykivonat *</label>
-              <input value={urlap.targy} onChange={(e) => setUrlap({ ...urlap, targy: e.target.value })} required />
-            </div>
           </div>
           <SzakaszCim>Irattározás</SzakaszCim>
           <div className="kv-racs">
@@ -284,7 +380,7 @@ export function Iktatokonyv({ gyulekezetId, gyulekezetNev, ev, adat, iratgyujtok
             </div>
             <div className="field kv-s3">
               <label>Elintézés dátuma</label>
-              <input type="date" value={urlap.elintezesDatuma} min={urlap.datum} onChange={(e) => setUrlap({ ...urlap, elintezesDatuma: e.target.value })} title="Nem kötelező; akkor töltsd ki, amikor az ügyet elintézted." />
+              <DatumMezo value={urlap.elintezesDatuma} min={urlap.datum} alap={urlap.datum} onChange={(elintezesDatuma) => setUrlap((u) => ({ ...u, elintezesDatuma }))} title="Nem kötelező; akkor töltsd ki, amikor az ügyet elintézted." />
             </div>
             <div className="field kv-s12">
               <label>Hivatkozás címe</label>
@@ -309,11 +405,17 @@ export function Iktatokonyv({ gyulekezetId, gyulekezetNev, ev, adat, iratgyujtok
               {urlap.id ? "Módosítás mentése" : "Iktatás"}
             </button>
             {urlap.id && (
-              <button type="button" className="btn btn-secondary" onClick={() => setUrlap(uresUrlap(ev, utolsoDatum))}>
+              <button type="button" className="btn btn-secondary" onClick={megse}>
                 Mégse
               </button>
             )}
+            {!urlap.id && utolsoErvenyes && (
+              <button type="button" className="btn btn-secondary" onClick={() => masol(utolsoErvenyes)} title="Az utolsó irat címe, tárgya és iratgyűjtője az űrlapba (Alt+M)">
+                Előző megismétlése
+              </button>
+            )}
           </UrlapLab>
+          <BillentyuSugo mentes="iktatás és következő" tovabbi={[["Alt+E / Alt+K", "érkezett / kimenő"], ["Alt+V", "válasz"], ["Alt+M", "előző megismétlése"], ["Esc", "mégse"]]} />
         </form>
       )}
 
@@ -381,6 +483,7 @@ export function Iktatokonyv({ gyulekezetId, gyulekezetNev, ev, adat, iratgyujtok
                     )}
                     {szerkeszthet && !t.sztorno && (
                       <>
+                        <IkonGomb ikon={IconMasolas} cim="Hasonló irat iktatása (az adatok az űrlapba kerülnek)" onClick={() => { masol(t); window.scrollTo({ top: 0, behavior: "smooth" }); }} />
                         <IkonGomb ikon={IconPencil} cim="Szerkesztés" onClick={() => szerkeszt(t)} />
                         <IkonGomb ikon={IconX} cim="Sztornó (törlés helyett: a szám megmarad, a tétel érvénytelen lesz)" onClick={() => sztornozas(t)} veszely />
                       </>

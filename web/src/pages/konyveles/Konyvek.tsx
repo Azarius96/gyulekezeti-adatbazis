@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
+import { usePaymentSession } from "../../context/PaymentSessionContext";
 import {
   HONAPOK, IRAT_TIPUSOK, atvezetes, datumHu, elojeles, elsoNegativNap, kerek, parsePenz, penz, szamlaTetelei, tetelCsoportok, tetelNev, useFejlec,
   type EvAdat, type Szamla, type Tabla, type Tetel,
@@ -7,11 +9,18 @@ import {
 } from "./common";
 import { kiseroivNap } from "./nyomtatvanyok";
 import { KONYVELESI_SZABALYOK, TETEL_SUGO } from "./szabalyok";
+import { BillentyuSugo } from "../../components/gyors/BillentyuSugo";
+import { DatumMezo } from "../../components/gyors/DatumMezo";
+import { Kombo, javaslatLista } from "../../components/gyors/Kombo";
+import { ListaValaszto } from "../../components/gyors/ListaValaszto";
+import { IconMasolas } from "../../components/gyors/ikonok";
+import { datumEmlekbe, emlek, emlekDatum, emlekbe, norm, urlapBillentyuk, useAutoKitoltes, useElsoMezo, useJavaslatok, useMentesZar } from "../../components/gyors/gyors";
 import {
   IkonGomb, KisStat, Osszecsukhato, Pill, StatKartya, StatRacs, SzakaszCim, TablaKartya, TabSav, UresSor, Uzenet, UrlapFej, UrlapLab, Valto,
   type FulDef,
 } from "../../components/ui/Modul";
 import { IconAlertTriangle, IconCheck, IconInbox, IconInfo, IconLedger, IconPencil, IconPlus, IconPrinter, IconScale, IconTrendDown, IconTrash, IconTrendUp, IconWallet } from "../../components/icons";
+import { maiNap } from "../../lib/datum";
 
 interface Props {
   gyulekezetId: string;
@@ -61,10 +70,9 @@ interface Urlap {
   magyarazat: string;
 }
 
-const MA = () => new Date().toISOString().slice(0, 10);
 const uresUrlap = (ev: number, datum?: string): Urlap => ({
   id: null,
-  datum: datum ?? (MA().startsWith(String(ev)) ? MA() : `${ev}-01-01`),
+  datum: datum ?? (maiNap().startsWith(String(ev)) ? maiNap() : `${ev}-01-01`),
   irany: "BEVETEL",
   osszeg: "",
   tetelKod: "",
@@ -77,15 +85,54 @@ const uresUrlap = (ev: number, datum?: string): Urlap => ({
 
 const hibaSzoveg = (e: unknown) => (e instanceof Error ? e.message : "A mentés nem sikerült");
 
+/** A korábbi tételekből levezetett javaslatok (GET /api/javaslatok?terulet=konyveles). */
+interface Elozmeny {
+  irany: Urlap["irany"];
+  nev: string | null;
+  megjegyzes: string | null;
+  tetelKod: string | null;
+  iratTipus: string | null;
+  magyarazat: string | null;
+  osszeg: number;
+}
+interface Elozmenyek {
+  tagok: string[];
+  partnerek: Elozmeny[];
+  megjegyzesek: Elozmeny[];
+  kodok: { irany: Urlap["irany"]; tetelKod: string }[];
+}
+/** Gyülekezetenként megjegyzett beállítások: az utoljára használt számla, irány és irányonként az irat típusa. */
+interface KonyvEmlek {
+  szamlaId: string;
+  irany: Urlap["irany"];
+  tipusBevetel: string;
+  tipusKiadas: string;
+}
+
 /** A kassza és a bankszámlák könyve: tételek felvitele, szerkesztése, átvezetés és nyitóegyenleg. */
 export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkeszthet, betolt, hibakraUgras, hibakSzama = null }: Props) {
-  const [szamlaId, setSzamlaId] = useState<string>(adat.szamlak[0]?.id ?? "");
+  const [szamlaId, setSzamlaId] = useState<string>(() => {
+    const megjegyzett = emlek<KonyvEmlek>(gyulekezetId, "konyv").szamlaId;
+    return adat.szamlak.find((s) => s.id === megjegyzett)?.id ?? adat.szamlak[0]?.id ?? "";
+  });
   const szamla = adat.szamlak.find((s) => s.id === szamlaId) ?? adat.szamlak[0];
   useEffect(() => {
     if (!adat.szamlak.some((s) => s.id === szamlaId) && adat.szamlak[0]) setSzamlaId(adat.szamlak[0].id);
   }, [adat, szamlaId]);
 
-  const [urlap, setUrlap] = useState<Urlap>(() => uresUrlap(ev));
+  const emlekTipus = (irany: Urlap["irany"]) => emlek<KonyvEmlek>(gyulekezetId, "konyv")[irany === "BEVETEL" ? "tipusBevetel" : "tipusKiadas"] ?? "";
+  const [urlap, setUrlap] = useState<Urlap>(() => {
+    const irany = emlek<KonyvEmlek>(gyulekezetId, "konyv").irany === "KIADAS" ? "KIADAS" : "BEVETEL";
+    return { ...uresUrlap(ev, emlekDatum(gyulekezetId, "konyv", ev) ?? undefined), irany, iratTipus: emlekTipus(irany) };
+  });
+  /** Az űrlap alaphelyzete (benne az előző tételből átvett értékekkel): ezeket a javaslat még felülírhatja. */
+  const kezdo = useRef(urlap);
+  const urlapRef = useRef<HTMLFormElement>(null);
+  const fokuszElso = useElsoMezo(urlapRef, szerkeszthet);
+  const zar = useMentesZar();
+  const autoNev = useAutoKitoltes<Urlap>();
+  const autoSzoveg = useAutoKitoltes<Urlap>();
+  const [javaslatok, javaslatokUjra] = useJavaslatok<Elozmenyek>(gyulekezetId, "konyveles", szerkeszthet);
   const [atvezetesNyitva, setAtvezetesNyitva] = useState(false);
   const [uzenet, setUzenet] = useState<string | null>(null);
   /** Sikeres mentés visszajelzése (a figyelmeztetés külön, hogy feltűnő legyen). */
@@ -99,6 +146,40 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
   const [arfolyam, setArfolyam] = useState("");
   const [sugoNyitva, setSugoNyitva] = useState(false);
   const fejlec = useFejlec(gyulekezetId);
+  // befizetésből keletkezett sor javítása / törlése után a befizetés-összesítő is újraolvassa a nyugtát
+  const { frissit: nyugtaFrissit } = usePaymentSession();
+  // Nyugtaszámozás (a befizetésekkel közös számláló): a következő javasolt szám, null = még nincs beállítva
+  const [kovetkezo, setKovetkezo] = useState<string | null>(null);
+  const [szamozasBetoltve, setSzamozasBetoltve] = useState(false);
+  useEffect(() => {
+    let aktiv = true;
+    api
+      .get<{ kovetkezo: string | null }>(`/api/nyugtak/allapot?gyulekezetId=${gyulekezetId}`)
+      .then((r) => {
+        if (!aktiv) return;
+        setKovetkezo(r.kovetkezo);
+        setSzamozasBetoltve(true);
+      })
+      .catch(() => {});
+    return () => {
+      aktiv = false;
+    };
+  }, [gyulekezetId, adat]);
+  // Befizetésekből keletkezett tétel szerkesztése: csak a név, megjegyzés, nyugtaszám és a számla módosítható
+  const [nyugtaSzamla, setNyugtaSzamla] = useState("");
+  const szerkesztettBefizetes = urlap.id !== null ? adat.tetelek.find((t) => t.id === urlap.id && t.nyugtaId) ?? null : null;
+  // Új nyugtás bevételnél az iratszám a javasolt következő szám (átírható: a számozás onnan folytatódik)
+  const javasoltSzam = !urlap.id && urlap.irany === "BEVETEL" && urlap.iratTipus.trim() === "Nyugta" ? kovetkezo : null;
+  const elozoJavaslat = useRef<string | null>(null);
+  useEffect(() => {
+    const elozo = elozoJavaslat.current;
+    elozoJavaslat.current = javasoltSzam;
+    setUrlap((u) => {
+      if (javasoltSzam && (u.iratszam === "" || u.iratszam === elozo)) return { ...u, iratszam: javasoltSzam };
+      if (!javasoltSzam && elozo && !u.id && u.iratszam === elozo) return { ...u, iratszam: "" };
+      return u;
+    });
+  }, [javasoltSzam]);
   const valutas = !!szamla && szamla.tipus === "BANK" && szamla.valuta.toUpperCase() !== "RON";
 
   const tetelek = useMemo(() => (szamla ? szamlaTetelei(adat.tetelek, szamla.id) : []), [adat, szamla]);
@@ -168,30 +249,117 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
 
   if (!szamla) return <p style={{ color: "var(--color-text-muted)" }}>Nincs számla.</p>;
 
+  // a nyugtás bevétel a javasolt következő számot kapja (ha az irat típusa marad "Nyugta", az effekt nem futna le újra)
+  const nyugtaSzam = (irany: Urlap["irany"], iratTipus: string, szam = kovetkezo) => (irany === "BEVETEL" && iratTipus.trim() === "Nyugta" ? (szam ?? "") : "");
+  const kezdoUrlap = (irany: Urlap["irany"], datum?: string): Urlap => {
+    const iratTipus = emlekTipus(irany);
+    return { ...uresUrlap(ev, datum), irany, iratTipus, iratszam: nyugtaSzam(irany, iratTipus) };
+  };
+  /** Az űrlap új alaphelyzetbe. */
+  const kezd = (u: Urlap) => {
+    autoNev.torol();
+    autoSzoveg.torol();
+    kezdo.current = u;
+    setUrlap(u);
+    setDeviza("");
+    setArfolyam("");
+  };
   // Üres űrlap a látható nézethez: a Bevételek / Kiadások nézetben az irány rögzített (nincs irányváltó), ezt kell megtartani
-  const alapUrlap = (datum?: string): Urlap => ({ ...uresUrlap(ev, datum), irany: fixIrany ?? "BEVETEL" });
+  const alapUrlap = () => kezdoUrlap(fixIrany ?? urlap.irany, urlap.datum);
+
+  function megse() {
+    kezd(alapUrlap());
+    setUzenet(null);
+    fokuszElso();
+  }
+
+  /** Irányváltás: a tétel a másik irányban nem érvényes; a még érintetlen irat típusa az irányhoz tartozó lesz. */
+  function valtIrany(irany: Urlap["irany"]) {
+    if (irany === urlap.irany) return;
+    const iratTipus = !urlap.id && urlap.iratTipus === kezdo.current.iratTipus ? emlekTipus(irany) : urlap.iratTipus;
+    autoNev.torol();
+    autoSzoveg.torol();
+    kezdo.current = { ...kezdo.current, irany, tetelKod: "", iratTipus };
+    setUrlap((u) => ({ ...u, irany, tetelKod: "", iratTipus }));
+  }
+
+  /** Ismert név / megjegyzés: a legutóbbi tétel, irat típusa és román magyarázat az érintetlen mezőkbe. */
+  function elozmenyKitolt(auto: typeof autoNev, e: Elozmeny | undefined): boolean {
+    if (urlap.id) return false;
+    const kod = e?.tetelKod && csoportok.some((g) => g.tetelek.some((s) => s.kod === e.tetelKod)) ? e.tetelKod : "";
+    const valtozas = auto.kitoltes(urlap, e ? { tetelKod: kod, iratTipus: e.iratTipus ?? "", magyarazat: e.magyarazat ?? "" } : {}, kezdo.current);
+    if (Object.keys(valtozas).length === 0) return false;
+    setUrlap((u) => ({ ...u, ...valtozas }));
+    return true;
+  }
+  const nevKesz = (nev: string) => elozmenyKitolt(autoNev, javaslatok?.partnerek.find((x) => x.irany === urlap.irany && norm(x.nev ?? "") === norm(nev)));
+  const megjegyzesKesz = (szoveg: string) =>
+    urlap.nev.trim() ? false : elozmenyKitolt(autoSzoveg, javaslatok?.megjegyzesek.find((x) => x.irany === urlap.irany && norm(x.megjegyzes ?? "") === norm(szoveg)));
+
+  /** Egy korábbi tétel az űrlapba: a dátum marad, a nyugtaszám új; rögzítés csak Enterre / gombra. */
+  function masol(t: Tetel) {
+    setSiker(null);
+    setUzenet(null);
+    const irany = fixIrany ?? t.irany;
+    const iratTipus = t.iratTipus ?? "";
+    kezd({
+      ...uresUrlap(ev, urlap.datum), irany, iratTipus, iratszam: nyugtaSzam(irany, iratTipus), osszeg: String(t.osszeg).replace(".", ","),
+      tetelKod: t.tetelKod ?? "", nev: t.nev ?? "", megjegyzes: t.megjegyzes ?? "", magyarazat: t.magyarazat ?? "",
+    });
+    fokuszElso();
+  }
+  const masolhato = (t: Tetel) => !atvezetes(t) && !t.nyugtaId;
+  // a legutóbb felvitt kézi tétel ezen a számlán (a felvitel sorrendjében)
+  const utolsoTetel = tetelek.filter((t) => masolhato(t) && (!fixIrany || t.irany === fixIrany)).sort((a, b) => b.sor - a.sor)[0];
+
+  function gyorsBillentyu(k: KeyboardEvent<HTMLFormElement>) {
+    if (k.altKey && !urlap.id && !fixIrany && (k.code === "KeyB" || k.code === "KeyK")) {
+      k.preventDefault();
+      valtIrany(k.code === "KeyB" ? "BEVETEL" : "KIADAS");
+    } else if (k.altKey && !urlap.id && k.code === "KeyM" && utolsoTetel) {
+      k.preventDefault();
+      masol(utolsoTetel);
+    } else if (k.altKey && !fixIrany && k.code === "KeyA" && adat.szamlak.length > 1) {
+      k.preventDefault();
+      setAtvezetesNyitva(!atvezetesNyitva);
+    } else urlapBillentyuk(k, urlap.id ? megse : undefined);
+  }
 
   async function ment(e: React.FormEvent) {
     e.preventDefault();
+    await zar(mentes_);
+  }
+
+  async function mentes_() {
     setUzenet(null);
     setSiker(null);
     const devizasBevitel = valutas && !urlap.id && deviza.trim() !== "";
     if (devizasBevitel && !Number.isFinite(devizaLejErtek)) return setUzenet("A devizaösszeg vagy az árfolyam érvénytelen (az árfolyam legfeljebb 4 tizedesjegyű, pl. 4,9760)");
     const osszeg = devizasBevitel ? devizaLejErtek : parsePenz(urlap.osszeg);
     if (!Number.isFinite(osszeg)) return setUzenet("Az összeg érvénytelen (legfeljebb két tizedesjegy, pl. 1234,50)");
-    if (!(osszeg > 0)) return setUzenet("Az összeg legyen nagyobb nullánál");
-    if (!urlap.tetelKod && !szerkesztettAtvezetes) return setUzenet("Válassz költségvetési tételt");
+    // tételnél (az Excelhez hasonlóan) negatív sztornó és 0 összeg is lehet; az átvezetés összege pozitív
+    if (szerkesztettAtvezetes && !(osszeg > 0)) return setUzenet("Az összeg legyen nagyobb nullánál");
+    // tétel nélkül csak a 0 összegű, érvénytelenített bizonylat rögzíthető
+    if (!urlap.tetelKod && !szerkesztettAtvezetes && osszeg !== 0) return setUzenet("Válassz költségvetési tételt");
     if (!urlap.datum.startsWith(String(ev))) return setUzenet(`A dátum a(z) ${ev}. évre essen`);
     setMentes(true);
     try {
-      const adatok = szerkesztettAtvezetes
+      const adatok = szerkesztettBefizetes
+        ? {
+            szamlaId: nyugtaSzamla,
+            iratszam: urlap.iratszam,
+            nev: urlap.nev,
+            megjegyzes: urlap.megjegyzes,
+            magyarazat: urlap.magyarazat.trim() && urlap.magyarazat.trim() !== tetelNev(tabla, urlap.tetelKod).ro ? urlap.magyarazat.trim() : null,
+          }
+        : szerkesztettAtvezetes
         ? { datum: urlap.datum, osszeg, iratszam: urlap.iratszam, iratTipus: urlap.iratTipus, nev: urlap.nev, megjegyzes: urlap.megjegyzes }
         : {
         szamlaId: szamla!.id,
         datum: urlap.datum,
         irany: urlap.irany,
         osszeg,
-        tetelKod: urlap.tetelKod,
+        tetelKod: urlap.tetelKod || null,
         iratszam: urlap.iratszam,
         iratTipus: urlap.iratTipus,
         nev: urlap.nev,
@@ -207,21 +375,46 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
       const elotte = elsoNegativNap(tetelek, szamla!.kezdoEgyenleg);
       const utana = elsoNegativNap([...masikak, { datum: urlap.datum, sor: ujSor, irany: urlap.irany, osszeg }], szamla!.kezdoEgyenleg);
       const figyelem = utana && (!elotte || utana < elotte) ? utana : null;
-      if (urlap.id) await api.patch(`/api/konyveles/tetelek/${urlap.id}`, adatok);
-      else await api.post("/api/konyveles/tetelek", { gyulekezetId, ...adatok });
+      const valasz = urlap.id
+        ? await api.patch<{ iratszam: string | null; figyelmeztetes?: string | null }>(`/api/konyveles/tetelek/${urlap.id}`, adatok)
+        : await api.post<{ iratszam: string | null; figyelmeztetes?: string | null }>("/api/konyveles/tetelek", {
+            gyulekezetId,
+            ...adatok,
+            ...(javasoltSzam && urlap.iratszam.trim() === javasoltSzam ? { nyugtaAuto: true } : {}),
+          });
+      if (szerkesztettBefizetes) nyugtaFrissit();
+      // közben egy másik eszköz elvihette a javasolt számot: megmondjuk, melyiket kapta
+      const kapottSzam = javasoltSzam && urlap.iratszam.trim() === javasoltSzam && valasz.iratszam !== javasoltSzam ? valasz.iratszam : null;
       setSiker({
         szoveg:
           `${urlap.id ? "Módosítva" : "Rögzítve"}: ${szerkesztettAtvezetes ? "átvezetés" : `${urlap.irany === "BEVETEL" ? "bevétel" : "kiadás"} ${urlap.tetelKod}`}, ${penz(osszeg)} lej – a(z) ${datumHu(urlap.datum)} dátum szerinti helyre került` +
-          (kesobbi > 0 ? ` (utólagos pótlás: a későbbi ${kesobbi} tétel egyenlege újraszámolódott).` : "."),
+          (kesobbi > 0 ? ` (utólagos pótlás: a későbbi ${kesobbi} tétel egyenlege újraszámolódott).` : ".") +
+          (kapottSzam ? ` A nyugtaszám ${kapottSzam} lett (a javasoltat közben egy másik befizetés kapta).` : ""),
         figyelem:
-          figyelem && utana
-            ? `Figyelem: a(z) ${szamla!.kod === "K" ? "kassza" : `${szamla!.kod} számla`} egyenlege ${datumHu(utana)} napon negatívba megy. Ellenőrizd a dátumokat és az összegeket a Hibák fülön.`
-            : null,
+          [
+            valasz.figyelmeztetes,
+            figyelem && utana
+              ? `Figyelem: a(z) ${szamla!.kod === "K" ? "kassza" : `${szamla!.kod} számla`} egyenlege ${datumHu(utana)} napon negatívba megy. Ellenőrizd a dátumokat és az összegeket a Hibák fülön.`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" ") || null,
       });
-      // a következő tétel gyakran ugyanarra a napra szól: a dátum és az irány megmarad, de szabadon átírható
-      setUrlap({ ...uresUrlap(ev, urlap.datum), irany: urlap.irany });
-      setDeviza("");
-      setArfolyam("");
+      // a következő tétel gyakran ugyanarra a napra szól: a dátum, az irány, az irat típusa és a tétel megmarad (átírható)
+      if (urlap.id) kezd(kezdoUrlap(fixIrany ?? urlap.irany, urlap.datum));
+      else {
+        datumEmlekbe(gyulekezetId, "konyv", urlap.datum);
+        emlekbe<KonyvEmlek>(gyulekezetId, "konyv", { irany: urlap.irany, [urlap.irany === "BEVETEL" ? "tipusBevetel" : "tipusKiadas"]: urlap.iratTipus.trim() });
+        // a nyugtaszámot még az űrlap kiürítése előtt frissítjük, hogy a gyors következő Enter se mentsen szám nélkül
+        let szam = kovetkezo;
+        if (nyugtaSzam(urlap.irany, urlap.iratTipus)) {
+          szam = await api.get<{ kovetkezo: string | null }>(`/api/nyugtak/allapot?gyulekezetId=${gyulekezetId}`).then((r) => r.kovetkezo, () => kovetkezo);
+          setKovetkezo(szam);
+        }
+        kezd({ ...uresUrlap(ev, urlap.datum), irany: urlap.irany, iratTipus: urlap.iratTipus, tetelKod: urlap.tetelKod, iratszam: nyugtaSzam(urlap.irany, urlap.iratTipus, szam) });
+      }
+      fokuszElso();
+      javaslatokUjra();
       betolt();
     } catch (err) {
       setUzenet(hibaSzoveg(err));
@@ -236,7 +429,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
     setUzenet(null);
     const f = n === "bevetel" ? "BEVETEL" : n === "kiadas" ? "KIADAS" : null;
     // a bevételi / kiadási nézetben az irány rögzített; az ellenkező irányú szerkesztés megszakad
-    if (f && urlap.irany !== f) setUrlap({ ...uresUrlap(ev, urlap.datum), irany: f });
+    if (f && urlap.irany !== f) kezd(kezdoUrlap(f, urlap.datum));
   }
 
   function valtHonap(m: number) {
@@ -252,6 +445,10 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
     // az előző mentés visszajelzése és hibaüzenete nem ehhez a tételhez tartozik
     setSiker(null);
     setUzenet(null);
+    setNyugtaSzamla(t.szamlaId);
+    autoNev.torol();
+    autoSzoveg.torol();
+    fokuszElso();
     setUrlap({
       id: t.id,
       datum: t.datum,
@@ -268,13 +465,16 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
   }
 
   async function torol(t: Tetel) {
-    const kerdes = atvezetes(t)
+    const kerdes = t.nyugtaId
+      ? `Ez a tétel befizetésekből keletkezett. A törléssel a nyugta${t.iratszam ? ` (${t.iratszam})` : ""} minden sora kikerül a könyvelésből; a befizetések megmaradnak. A Papírkosárból visszaállítható. Törlöd?`
+      : atvezetes(t)
       ? "Törlöd az átvezetést? Mindkét oldala a papírkosárba kerül (onnan visszaállítható)."
       : "Törlöd ezt a tételt? A papírkosárba kerül, onnan visszaállítható.";
     if (!window.confirm(kerdes)) return;
     try {
       await api.delete(`/api/konyveles/tetelek/${t.id}`);
-      if (urlap.id === t.id) setUrlap(alapUrlap());
+      if (t.nyugtaId) nyugtaFrissit();
+      if (urlap.id === t.id) megse();
       betolt();
     } catch (err) {
       setUzenet(hibaSzoveg(err));
@@ -308,7 +508,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
   const osszegHibas = urlap.osszeg.trim() !== "" && !Number.isFinite(parsePenz(urlap.osszeg));
   const urlapTone = urlap.irany === "BEVETEL" ? "kv-urlap--bevetel" : "kv-urlap--kiadas";
   const urlapraUgras = () => {
-    const mezo = document.querySelector<HTMLInputElement>("#kv-tetel-urlap input[type=date]");
+    const mezo = document.querySelector<HTMLInputElement>("#kv-tetel-urlap [data-elso]");
     mezo?.scrollIntoView({ behavior: "smooth", block: "center" });
     mezo?.focus({ preventScroll: true });
   };
@@ -317,7 +517,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
   return (
     <div className="stack">
       <div className="kv-szamlasor">
-        <TabSav fulek={szamlaFulek} ful={szamla.id} setFul={(id) => { setSzamlaId(id); setSiker(null); }} kicsi cimke="Számla" />
+        <TabSav fulek={szamlaFulek} ful={szamla.id} setFul={(id) => { setSzamlaId(id); setSiker(null); emlekbe<KonyvEmlek>(gyulekezetId, "konyv", { szamlaId: id }); }} kicsi cimke="Számla" />
         {szerkeszthet && (
           <button className="btn btn-secondary btn-sm" onClick={() => setUjSzamla(ujSzamla ? null : { nev: "", bankNev: "", iban: "", valuta: "RON" })} title="Új bankszámla felvétele" aria-expanded={!!ujSzamla}>
             <IconPlus style={{ width: 18, height: 18 }} /> Bankszámla
@@ -421,23 +621,8 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
         </Uzenet>
       )}
 
-      <Osszecsukhato cim="Könyvelési szabályok (átvezetés, lekötött összegek, valuta)" ikon={IconInfo} nyitva={sugoNyitva} valt={() => setSugoNyitva(!sugoNyitva)}>
-        {KONYVELESI_SZABALYOK.map((g) => (
-          <div key={g.cim}>
-            <strong>{g.cim}</strong>
-            <ul>
-              {g.pontok.map((x) => (
-                <li key={x}>{x}</li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </Osszecsukhato>
-
-      {valutas && szerkeszthet && <Atertekeles gyulekezetId={gyulekezetId} ev={ev} szamla={szamla} betolt={betolt} />}
-
       {szerkeszthet && (
-        <form id="kv-tetel-urlap" className={`card stack kv-urlap ${urlapTone}${urlap.id ? " kv-urlap--szerk" : ""}`} onSubmit={ment}>
+        <form id="kv-tetel-urlap" ref={urlapRef} onKeyDown={gyorsBillentyu} className={`card stack kv-urlap ${urlapTone}${urlap.id ? " kv-urlap--szerk" : ""}`} onSubmit={ment}>
           <UrlapFej
             cim={urlap.id ? "Tétel módosítása" : nezet === "bevetel" ? "Új bevétel felvitele" : nezet === "kiadas" ? "Új kiadás felvitele" : "Új tétel felvitele"}
             szerkeszt={!!urlap.id}
@@ -446,31 +631,46 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
           <div className="kv-racs">
             <div className="field kv-s3">
               <label>Dátum</label>
-              <input type="date" value={urlap.datum} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={(e) => setUrlap({ ...urlap, datum: e.target.value })} required />
+              <DatumMezo value={urlap.datum} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={(datum) => setUrlap((u) => ({ ...u, datum }))} required disabled={!!szerkesztettBefizetes} />
             </div>
             {!fixIrany && (
               <div className="field kv-s3">
                 <label>Irány</label>
-                <Valto cimke="Irány" ertek={urlap.irany} lehetosegek={IRANYOK} letiltva={szerkesztettAtvezetes} setErtek={(v) => setUrlap({ ...urlap, irany: v, tetelKod: "" })} />
+                <Valto cimke="Irány" ertek={urlap.irany} lehetosegek={IRANYOK} letiltva={szerkesztettAtvezetes || !!szerkesztettBefizetes} setErtek={valtIrany} />
               </div>
             )}
+            <div className="field kv-s6">
+              <label>Név (kitől / kinek)</label>
+              <Kombo
+                data-elso
+                value={urlap.nev}
+                onChange={(nev) => setUrlap((u) => ({ ...u, nev }))}
+                onKesz={nevKesz}
+                javaslatok={javaslatLista(
+                  (javaslatok?.partnerek ?? []).filter((x) => x.irany === urlap.irany).map((x) => ({ ertek: x.nev ?? "", reszlet: `${x.tetelKod ?? ""} · ${penz(x.osszeg)}` })),
+                  javaslatok?.tagok,
+                )}
+              />
+            </div>
             {valutas && !urlap.id && (
               <>
                 <div className="field kv-s2">
                   <label>Devizaösszeg ({szamla.valuta})</label>
-                  <input value={deviza} onChange={(e) => setDeviza(e.target.value)} inputMode="decimal" placeholder="0,00" />
+                  <input autoComplete="off" value={deviza} onChange={(e) => setDeviza(e.target.value)} inputMode="decimal" placeholder="0,00" />
                 </div>
                 <div className="field kv-s2">
                   <label>Árfolyam (MNB/BNR)</label>
-                  <input value={arfolyam} onChange={(e) => setArfolyam(e.target.value)} inputMode="decimal" placeholder="4,9760" />
+                  <input autoComplete="off" value={arfolyam} onChange={(e) => setArfolyam(e.target.value)} inputMode="decimal" placeholder="4,9760" />
                 </div>
               </>
             )}
-            <div className="field kv-s2">
+            <div className={`field ${valutas && !urlap.id ? "kv-s2" : "kv-s3"}`}>
               <label>Összeg (lej)</label>
               <input
+                autoComplete="off"
                 value={valutas && !urlap.id && deviza.trim() !== "" ? (Number.isFinite(devizaLejErtek) ? penz(devizaLejErtek) : "") : urlap.osszeg}
-                readOnly={valutas && !urlap.id && deviza.trim() !== ""}
+                readOnly={!!szerkesztettBefizetes || (valutas && !urlap.id && deviza.trim() !== "")}
+                disabled={!!szerkesztettBefizetes}
                 onChange={(e) => setUrlap({ ...urlap, osszeg: e.target.value })}
                 inputMode="decimal"
                 placeholder="0,00"
@@ -481,50 +681,44 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
               />
               {osszegHibas && <span className="kv-mezohiba">Legfeljebb két tizedesjegy, pl. 1234,50</span>}
             </div>
-            <div className="field kv-s4">
+            <div className={`field ${valutas && !urlap.id ? "kv-s6" : "kv-s8"}`}>
               <label>Költségvetési tétel</label>
-              <select value={urlap.tetelKod} onChange={(e) => setUrlap({ ...urlap, tetelKod: e.target.value })} required={!szerkesztettAtvezetes} disabled={szerkesztettAtvezetes}>
-                <option value="">— válassz —</option>
-                {csoportok.map((g) => (
-                  <optgroup key={g.cim} label={g.cim}>
-                    {g.tetelek.map((s) => (
-                      <option key={s.kod} value={s.kod}>
-                        {s.kod} – {s.hu}
-                        {s.egyhazmegyei ? " *" : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+              <ListaValaszto
+                value={urlap.tetelKod}
+                onChange={(tetelKod) => setUrlap((u) => ({ ...u, tetelKod }))}
+                valasztek={csoportok.flatMap((g) => g.tetelek.map((s) => ({ ertek: s.kod, felirat: `${s.kod} – ${s.hu}${s.egyhazmegyei ? " *" : ""}`, keres: s.ro, csoport: g.cim })))}
+                elol={(javaslatok?.kodok ?? []).filter((k) => k.irany === urlap.irany).slice(0, 5).map((k) => k.tetelKod)}
+                kotelezo={szerkesztettAtvezetes || parsePenz(urlap.osszeg) === 0 ? undefined : "Válassz költségvetési tételt"}
+                disabled={szerkesztettAtvezetes || !!szerkesztettBefizetes}
+                cimke="Költségvetési tétel"
+              />
+              {!urlap.id && urlap.tetelKod && urlap.tetelKod === kezdo.current.tetelKod && <span className="gy-mezojel">az előző tételből átvéve</span>}
             </div>
           </div>
           <SzakaszCim>Irat és megjegyzés</SzakaszCim>
           <div className="kv-racs">
-            <div className="field kv-s2">
-              <label>Iratszám</label>
-              <input value={urlap.iratszam} onChange={(e) => setUrlap({ ...urlap, iratszam: e.target.value })} />
-            </div>
-            <div className="field kv-s2">
+            <div className="field kv-s3">
               <label>Irat típusa</label>
-              <input list="kv-irat-tipusok" value={urlap.iratTipus} onChange={(e) => setUrlap({ ...urlap, iratTipus: e.target.value })} />
-              <datalist id="kv-irat-tipusok">
-                {IRAT_TIPUSOK.map((t) => (
-                  <option key={t} value={t} />
-                ))}
-              </datalist>
+              <Kombo value={urlap.iratTipus} onChange={(iratTipus) => setUrlap((u) => ({ ...u, iratTipus }))} javaslatok={javaslatLista([], IRAT_TIPUSOK)} disabled={!!szerkesztettBefizetes} />
             </div>
-            <div className="field kv-s4">
-              <label>Név (kitől / kinek)</label>
-              <input value={urlap.nev} onChange={(e) => setUrlap({ ...urlap, nev: e.target.value })} />
+            <div className="field kv-s3">
+              <label>Iratszám</label>
+              <input autoComplete="off" value={urlap.iratszam} onChange={(e) => setUrlap({ ...urlap, iratszam: e.target.value })} />
             </div>
-            <div className="field kv-s4">
+            <div className="field kv-s6">
               <label>Megjegyzés</label>
-              <input value={urlap.megjegyzes} onChange={(e) => setUrlap({ ...urlap, megjegyzes: e.target.value })} />
+              <Kombo
+                value={urlap.megjegyzes}
+                onChange={(megjegyzes) => setUrlap((u) => ({ ...u, megjegyzes }))}
+                onKesz={megjegyzesKesz}
+                javaslatok={javaslatLista((javaslatok?.megjegyzesek ?? []).filter((x) => x.irany === urlap.irany).map((x) => ({ ertek: x.megjegyzes ?? "" })))}
+              />
             </div>
             {!szerkesztettAtvezetes && (
               <div className="field kv-s12">
                 <label>Magyarázat (felülírható)</label>
                 <input
+                  autoComplete="off"
                   value={urlap.magyarazat}
                   onChange={(e) => setUrlap({ ...urlap, magyarazat: e.target.value })}
                   placeholder={tetelNev(tabla, urlap.tetelKod).ro || "a tétel román neve"}
@@ -533,6 +727,38 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
               </div>
             )}
           </div>
+          {!urlap.id && urlap.irany === "BEVETEL" && urlap.iratTipus.trim() === "Nyugta" && szamozasBetoltve && (
+            <p className="kv-urlap-megj">
+              {kovetkezo
+                ? `A javasolt nyugtaszám ${kovetkezo}. Ha átírod, a számozás onnan folytatódik.`
+                : "Az automatikus nyugtaszámozás még nincs bekapcsolva: az első számot a Nyugtaszámozás részben add meg."}
+            </p>
+          )}
+          {szerkesztettBefizetes && (
+            <Uzenet tone="info">
+              <strong>Ez a tétel befizetésekből keletkezett.</strong> Az összeg, a tételszám és a dátum a befizetésnél módosítható; itt a név, a megjegyzés, a nyugtaszám és a számla.
+              <ul style={{ margin: "6px 0" }}>
+                {(adat.forrasok?.[szerkesztettBefizetes.nyugtaId!] ?? []).map((f, i) => (
+                  <li key={i}>
+                    {f.personId ? <Link to={`/szemelyek/${f.personId}`}>{f.nev}</Link> : f.nev}
+                    {" – "}
+                    {f.tipus === "JARULEK" ? `egyházfenntartói járulék ${f.ev ?? ""}` : f.tipus === "NYITO" ? "korábbi tartozás" : f.tipus === "ADOMANY" ? "adomány" : f.tipus === "AJANDEK" ? `ajándék önrész${f.leiras ? `: ${f.leiras}` : ""}` : "sírhelymegváltás"}
+                    : {penz(f.osszeg)} lej
+                  </li>
+                ))}
+              </ul>
+              <label className="row" style={{ gap: 8, alignItems: "center" }}>
+                Számla (a nyugta minden sorára)
+                <select value={nyugtaSzamla} onChange={(e) => setNyugtaSzamla(e.target.value)}>
+                  {adat.szamlak.filter((s) => s.valuta === "RON").map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.kod === "K" ? "Kassza" : `${s.kod} – ${s.nev}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </Uzenet>
+          )}
           {szerkesztettAtvezetes && (
             <Uzenet tone="info">Az átvezetés számlái nem módosíthatók (törlés és új felvitel kell hozzá); az összeg, a dátum, az iratszám és a megjegyzés itt javítható – mindkét oldalon egyszerre.</Uzenet>
           )}
@@ -548,8 +774,13 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
               {urlap.id ? "Módosítás mentése" : urlap.irany === "BEVETEL" ? "Bevétel felvitele" : "Kiadás felvitele"}
             </button>
             {urlap.id && (
-              <button type="button" className="btn btn-secondary" onClick={() => { setUrlap(alapUrlap()); setUzenet(null); }}>
+              <button type="button" className="btn btn-secondary" onClick={megse}>
                 Mégse
+              </button>
+            )}
+            {!urlap.id && utolsoTetel && (
+              <button type="button" className="btn btn-secondary" onClick={() => masol(utolsoTetel)} title={`Az utoljára felvitt tétel adatai az űrlapba (Alt+M): ${utolsoTetel.nev ?? ""} ${penz(utolsoTetel.osszeg)} lej`}>
+                Előző megismétlése
               </button>
             )}
             {!fixIrany && (
@@ -558,6 +789,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
               </button>
             )}
           </UrlapLab>
+          <BillentyuSugo tovabbi={[["Alt+B / Alt+K", "bevétel / kiadás"], ["Alt+M", "előző megismétlése"], ["Alt+A", "átvezetés"], ["Esc", "mégse"]]} />
           <p className="kv-urlap-megj">
             Utólagos pótlás: a dátum a(z) {ev}. év bármelyik napja lehet (a legutóbbi tételnél korábbi is) – a tétel a dátuma szerinti helyre kerül, az egyenlegek újraszámolódnak.
           </p>
@@ -572,6 +804,23 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
         </form>
       )}
 
+      {szerkeszthet && szamozasBetoltve && <Nyugtaszamozas key={kovetkezo ?? ""} gyulekezetId={gyulekezetId} kovetkezo={kovetkezo} setKovetkezo={setKovetkezo} />}
+
+      <Osszecsukhato cim="Könyvelési szabályok (átvezetés, lekötött összegek, valuta)" ikon={IconInfo} nyitva={sugoNyitva} valt={() => setSugoNyitva(!sugoNyitva)}>
+        {KONYVELESI_SZABALYOK.map((g) => (
+          <div key={g.cim}>
+            <strong>{g.cim}</strong>
+            <ul>
+              {g.pontok.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </Osszecsukhato>
+
+      {valutas && szerkeszthet && <Atertekeles gyulekezetId={gyulekezetId} ev={ev} szamla={szamla} betolt={betolt} />}
+
       {atvezetesNyitva && szerkeszthet && (
         <AtvezetesUrlap
           // számla- vagy évváltáskor az űrlap elölről indul (a „Honnan” a most megnyitott számla)
@@ -582,6 +831,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
           alapSzamlaId={szamla.id}
           kesz={() => {
             setAtvezetesNyitva(false);
+            fokuszElso();
             betolt();
           }}
         />
@@ -658,6 +908,11 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
                 <td className="kv-tartalom kv-lg">
                   {atvezetes(t) ? <em>{t.magyarazat}</em> : t.nev}
                   {t.megjegyzes && <div className="kv-halvany">{t.megjegyzes}</div>}
+                  {t.nyugtaId && (
+                    <div>
+                      <Pill tone="info" title="A befizetésekből automatikusan keletkezett tétel">befizetésből</Pill>
+                    </div>
+                  )}
                   {utolagos.has(t.id) && (
                     <div>
                       <Pill tone="figyelem" title="Utólag pótolt tétel: a dátuma korábbi, mint egy már korábban felvitt tételé">utólagos pótlás</Pill>
@@ -692,6 +947,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
                     )}
                     {szerkeszthet && (
                       <>
+                        {masolhato(t) && <IkonGomb ikon={IconMasolas} cim="Hasonló tétel felvitele (az adatok az űrlapba kerülnek)" onClick={() => { masol(t); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
                         <IkonGomb ikon={IconPencil} cim="Szerkesztés" onClick={() => szerkeszt(t)} />
                         <IkonGomb ikon={IconTrash} cim="Törlés (papírkosárba kerül)" onClick={() => torol(t)} veszely />
                       </>
@@ -728,12 +984,63 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
   );
 }
 
+/** A befizetésekkel közös nyugtaszámláló: az első szám megadása bekapcsolja a könyvelést; a következő szám itt átírható. */
+function Nyugtaszamozas({ gyulekezetId, kovetkezo, setKovetkezo }: { gyulekezetId: string; kovetkezo: string | null; setKovetkezo: (s: string) => void }) {
+  const [szam, setSzam] = useState(kovetkezo ?? "");
+  const [hiba, setHiba] = useState<string | null>(null);
+  const [mentes, setMentes] = useState(false);
+
+  async function ment(e: React.FormEvent) {
+    e.preventDefault();
+    setMentes(true);
+    setHiba(null);
+    try {
+      const r = await api.put<{ kovetkezo: string }>("/api/nyugtak/szamozas", { gyulekezetId, kovetkezo: szam.trim() });
+      setKovetkezo(r.kovetkezo);
+    } catch (err) {
+      setHiba(hibaSzoveg(err));
+    } finally {
+      setMentes(false);
+    }
+  }
+
+  return (
+    <form className="card stack" style={{ gap: 8 }} onSubmit={ment}>
+      <strong>Nyugtaszámozás</strong>
+      <span className="kv-halvany">
+        {kovetkezo === null
+          ? "Add meg az első (következő) nyugtaszámot. Ettől kezdve a befizetések (járulék, adomány, ajándék-önrész, sírhely) maguktól bekerülnek a könyvelésbe, és sorban kapják a számokat. A korábban rögzített befizetések nem kerülnek be."
+          : "A befizetések és a kézzel felvitt nyugtás bevételek innen kapják a számot. Új nyugtatömbnél írd át."}
+      </span>
+      <div className="row" style={{ gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+        <div className="field" style={{ width: 200, margin: 0 }}>
+          <label htmlFor="kv-nyugtaszam">{kovetkezo === null ? "Első nyugtaszám" : "Következő nyugtaszám"}</label>
+          <input id="kv-nyugtaszam" value={szam} onChange={(e) => setSzam(e.target.value)} placeholder="pl. 105" />
+        </div>
+        <button className="btn" type="submit" disabled={mentes || !szam.trim() || szam.trim() === kovetkezo}>
+          {kovetkezo === null ? "Bekapcsolás" : "Mentés"}
+        </button>
+      </div>
+      {hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
+    </form>
+  );
+}
+
 /** Átvezetés két számla között: az egyiken kiadás, a másikon bevétel, mindig együtt. */
 function AtvezetesUrlap({ gyulekezetId, ev, szamlak, alapSzamlaId, kesz }: { gyulekezetId: string; ev: number; szamlak: Szamla[]; alapSzamlaId: string; kesz: () => void }) {
   const masik = szamlak.find((s) => s.id !== alapSzamlaId)?.id ?? "";
   const [honnan, setHonnan] = useState(alapSzamlaId);
-  const [hova, setHova] = useState(masik);
-  const [datum, setDatum] = useState(MA().startsWith(String(ev)) ? MA() : `${ev}-01-01`);
+  // az erről a számláról legutóbb választott célszámla az alap
+  const [hova, setHova] = useState(() => {
+    const megjegyzett = emlek<Record<string, string>>(gyulekezetId, "atvezetes")[alapSzamlaId];
+    return megjegyzett !== alapSzamlaId && szamlak.some((s) => s.id === megjegyzett) ? megjegyzett! : masik;
+  });
+  const [datum, setDatum] = useState(() => emlekDatum(gyulekezetId, "konyv", ev) ?? (maiNap().startsWith(String(ev)) ? maiNap() : `${ev}-01-01`));
+  const urlapRef = useRef<HTMLFormElement>(null);
+  // gombnyomásra nyílik meg: az összegre ugrik (ide is görget)
+  const fokuszElso = useElsoMezo(urlapRef, false);
+  useEffect(() => fokuszElso(), [fokuszElso]);
+  const zar = useMentesZar();
   const [osszeg, setOsszeg] = useState("");
   const [iratszam, setIratszam] = useState("");
   const [megjegyzes, setMegjegyzes] = useState("");
@@ -742,11 +1049,17 @@ function AtvezetesUrlap({ gyulekezetId, ev, szamlak, alapSzamlaId, kesz }: { gyu
 
   async function ment(e: React.FormEvent) {
     e.preventDefault();
+    await zar(mentes_);
+  }
+
+  async function mentes_() {
     const o = parsePenz(osszeg);
     if (!Number.isFinite(o)) return setHiba("Az összeg érvénytelen (legfeljebb két tizedesjegy, pl. 1234,50)");
     if (!(o > 0)) return setHiba("Az összeg legyen nagyobb nullánál");
     try {
       await api.post("/api/konyveles/atvezetes", { gyulekezetId, honnanId: honnan, hovaId: hova, datum, osszeg: o, iratszam, megjegyzes });
+      emlekbe<Record<string, string>>(gyulekezetId, "atvezetes", { [honnan]: hova });
+      datumEmlekbe(gyulekezetId, "konyv", datum);
       kesz();
     } catch (err) {
       setHiba(hibaSzoveg(err));
@@ -754,7 +1067,7 @@ function AtvezetesUrlap({ gyulekezetId, ev, szamlak, alapSzamlaId, kesz }: { gyu
   }
 
   return (
-    <form className="card stack kv-urlap" onSubmit={ment}>
+    <form ref={urlapRef} onKeyDown={(k) => urlapBillentyuk(k, kesz)} className="card stack kv-urlap" onSubmit={ment}>
       <UrlapFej cim="Átvezetés" />
       <p className="kv-urlap-megj">
         Készpénzfelvétel: bank → kassza; készpénzletét: kassza → bank. Mindkét számlán megjelenik (az egyiken kiadásként, a másikon bevételként), a számadásba nem számít bele.
@@ -762,7 +1075,7 @@ function AtvezetesUrlap({ gyulekezetId, ev, szamlak, alapSzamlaId, kesz }: { gyu
       <div className="kv-racs">
         <div className="field kv-s2">
           <label>Dátum</label>
-          <input type="date" value={datum} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={(e) => setDatum(e.target.value)} required />
+          <DatumMezo value={datum} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={setDatum} required />
         </div>
         <div className="field kv-s3">
           <label>Honnan</label>
@@ -782,11 +1095,11 @@ function AtvezetesUrlap({ gyulekezetId, ev, szamlak, alapSzamlaId, kesz }: { gyu
         </div>
         <div className="field kv-s2">
           <label>Összeg (lej)</label>
-          <input value={osszeg} onChange={(e) => setOsszeg(e.target.value)} inputMode="decimal" style={{ textAlign: "right" }} required />
+          <input data-elso autoComplete="off" value={osszeg} onChange={(e) => setOsszeg(e.target.value)} inputMode="decimal" placeholder="0,00" style={{ textAlign: "right" }} required />
         </div>
         <div className="field kv-s2">
           <label>Iratszám</label>
-          <input value={iratszam} onChange={(e) => setIratszam(e.target.value)} />
+          <input autoComplete="off" value={iratszam} onChange={(e) => setIratszam(e.target.value)} />
         </div>
         <div className="field kv-s12">
           <label>Megjegyzés</label>
@@ -798,6 +1111,7 @@ function AtvezetesUrlap({ gyulekezetId, ev, szamlak, alapSzamlaId, kesz }: { gyu
         <button className="btn" type="submit" disabled={honnan === hova}>Átvezetés rögzítése</button>
         {honnan === hova && <span className="kv-halvany">A két számla ne egyezzen meg.</span>}
       </UrlapLab>
+      <BillentyuSugo mentes="átvezetés rögzítése" tovabbi={[["Esc", "bezárás"]]} />
     </form>
   );
 }

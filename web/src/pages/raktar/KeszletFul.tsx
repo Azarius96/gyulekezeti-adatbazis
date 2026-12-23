@@ -1,16 +1,27 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { hibaSzoveg, lej, szamBol } from "../../lib/gyulEv";
 import type { Cikk } from "./common";
+import { BillentyuSugo } from "../../components/gyors/BillentyuSugo";
+import { Kombo, javaslatLista } from "../../components/gyors/Kombo";
+import { emlek, emlekbe, urlapBillentyuk, useElsoMezo, useMentesZar } from "../../components/gyors/gyors";
 import { IkonGomb, Pill, SzakaszFej, TablaKartya, UresSor, UrlapFej, UrlapLab, Uzenet, KisStat } from "../../components/ui/Modul";
 import { IconBox, IconPencil, IconTrash } from "../../components/icons";
 
 interface Urlap { id: string | null; nev: string; megjegyzes: string; mertekEgyseg: string; egysegar: string; targycsoport: string }
-const uresUrlap = (): Urlap => ({ id: null, nev: "", megjegyzes: "", mertekEgyseg: "db", egysegar: "", targycsoport: "" });
+const uresUrlap = (mertekEgyseg = "db", targycsoport = ""): Urlap => ({ id: null, nev: "", megjegyzes: "", mertekEgyseg, egysegar: "", targycsoport });
 
 /** Készletlap (Keszlet): az anyagok, mértékegységük és egységáruk; a készletet és az értéket a bevételek és kiadások adják. */
 export function KeszletFul({ gyulekezetId, cikkek, szerkeszthet, betolt }: { gyulekezetId: string; cikkek: Cikk[]; szerkeszthet: boolean; betolt: () => void }) {
-  const [urlap, setUrlap] = useState<Urlap>(uresUrlap);
+  // a következő anyag gyakran ugyanabba a csoportba és mértékegységbe tartozik
+  const alapUrlap = () => {
+    const e = emlek<{ mertekEgyseg: string; targycsoport: string }>(gyulekezetId, "keszlet");
+    return uresUrlap(e.mertekEgyseg || "db", e.targycsoport ?? "");
+  };
+  const [urlap, setUrlap] = useState<Urlap>(alapUrlap);
+  const urlapRef = useRef<HTMLFormElement>(null);
+  const fokuszElso = useElsoMezo(urlapRef, szerkeszthet);
+  const zar = useMentesZar();
   const [uzenet, setUzenet] = useState<string | null>(null);
   const [mentes, setMentes] = useState(false);
   const [szuro, setSzuro] = useState("");
@@ -21,8 +32,18 @@ export function KeszletFul({ gyulekezetId, cikkek, szerkeszthet, betolt }: { gyu
   const lathato = q ? cikkek.filter((c) => [c.megnevezes, c.targycsoport].some((v) => (v ?? "").toLowerCase().includes(q))) : cikkek;
   const csoportok = [...new Set(cikkek.map((c) => c.targycsoport).filter((x): x is string => !!x))];
 
+  function megse() {
+    setUrlap(alapUrlap());
+    setUzenet(null);
+    fokuszElso();
+  }
+
   async function ment(e: React.FormEvent) {
     e.preventDefault();
+    await zar(mentes_);
+  }
+
+  async function mentes_() {
     setUzenet(null);
     const egysegar = szamBol(urlap.egysegar);
     if (egysegar === null || egysegar < 0) return setUzenet("Az egységár nemnegatív szám legyen, legfeljebb két tizedessel");
@@ -31,7 +52,8 @@ export function KeszletFul({ gyulekezetId, cikkek, szerkeszthet, betolt }: { gyu
       const kozos = { nev: urlap.nev, megjegyzes: urlap.megjegyzes, mertekEgyseg: urlap.mertekEgyseg, egysegar, targycsoport: urlap.targycsoport };
       if (urlap.id) await api.patch(`/api/raktar/cikkek/${urlap.id}`, aranyZarolt ? { nev: urlap.nev, megjegyzes: urlap.megjegyzes, targycsoport: urlap.targycsoport } : kozos);
       else await api.post("/api/raktar/cikkek", { gyulekezetId, ...kozos });
-      setUrlap(uresUrlap());
+      emlekbe(gyulekezetId, "keszlet", { mertekEgyseg: urlap.mertekEgyseg, targycsoport: urlap.targycsoport });
+      megse();
       betolt();
     } catch (err) {
       setUzenet(hibaSzoveg(err));
@@ -42,6 +64,7 @@ export function KeszletFul({ gyulekezetId, cikkek, szerkeszthet, betolt }: { gyu
 
   function szerkeszt(c: Cikk) {
     setUzenet(null);
+    fokuszElso();
     setUrlap({ id: c.id, nev: c.nev, megjegyzes: c.megjegyzes ?? "", mertekEgyseg: c.mertekEgyseg, egysegar: String(c.egysegar).replace(".", ","), targycsoport: c.targycsoport ?? "" });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -67,37 +90,37 @@ export function KeszletFul({ gyulekezetId, cikkek, szerkeszthet, betolt }: { gyu
       </SzakaszFej>
 
       {szerkeszthet && (
-        <form className={`card stack kv-urlap${urlap.id ? " kv-urlap--szerk" : ""}`} onSubmit={ment}>
+        <form ref={urlapRef} onKeyDown={(k) => urlapBillentyuk(k, urlap.id ? megse : undefined)} className={`card stack kv-urlap${urlap.id ? " kv-urlap--szerk" : ""}`} onSubmit={ment}>
           <UrlapFej cim={urlap.id ? `Anyag módosítása: ${szerk?.megnevezes ?? ""}` : "Új anyag felvétele"} szerkeszt={!!urlap.id} />
           <div className="kv-racs">
             <div className="field kv-s5">
               <label>Anyag megnevezése *</label>
-              <input value={urlap.nev} onChange={(e) => setUrlap({ ...urlap, nev: e.target.value })} required />
-            </div>
-            <div className="field kv-s4">
-              <label>Megjegyzés</label>
-              <input value={urlap.megjegyzes} onChange={(e) => setUrlap({ ...urlap, megjegyzes: e.target.value })} />
-            </div>
-            <div className="field kv-s3">
-              <label>Tárgycsoport (vagyonleltár)</label>
-              <input list="targycsoportok" value={urlap.targycsoport} onChange={(e) => setUrlap({ ...urlap, targycsoport: e.target.value })} />
-              <datalist id="targycsoportok">{csoportok.map((c) => <option key={c} value={c} />)}</datalist>
+              <input data-elso autoComplete="off" value={urlap.nev} onChange={(e) => setUrlap({ ...urlap, nev: e.target.value })} required />
             </div>
             <div className="field kv-s3">
               <label>Mértékegység *</label>
-              <input value={urlap.mertekEgyseg} onChange={(e) => setUrlap({ ...urlap, mertekEgyseg: e.target.value })} disabled={aranyZarolt} required />
+              <Kombo value={urlap.mertekEgyseg} onChange={(mertekEgyseg) => setUrlap((u) => ({ ...u, mertekEgyseg }))} javaslatok={javaslatLista([], [...new Set(cikkek.map((c) => c.mertekEgyseg)), "db", "kg", "l", "m"])} disabled={aranyZarolt} required />
             </div>
             <div className="field kv-s3">
               <label>Egységár (lej) *</label>
-              <input value={urlap.egysegar} onChange={(e) => setUrlap({ ...urlap, egysegar: e.target.value.replace(/[^\d.,]/g, "") })} inputMode="decimal" style={{ textAlign: "right" }} disabled={aranyZarolt} required />
+              <input value={urlap.egysegar} onChange={(e) => setUrlap({ ...urlap, egysegar: e.target.value.replace(/[^\d.,]/g, "") })} inputMode="decimal" placeholder="0,00" style={{ textAlign: "right" }} disabled={aranyZarolt} required />
+            </div>
+            <div className="field kv-s5">
+              <label>Tárgycsoport (vagyonleltár)</label>
+              <Kombo value={urlap.targycsoport} onChange={(targycsoport) => setUrlap((u) => ({ ...u, targycsoport }))} javaslatok={javaslatLista([], csoportok)} />
+            </div>
+            <div className="field kv-s6">
+              <label>Megjegyzés</label>
+              <input autoComplete="off" value={urlap.megjegyzes} onChange={(e) => setUrlap({ ...urlap, megjegyzes: e.target.value })} />
             </div>
           </div>
           {aranyZarolt && <Uzenet tone="figyelem">Az egységár és a mértékegység nem módosítható, mert ehhez az anyaghoz már vannak mozgások.</Uzenet>}
           {uzenet && <Uzenet tone="hiba">{uzenet}</Uzenet>}
           <UrlapLab>
             <button className="btn" type="submit" disabled={mentes}>{urlap.id ? "Módosítás mentése" : "Anyag felvétele"}</button>
-            {urlap.id && <button type="button" className="btn btn-secondary" onClick={() => setUrlap(uresUrlap())}>Mégse</button>}
+            {urlap.id && <button type="button" className="btn btn-secondary" onClick={megse}>Mégse</button>}
           </UrlapLab>
+          <BillentyuSugo tovabbi={[["Esc", "mégse"]]} />
         </form>
       )}
 

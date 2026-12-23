@@ -38,6 +38,8 @@ interface TableConfig {
    */
   egyedi?: string[];
   szamozott?: boolean;
+  /** A már meglévő sort a fájl nem írja felül (pl. a nyugtaszámláló nem tekerhető vissza). */
+  megtartMeglevo?: boolean;
   /** A szülő tábla: ha a szülő maga is a mentés óta került be, a gyermeksorait érintetlenül hagyjuk (a szülővel együtt maradnak). */
   szulo?: { key: string; mezo: string };
   /**
@@ -85,7 +87,11 @@ const TABLES: TableConfig[] = [
   // ---------- Könyvelés ---------- (a papírkosárban lévő sorok is a mentés részei: TORLOTTEKKEL)
   { key: "penzSzamlak", delegate: "penzSzamla", softDelete: false, ujSor: "marad", egyedi: ["gyulekezetId", "kod"], scopeWhere: (id) => ({ gyulekezetId: id }) },
   { key: "penzSzamlaEvek", delegate: "penzSzamlaEv", softDelete: false, ujSor: "marad", egyedi: ["szamlaId", "ev"], hivatkozik: [["penzSzamlak", "szamlaId"]], scopeWhere: (id) => ({ szamla: { gyulekezetId: id } }) },
-  { key: "konyvelesiTetelek", delegate: "konyvelesiTetel", softDelete: true, hivatkozik: [["penzSzamlak", "szamlaId"], ["penzSzamlak", "partnerSzamlaId"]], scopeWhere: (id) => ({ gyulekezetId: id, ...TORLOTTEKKEL }) },
+  // a nyugtaszámlálót a visszaállítás nem tekeri vissza: a már kiadott számok nem adhatók ki újra
+  { key: "nyugtaSzamozasok", delegate: "nyugtaSzamozas", softDelete: false, ujSor: "marad", megtartMeglevo: true, egyedi: ["gyulekezetId"], scopeWhere: (id) => ({ gyulekezetId: id }) },
+  { key: "nyugtak", delegate: "nyugta", softDelete: false, ujSor: "marad", hivatkozik: [["penzSzamlak", "szamlaId"]], scopeWhere: (id) => ({ gyulekezetId: id }) },
+  { key: "nyugtaTetelek", delegate: "nyugtaTetel", softDelete: true, hivatkozik: [["nyugtak", "nyugtaId"]], scopeWhere: (id) => ({ gyulekezetId: id, ...TORLOTTEKKEL }) },
+  { key: "konyvelesiTetelek", delegate: "konyvelesiTetel", softDelete: true, hivatkozik: [["penzSzamlak", "szamlaId"], ["penzSzamlak", "partnerSzamlaId"], ["nyugtak", "nyugtaId"]], scopeWhere: (id) => ({ gyulekezetId: id, ...TORLOTTEKKEL }) },
   { key: "koltsegvetesSorok", delegate: "koltsegvetesSor", softDelete: false, ujSor: "marad", egyedi: ["gyulekezetId", "ev", "verzio", "tetelKod"], scopeWhere: (id) => ({ gyulekezetId: id }) },
   { key: "koltsegvetesJovahagyasok", delegate: "koltsegvetesJovahagyas", softDelete: false, ujSor: "marad", egyedi: ["gyulekezetId", "ev", "tipus"], scopeWhere: (id) => ({ gyulekezetId: id }) },
   { key: "szamadasKezik", delegate: "szamadasKezi", softDelete: false, ujSor: "marad", egyedi: ["gyulekezetId", "ev", "sor"], scopeWhere: (id) => ({ gyulekezetId: id }) },
@@ -105,6 +111,9 @@ const TABLES: TableConfig[] = [
   { key: "munkanaploIstentiszteletek", delegate: "munkanaploIstentisztelet", softDelete: true, scopeWhere: (id) => ({ gyulekezetId: id, ...TORLOTTEKKEL }) },
   { key: "munkanaploKatekezisek", delegate: "munkanaploKatekezis", softDelete: true, scopeWhere: (id) => ({ gyulekezetId: id, ...TORLOTTEKKEL }) },
   { key: "munkanaploCsaladlatogatasok", delegate: "munkanaploCsaladlatogatas", softDelete: true, scopeWhere: (id) => ({ gyulekezetId: id, ...TORLOTTEKKEL }) },
+
+  // a lelkészi jelentés évi adatlapja: törlés nincs, a mentés óta felvett év érintetlen marad
+  { key: "lelkesziAdatlapok", delegate: "lelkesziAdatlap", softDelete: false, ujSor: "marad", egyedi: ["gyulekezetId", "ev"], scopeWhere: (id) => ({ gyulekezetId: id }) },
 
   // ---------- Vagyonleltár ----------
   { key: "leltarTargyak", delegate: "leltarTargy", softDelete: true, egyedi: ["gyulekezetId", "leltariSzam"], szamozott: true, scopeWhere: (id) => ({ gyulekezetId: id, ...TORLOTTEKKEL }) },
@@ -311,7 +320,7 @@ export async function restoreGyulekezetData(
             }
           }
           ids.add(r.id);
-          await t[table.delegate].upsert({ where: { id: r.id }, create: r, update: r });
+          await t[table.delegate].upsert({ where: { id: r.id }, create: r, update: table.megtartMeglevo ? {} : r });
         }
       }
 

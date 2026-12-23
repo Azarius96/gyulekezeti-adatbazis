@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { api } from "../../lib/api";
 import { parsePenz, penz, sorokSzamitasa, useFejlec, type Tabla } from "./common";
 import { koltsegvetesNyomtat } from "./nyomtatvanyok";
 import { JovahagyasUrlap, type Jovahagyas } from "./JovahagyasUrlap";
 import { Pill, TablaKartya, TabSav, Uzenet, type FulDef } from "../../components/ui/Modul";
 import { PageLoader } from "../../components/Loading";
+import { BillentyuSugo } from "../../components/gyors/BillentyuSugo";
 import { IconPrinter } from "../../components/icons";
 
 interface KvAdat {
@@ -95,6 +96,37 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
     }
   }
 
+  /** Az előző év végleges összegei (költségvetés + módosítások) az ÜRES mezőkbe; mentés csak a Mentés gombra. */
+  async function elozoEvbol() {
+    try {
+      const elozo = await api.get<KvAdat>(`/api/konyveles/koltsegvetes?gyulekezetId=${gyulekezetId}&ev=${ev - 1}`);
+      const osszeg: Record<string, number> = {};
+      for (const v of Object.values(elozo.verziok)) for (const [k, x] of Object.entries(v)) osszeg[k] = Math.round(((osszeg[k] ?? 0) + x) * 100) / 100;
+      // a pénzmaradvány (S2, S3) évről évre más: nem vesszük át
+      const uj = Object.entries(osszeg).filter(([k, x]) => x !== 0 && k !== "S2" && k !== "S3" && !tiltott.has(k) && !(ertek[k] ?? "").trim());
+      if (uj.length === 0) return setUzenet({ szoveg: `Nincs mit átvenni a(z) ${ev - 1}. évből`, hiba: false });
+      setErtek((e) => ({ ...e, ...Object.fromEntries(uj.map(([k, x]) => [k, szoveg(x)])) }));
+      setValtozott(true);
+      setUzenet({ szoveg: `${uj.length} sor átvéve a(z) ${ev - 1}. évből – ellenőrizd, majd Mentés`, hiba: false });
+    } catch (e) {
+      setUzenet({ szoveg: e instanceof Error ? e.message : "Az előző év nem tölthető be", hiba: true });
+    }
+  }
+
+  /** Táblázatos gépelés: Enter / ↓ a következő, ↑ az előző összegmező; Ctrl/⌘+S vagy Ctrl/⌘+Enter ment. */
+  function mezoBillentyu(e: KeyboardEvent<HTMLElement>) {
+    if ((e.ctrlKey || e.metaKey) && (e.key === "Enter" || e.code === "KeyS")) {
+      e.preventDefault();
+      if (valtozott && szerkeszthet) void ment();
+      return;
+    }
+    const irany = e.key === "Enter" || e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (!irany || !(e.target instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    const mezok = [...e.currentTarget.querySelectorAll<HTMLInputElement>("input[data-kv]")];
+    mezok[mezok.indexOf(e.target) + irany]?.focus();
+  }
+
   const sorok = tabla.sorok.filter((s) => s.sor <= 113);
   const jov = adat?.jovahagyasok[`KV${verzio}`] ?? null;
   // a módosítás az előző jóváhagyott költségvetésre hivatkozik: a legutóbbi, már kitöltött jóváhagyás
@@ -107,7 +139,7 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
   })();
 
   return (
-    <div className="stack">
+    <div className="stack" onKeyDown={mezoBillentyu}>
       <TabSav fulek={VERZIOK} ful={String(verzio)} setFul={(v) => { setVerzio(Number(v)); setUzenet(null); }} kicsi cimke="Költségvetés változata" />
       <Uzenet tone="info">
         {verzio === 0
@@ -147,6 +179,11 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
                       <input
                         style={{ textAlign: "right", width: 130 }}
                         inputMode="decimal"
+                        data-kv
+                        autoComplete="off"
+                        aria-label={`${s.sor}. sor – ${s.sor === 2 ? "Készpénz" : s.sor === 3 ? "Bank" : s.hu}`}
+                        aria-invalid={!Number.isFinite(szam(ertek[kulcs] ?? "")) || undefined}
+                        onFocus={(e) => e.target.select()}
                         value={ertek[kulcs] ?? ""}
                         placeholder="0"
                         onChange={(e) => {
@@ -181,9 +218,16 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
           <IconPrinter style={{ width: 20, height: 20 }} />
           Nyomtatás
         </button>
+        {szerkeszthet && verzio === 0 && (
+          <button type="button" className="btn btn-secondary" onClick={() => void elozoEvbol()} title="Az előző év összegei a még üres sorokba">
+            {ev - 1}. évi összegek átvétele
+          </button>
+        )}
         {valtozott && <Pill tone="figyelem">Mentetlen módosítás</Pill>}
         {uzenet && <Uzenet tone={uzenet.hiba ? "hiba" : "ok"}>{uzenet.szoveg}</Uzenet>}
       </div>
+
+      {szerkeszthet && adat && <BillentyuSugo mentes="következő sor" tovabbi={[["↑", "előző sor"], ["Ctrl+S", "mentés"]]} javaslat={false} />}
 
       <JovahagyasUrlap
         gyulekezetId={gyulekezetId}

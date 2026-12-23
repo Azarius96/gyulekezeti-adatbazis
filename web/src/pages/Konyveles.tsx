@@ -17,8 +17,9 @@ import { HibakFul } from "./konyveles/HibakFul";
 import { NyomtatasFul } from "./konyveles/NyomtatasFul";
 import { UtalvanyFul } from "./konyveles/UtalvanyFul";
 import { ElszamolasFul } from "./konyveles/ElszamolasFul";
+import { ExcelMentesFul } from "./konyveles/ExcelMentesFul";
 
-type Ful = "konyv" | "koltsegvetes" | "szamadas" | "hibak" | "nyomtatas" | "utalvany" | "elszamolas";
+type Ful = "konyv" | "koltsegvetes" | "szamadas" | "hibak" | "nyomtatas" | "utalvany" | "elszamolas" | "excel";
 /** A fülek két csoportban: a könyvelés maga, és a hozzá tartozó nyomtatványok. */
 const FULEK: FulDef<Ful>[] = [
   { id: "konyv", cim: "Könyv", csoport: "konyveles" },
@@ -28,6 +29,7 @@ const FULEK: FulDef<Ful>[] = [
   { id: "nyomtatas", cim: "Nyomtatás", csoport: "nyomtatvany" },
   { id: "utalvany", cim: "Utalvány", csoport: "nyomtatvany" },
   { id: "elszamolas", cim: "Elszámolás", csoport: "nyomtatvany" },
+  { id: "excel", cim: "Excel-mentés", csoport: "nyomtatvany" },
 ];
 
 /** Az évi „Hibák” ellenőrzés találatainak száma (a fül jelvényéhez); `frissit` változásakor újratölt. */
@@ -106,10 +108,12 @@ export function Konyveles() {
       {gyulekezet && ful === "utalvany" && <UtalvanyFul gyulekezetId={gyulekezetId} gyulekezetNev={gyulekezet.nev} ev={ev} szerkeszthet={szerkeszthet} />}
       {gyulekezet && ful === "elszamolas" && <ElszamolasFul gyulekezetId={gyulekezetId} gyulekezetNev={gyulekezet.nev} ev={ev} szerkeszthet={szerkeszthet} />}
 
+      {gyulekezet && ful === "excel" && <ExcelMentesFul gyulekezetId={gyulekezetId} ev={ev} />}
+
       {!gyulekezet && <PageLoader compact />}
       {hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
-      {gyulekezet && !hiba && ful !== "utalvany" && ful !== "elszamolas" && (!tabla || (!adat && (ful === "konyv" || ful === "nyomtatas"))) && <PageLoader compact />}
-      {gyulekezet && tabla && (
+      {gyulekezet && !hiba && ful !== "utalvany" && ful !== "elszamolas" && ful !== "excel" && (!tabla || (!adat && (ful === "konyv" || ful === "nyomtatas"))) && <PageLoader compact />}
+      {gyulekezet && tabla && ful !== "excel" && (
         <>
           {ful === "konyv" && adat && (
             <Konyvek key={`${gyulekezetId}-${ev}`} gyulekezetId={gyulekezetId} gyulekezetNev={gyulekezet.nev} ev={ev} adat={adat} tabla={tabla} szerkeszthet={szerkeszthet} betolt={betoltEsHibak} hibakraUgras={() => setFul("hibak")} hibakSzama={hibakSzama} />

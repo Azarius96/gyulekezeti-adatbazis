@@ -1,74 +1,93 @@
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { szemelyNev } from "../../lib/nev";
-import { ALKALMAK, alkalomFelirat, type Csaladlatogatas, type Istentisztelet, type Katekezis } from "./common";
-import { csaladlatogatasNyomtat, istentisztseletNyomtat, katekezisNyomtat } from "./nyomtatvanyok";
+import { lej } from "../../lib/gyulEv";
+import { Pill } from "../../components/ui/Modul";
+import { enekek, napszakFelirat, type Katekezis, type Latogatas, type NaploAdat, type Szolgalat } from "./common";
+import { katekezisNyomtat, latogatasNyomtat, szolgalatNyomtat } from "./nyomtatvanyok";
 import { ReszFul, type Mezo } from "./ReszFul";
 
-interface Props<T> { gyulekezetId: string; gyulekezetNev: string; ev: number; sorok: T[]; szerkeszthet: boolean; betolt: () => void }
+interface Props<T> { gyulekezetId: string; gyulekezetNev: string; ev: number; sorok: T[]; listak: NaploAdat["listak"]; szerkeszthet: boolean; betolt: () => void }
 
-const IST_MEZOK: Mezo[] = [
-  { kulcs: "datum", cimke: "Dátum", tipus: "datum", kotelezo: true, szeles: 150, ujraKiterit: true },
-  { kulcs: "ido", cimke: "Idő", tipus: "szoveg", szeles: 80 },
-  { kulcs: "alkalom", cimke: "Alkalom", tipus: "valaszto", szeles: 220, lehetosegek: ALKALMAK, megjelenit: alkalomFelirat, ujraKiterit: true },
-  { kulcs: "szolgalo", cimke: "Szolgáló", tipus: "szoveg", ujraKiterit: true },
-  { kulcs: "hely", cimke: "Hely", tipus: "szoveg", ujraKiterit: true },
-  { kulcs: "igehely", cimke: "Igehely", tipus: "szoveg", szeles: 140 },
-  { kulcs: "tema", cimke: "Téma", tipus: "szoveg" },
-  { kulcs: "resztvevok", cimke: "Résztvevők", tipus: "egesz", szeles: 100 },
-  { kulcs: "urvacsorazok", cimke: "Úrvacsorázók", tipus: "egesz", szeles: 110 },
-  { kulcs: "adomany", cimke: "Perselypénz (lej)", tipus: "lej", szeles: 130 },
-  { kulcs: "megjegyzes", cimke: "Megjegyzés", tipus: "szoveg" },
-];
+const lista = (l: string[], felirat: (v: string) => string = (v) => v) => l.map((v) => ({ kulcs: v, felirat: felirat(v) }));
 
-export function IstentiszteletFul({ gyulekezetNev, ...p }: Props<Istentisztelet>) {
+/** A listán nem szereplő (régi) jelleg jelölése: addig nem számít bele a jelentésbe. */
+function Jelleg({ jelleg, ervenyes }: { jelleg: string; ervenyes: string[] }) {
+  return <>{jelleg}{!ervenyes.includes(jelleg) && <> <Pill tone="figyelem" title="A szerkesztés gombbal válassz jelleget a listából">átsorolandó</Pill></>}</>;
+}
+
+export function SzolgalatFul({ gyulekezetNev, listak, ...p }: Props<Szolgalat>) {
+  const mezok: Mezo[] = [
+    { kulcs: "datum", cimke: "Dátum", tipus: "datum", kotelezo: true, oszlop: 3, ujraKiterit: true },
+    { kulcs: "jelleg", cimke: "Szolgálat jellege", tipus: "valaszto", kotelezo: true, oszlop: 4, lehetosegek: lista(listak.szolgalat), ujraKiterit: true },
+    { kulcs: "napszak", cimke: "Du.", tipus: "valaszto", oszlop: 2, lehetosegek: lista(listak.napszak, (v) => (v === "" ? "– (délelőtt)" : v)) },
+    { kulcs: "ferfi", cimke: "Férfi", tipus: "egesz", oszlop: 2 },
+    { kulcs: "no", cimke: "Nő", tipus: "egesz", oszlop: 2 },
+    { kulcs: "bibliaolvasas", cimke: "Bibliaolvasás", tipus: "szoveg", max: 200, oszlop: 3 },
+    { kulcs: "alapige", cimke: "Alapige", tipus: "szoveg", max: 200, oszlop: 3 },
+    ...[1, 2, 3, 4, 5, 6].map((i): Mezo => ({ kulcs: `enek${i}`, cimke: `${i}. ének`, tipus: "szoveg", max: 60, oszlop: 2 })),
+    { kulcs: "szolgalt", cimke: "Szolgált", tipus: "szoveg", max: 200, oszlop: 3, ujraKiterit: true },
+    { kulcs: "persely", cimke: "Perselypénz (lej)", tipus: "lej", oszlop: 3 },
+    { kulcs: "megjegyzes", cimke: "Megjegyzés", tipus: "szoveg", max: 500, oszlop: 6 },
+  ];
   return (
     <ReszFul
-      cim="Istentiszteletek"
-      leiras="Minden igehirdetési alkalom (vasárnapi, ünnepi, úrvacsorai, bibliaóra, temetés, esküvő…), a vendég- vagy beszolgáló lelkipásztoré is; a részvételt reálisan kell bevezetni. A kifelejtett alkalom a dátumától függetlenül bármikor pótolható."
+      cim="Szolgálati alkalmak"
+      leiras="Minden lelkipásztori szolgálat, a vendég- vagy beszolgálóé is. A dátum és a jelleg kötelező, a többi oszlopot is ki kell tölteni; a jelentésbe a jelleg, a napszak és a résztvevők száma kerül."
       vegpont="istentisztelet"
-      mezok={IST_MEZOK}
-      nyomtat={() => istentisztseletNyomtat(gyulekezetNev, p.ev, p.sorok)}
+      mezok={mezok}
+      oszlopok={[
+        { cim: "Szolgálat jellege", cella: (s) => <Jelleg jelleg={s.jelleg} ervenyes={listak.szolgalat} /> },
+        { cim: "Du.", cella: (s) => (s.napszak ? napszakFelirat(s.napszak) : "") },
+        { cim: "Férfi", r: true, cella: (s) => s.ferfi },
+        { cim: "Nő", r: true, cella: (s) => s.no },
+        { cim: "Bibliaolvasás", cella: (s) => s.bibliaolvasas },
+        { cim: "Alapige", cella: (s) => s.alapige },
+        { cim: "Énekek", cella: (s) => enekek(s) },
+        { cim: "Szolgált", cella: (s) => s.szolgalt },
+        { cim: "Perselypénz", r: true, cella: (s) => (s.persely === null ? "" : lej(s.persely)) },
+        { cim: "Megjegyzés", cella: (s) => <>{s.megjegyzes}{s.regi && <span className="kv-halvany"> {s.regi}</span>}</> },
+      ]}
+      nyomtat={() => szolgalatNyomtat(gyulekezetNev, p.ev, p.sorok)}
       {...p}
     />
   );
 }
 
-const KAT_MEZOK: Mezo[] = [
-  { kulcs: "datum", cimke: "Dátum", tipus: "datum", kotelezo: true, szeles: 150, ujraKiterit: true },
-  { kulcs: "csoport", cimke: "Csoport / osztály", tipus: "szoveg", kotelezo: true, ujraKiterit: true },
-  { kulcs: "szolgalo", cimke: "Szolgáló", tipus: "szoveg", ujraKiterit: true },
-  { kulcs: "tema", cimke: "Téma", tipus: "szoveg" },
-  { kulcs: "jelenlevok", cimke: "Jelenlévők", tipus: "egesz", szeles: 100 },
-  { kulcs: "megjegyzes", cimke: "Megjegyzés", tipus: "szoveg" },
-];
-
-export function KatekezisFul({ gyulekezetNev, ...p }: Props<Katekezis>) {
+export function KatekezisFul({ gyulekezetNev, listak, ...p }: Props<Katekezis>) {
+  const mezok: Mezo[] = [
+    { kulcs: "datum", cimke: "Dátum", tipus: "datum", kotelezo: true, oszlop: 3, ujraKiterit: true },
+    { kulcs: "jelleg", cimke: "Katekézis jellege", tipus: "valaszto", kotelezo: true, oszlop: 4, lehetosegek: lista(listak.katekezis), ujraKiterit: true },
+    { kulcs: "reszt", cimke: "Részt vett", tipus: "egesz", oszlop: 2 },
+    { kulcs: "persely", cimke: "Perselypénz (lej)", tipus: "lej", oszlop: 3 },
+    { kulcs: "tananyag", cimke: "Tananyag", tipus: "szoveg", max: 300, oszlop: 6 },
+    { kulcs: "tartotta", cimke: "A katekézist tartotta", tipus: "szoveg", max: 200, oszlop: 6, ujraKiterit: true },
+    { kulcs: "megjegyzes", cimke: "Megjegyzés", tipus: "szoveg", max: 500, oszlop: 6 },
+  ];
   return (
     <ReszFul
       cim="Katekézis"
-      leiras="Hitoktatási alkalmak csoportonként (gyermek-, konfirmációi, ifjúsági csoport…), a jelenlévők számával."
+      leiras="Vallásóra (csoportonként), konfirmációi felkészítő, gyermekistentisztelet, vasárnapi iskola… A jelentésbe a jelleg és a résztvevők száma kerül."
       vegpont="katekezis"
-      mezok={KAT_MEZOK}
+      mezok={mezok}
+      oszlopok={[
+        { cim: "Katekézis jellege", cella: (s) => <Jelleg jelleg={s.jelleg} ervenyes={listak.katekezis} /> },
+        { cim: "Részt vett", r: true, cella: (s) => s.reszt },
+        { cim: "Tananyag", cella: (s) => s.tananyag },
+        { cim: "Perselypénz", r: true, cella: (s) => (s.persely === null ? "" : lej(s.persely)) },
+        { cim: "A katekézist tartotta", cella: (s) => s.tartotta },
+        { cim: "Megjegyzés", cella: (s) => s.megjegyzes },
+      ]}
       nyomtat={() => katekezisNyomtat(gyulekezetNev, p.ev, p.sorok)}
       {...p}
     />
   );
 }
 
-const CSAL_MEZOK: Mezo[] = [
-  { kulcs: "datum", cimke: "Dátum", tipus: "datum", kotelezo: true, szeles: 150, ujraKiterit: true },
-  { kulcs: "csalad", cimke: "Család / személy", tipus: "szoveg", kotelezo: true },
-  { kulcs: "cim", cimke: "Cím", tipus: "szoveg" },
-  { kulcs: "szolgalo", cimke: "Látogató", tipus: "szoveg", ujraKiterit: true },
-  { kulcs: "cel", cimke: "A látogatás célja", tipus: "szoveg" },
-  { kulcs: "megjegyzes", cimke: "Megjegyzés", tipus: "szoveg" },
-];
-
 interface Talalat { id: string; vezeteknev: string; keresztnev: string; leanykoriNev?: string | null; cim?: string | null }
 
 /** Családlátogatás: a család / személy a nyilvántartásból is kereshető (de szabad szöveg is megadható). */
-export function CsaladlatogatasFul({ gyulekezetNev, ...p }: Props<Csaladlatogatas>) {
+export function LatogatasFul({ gyulekezetNev, listak, ...p }: Props<Latogatas>) {
   const [szemelyId, setSzemelyId] = useState<string | null>(null);
   const [kereses, setKereses] = useState("");
   const [talalatok, setTalalatok] = useState<Talalat[]>([]);
@@ -88,15 +107,31 @@ export function CsaladlatogatasFul({ gyulekezetNev, ...p }: Props<Csaladlatogata
     };
   }, [kereses, p.gyulekezetId]);
 
+  const mezok: Mezo[] = [
+    { kulcs: "datum", cimke: "Dátum", tipus: "datum", kotelezo: true, oszlop: 3, ujraKiterit: true },
+    { kulcs: "jelleg", cimke: "CsL / BL", tipus: "valaszto", kotelezo: true, oszlop: 3, lehetosegek: lista(listak.latogatas, (v) => (v === "BL" ? "BL – beteglátogatás" : "CsL – családlátogatás")) },
+    { kulcs: "csalad", cimke: "A meglátogatott család neve", tipus: "szoveg", kotelezo: true, max: 300, oszlop: 6 },
+    { kulcs: "cim", cimke: "A meglátogatott család címe", tipus: "szoveg", max: 300, oszlop: 6 },
+    { kulcs: "jelenVolt", cimke: "Jelen volt", tipus: "szoveg", max: 300, oszlop: 6 },
+    { kulcs: "jegyzet", cimke: "Jegyzet (olvasott bibliai rész, ének, egyéb)", tipus: "szoveg", max: 500, oszlop: 6 },
+  ];
+
   return (
     <ReszFul
-      cim="Családlátogatások"
-      leiras="A látogatott család vagy személy, a cím és a látogatás célja. A név kereshető a nyilvántartásból is, de szabadon is beírható."
+      cim="Családlátogatás – beteglátogatás"
+      leiras="A jelentésbe a dátum és a látogatás jellege (CsL / BL) kerül. A név kereshető a nyilvántartásból is, de szabadon is beírható."
       vegpont="csaladlatogatas"
-      mezok={CSAL_MEZOK}
-      nyomtat={() => csaladlatogatasNyomtat(gyulekezetNev, p.ev, p.sorok)}
+      mezok={mezok}
+      oszlopok={[
+        { cim: "CsL / BL", cella: (s) => s.jelleg },
+        { cim: "A meglátogatott család neve", cella: (s) => s.csalad },
+        { cim: "Címe", cella: (s) => s.cim },
+        { cim: "Jelen volt", cella: (s) => s.jelenVolt },
+        { cim: "Jegyzet", cella: (s) => <>{s.jegyzet}{s.regi && <span className="kv-halvany"> {s.regi}</span>}</> },
+      ]}
+      nyomtat={() => latogatasNyomtat(gyulekezetNev, p.ev, p.sorok)}
       extraAdat={{ ertek: { szemelyId }, torol: () => { setSzemelyId(null); setKereses(""); setTalalatok([]); } }}
-      szerkesztesKor={(s) => setSzemelyId((s.szemelyId as string | null) ?? null)}
+      szerkesztesKor={(s) => setSzemelyId(s.szemelyId)}
       kiegeszito={(kitolt) => (
         <div className="field" style={{ maxWidth: 420, position: "relative" }}>
           <label>Keresés a nyilvántartásban (opcionális)</label>

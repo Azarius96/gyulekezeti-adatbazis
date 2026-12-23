@@ -191,7 +191,7 @@ export function useCsaladSzerkeszto(person: PersonDetail, szuletesiDatum: string
         </div>
       </div>
       {figyelmeztetesek.map((f) => (
-        <span key={f} style={{ color: "#ffb340", fontSize: "var(--font-size-sm)" }}>
+        <span key={f} style={{ color: "var(--color-accent)", fontSize: "var(--font-size-sm)" }}>
           ⚠ {f}
         </span>
       ))}

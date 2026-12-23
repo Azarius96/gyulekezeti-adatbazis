@@ -1,9 +1,34 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { assertCanEditPerson, getAccessibleGyulekezetIds, isAdmin, type AuthUser } from "../auth/scope.js";
+import { assertCanEditPerson, canEditGyulekezet, getAccessibleGyulekezetIds, isAdmin, type AuthUser } from "../auth/scope.js";
 import { requireAuth } from "../auth/plugin.js";
 import { getDuesBandsForYear, szemelyDijBesorolas, dijStatisztika, dijKategoria, loadDuesContext, evAllapot, tartozasElsoEv, DIJ_SZEMELY_SELECT, type DuesContext } from "./duesCalc.js";
+import { baniba, lejSzoveg } from "./konyvelesCalc.js";
+import { befizetesModosit, befizetesRogzit, befizetesTetel, befizetesTorol, nyugtaSzamok, nyugtaTranzakcio, type Rogzites } from "./nyugtaKonyveles.js";
+import { munkamenetSema, munkamenetVagyUj } from "./nyugta.routes.js";
+import type { NyugtaTetelTipus } from "./nyugtaCalc.js";
+
+/** A befizetés nyugtás-könyvelési eredménye a válaszban (a felület befizetés-összesítője használja). */
+const rogzitesValasz = (tipus: NyugtaTetelTipus, id: string, gyulekezetId: string, r: Rogzites) => ({
+  hivatkozas: { tipus, id },
+  gyulekezetId,
+  szamozas: r.szamozas,
+  nyugta: r.nyugta,
+  regi: r.regi,
+});
+
+const nevOsszerak = (p: { vezeteknev: string; keresztnev: string }) => `${p.vezeteknev} ${p.keresztnev}`;
+
+/** A könyvelt befizetést csak az módosíthatja, aki annak a gyülekezetnek a könyvelését is írhatja (átköltözött személynél fontos). */
+async function konyveltEngedely(user: AuthUser, tipus: NyugtaTetelTipus, id: string, reply: { code: (n: number) => { send: (b: unknown) => unknown } }): Promise<boolean> {
+  const t = await befizetesTetel(tipus, id);
+  if (t && !canEditGyulekezet(user, t.gyulekezetId)) {
+    reply.code(403).send({ error: "Ezt a befizetést egy másik gyülekezet könyvelte: csak az a gyülekezet módosíthatja" });
+    return false;
+  }
+  return true;
+}
 
 /**
  * Egységesen eldönti, hogy a felhasználó lekérdezheti-e a kért gyülekezet (vagy az összes
@@ -89,7 +114,7 @@ export async function computeDebtors(gyulekezetWhere: Record<string, unknown>, e
       duesEvStatuszok: { select: { ev: true, tipus: true } },
       duesPayments: {
         where: { deletedAt: null, ev: { gte: evTol, lte: evIg } },
-        select: { ev: true, osszeg: true, fizetesDatuma: true, megjegyzes: true },
+        select: { id: true, ev: true, osszeg: true, fizetesDatuma: true, megjegyzes: true },
       },
     },
   });
@@ -105,6 +130,7 @@ export async function computeDebtors(gyulekezetWhere: Record<string, unknown>, e
   }
 
   const debtors: Debtor[] = [];
+  const szamok = await nyugtaSzamok("JARULEK", persons.flatMap((p) => p.duesPayments.map((d) => d.id)));
 
   for (const person of persons) {
     const ctx = await contextFor(person.gyulekezetId);
@@ -119,7 +145,8 @@ export async function computeDebtors(gyulekezetWhere: Record<string, unknown>, e
           osszeg: Number(p.osszeg),
           // Átvett nyilvántartásnál a befizetés napja nem ismert - ne jelenjen meg valódi dátumként
           datum: p.megjegyzes?.includes("a befizetés napja nem ismert") ? null : p.fizetesDatuma,
-          nyugta: p.megjegyzes?.match(/Nyugta:\s*([^|(]*)/)?.[1]?.trim() || null,
+          // a rendszer nyugtaszáma; régi befizetésnél a megjegyzésbe írt "Nyugta: N"
+          nyugta: szamok.get(p.id)?.szam || p.megjegyzes?.match(/Nyugta:\s*([^|(]*)/)?.[1]?.trim() || null,
         }));
       evek.push({ ev, esedekesOsszeg: a.esedekesOsszeg, fizetve: a.fizetve, hianyzo: a.hianyzo, becsult: a.becsult, befizetesek });
     }
@@ -372,8 +399,10 @@ export async function duesRoutes(app: FastifyInstance) {
       orderBy: { fizetesDatuma: "desc" },
     });
 
+    const szamok = await nyugtaSzamok("JARULEK", payments.map((p) => p.id));
     return payments.map((p) => ({
       id: p.id,
+      nyugta: szamok.get(p.id) ?? null,
       personId: p.person.id,
       nev: `${p.person.vezeteknev} ${p.person.keresztnev}`,
       ev: p.ev,
@@ -399,8 +428,10 @@ export async function duesRoutes(app: FastifyInstance) {
       orderBy: { fizetesDatuma: "desc" },
     });
 
+    const szamok = await nyugtaSzamok("ADOMANY", donations.map((d) => d.id));
     return donations.map((d) => ({
       id: d.id,
+      nyugta: szamok.get(d.id) ?? null,
       personId: d.person.id,
       nev: `${d.person.vezeteknev} ${d.person.keresztnev}`,
       ev: d.ev,
@@ -450,6 +481,7 @@ export async function duesRoutes(app: FastifyInstance) {
       osszeg: z.number().positive(),
       evTol: z.number().int().min(1900).max(3000),
       evIg: z.number().int().min(1900).max(3000),
+      munkamenet: munkamenetSema,
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
@@ -467,21 +499,33 @@ export async function duesRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: `A befizetés (${parsed.data.osszeg} lej) nagyobb a tartozásnál (${debtor.osszesTartozas} lej)` });
     }
 
-    let remaining = parsed.data.osszeg;
-    if (debtor.korabbiTartozas > 0.01 && remaining > 0.001) {
-      const pay = Math.min(remaining, debtor.korabbiTartozas);
-      await prisma.person.update({ where: { id: parsed.data.personId }, data: { nyitoTartozas: Math.max(0, debtor.korabbiTartozas - pay) } });
-      remaining -= pay;
-    }
-    for (const e of [...debtor.evek].sort((a, b) => a.ev - b.ev)) {
-      if (remaining <= 0.001) break;
-      const pay = Math.min(remaining, e.hianyzo);
-      await prisma.duesPayment.create({
-        data: { personId: parsed.data.personId, ev: e.ev, osszeg: pay, fizetesDatuma: new Date(), gyulekezetIdEkkor: person.gyulekezetId },
-      });
-      remaining -= pay;
-    }
-    return { ok: true, kifizetve: parsed.data.osszeg, maradek: Math.max(0, Math.round((debtor.osszesTartozas - parsed.data.osszeg) * 100) / 100) };
+    const munkamenet = munkamenetVagyUj(parsed.data.munkamenet);
+    // a nyitó tartozás, az évenkénti befizetések és a könyvelés EGY tranzakcióban változik
+    return nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
+      const p = (await tx.person.findUnique({ where: { id: parsed.data.personId }, select: { vezeteknev: true, keresztnev: true, nyitoTartozas: true } }))!;
+      const nev = nevOsszerak(p);
+      const befizetesek: ({ ev: number | null; osszeg: number } & ReturnType<typeof rogzitesValasz>)[] = [];
+      let remaining = baniba(parsed.data.osszeg);
+      const nyito = Math.min(remaining, baniba(p.nyitoTartozas.toString()));
+      if (nyito > 0) {
+        await tx.person.update({ where: { id: parsed.data.personId }, data: { nyitoTartozas: lejSzoveg(baniba(p.nyitoTartozas.toString()) - nyito) } });
+        const r = await befizetesRogzit(tx, { gyulekezetId: person.gyulekezetId, tipus: "NYITO", hivatkozasId: parsed.data.personId, osszeg: nyito / 100, datum: new Date(), nev, munkamenet });
+        befizetesek.push({ ev: null, osszeg: nyito / 100, ...rogzitesValasz("NYITO", r.tetelId!, person.gyulekezetId, r) });
+        remaining -= nyito;
+      }
+      for (const e of [...debtor.evek].sort((a, b) => a.ev - b.ev)) {
+        if (remaining <= 0) break;
+        const pay = Math.min(remaining, baniba(e.hianyzo));
+        if (pay <= 0) continue;
+        const payment = await tx.duesPayment.create({
+          data: { personId: parsed.data.personId, ev: e.ev, osszeg: lejSzoveg(pay), fizetesDatuma: new Date(), gyulekezetIdEkkor: person.gyulekezetId },
+        });
+        const r = await befizetesRogzit(tx, { gyulekezetId: person.gyulekezetId, tipus: "JARULEK", hivatkozasId: payment.id, osszeg: pay / 100, datum: payment.fizetesDatuma, ev: e.ev, nev, munkamenet });
+        befizetesek.push({ ev: e.ev, osszeg: pay / 100, ...rogzitesValasz("JARULEK", payment.id, person.gyulekezetId, r) });
+        remaining -= pay;
+      }
+      return { ok: true, kifizetve: parsed.data.osszeg, maradek: Math.max(0, Math.round((debtor.osszesTartozas - parsed.data.osszeg) * 100) / 100), befizetesek };
+    });
   });
 
   app.post("/api/dues-payments", async (req, reply) => {
@@ -491,6 +535,7 @@ export async function duesRoutes(app: FastifyInstance) {
       osszeg: z.number().positive(),
       megjegyzes: z.string().optional().nullable(),
       fizetesDatuma: z.string().optional().nullable(),
+      munkamenet: munkamenetSema,
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
@@ -504,17 +549,23 @@ export async function duesRoutes(app: FastifyInstance) {
     if (!person) return reply.code(404).send({ error: "Nem található" });
     if (person.elhunyt) return reply.code(400).send({ error: "Elhunyt személyhez nem rögzíthető egyházfenntartói befizetés" });
 
-    const payment = await prisma.duesPayment.create({
-      data: {
-        personId: parsed.data.personId,
-        ev: parsed.data.ev,
-        osszeg: parsed.data.osszeg,
-        megjegyzes: parsed.data.megjegyzes?.trim() || null,
-        fizetesDatuma: parsed.data.fizetesDatuma ? new Date(parsed.data.fizetesDatuma) : new Date(),
-        gyulekezetIdEkkor: person.gyulekezetId,
-      },
+    return nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
+      const payment = await tx.duesPayment.create({
+        data: {
+          personId: parsed.data.personId,
+          ev: parsed.data.ev,
+          osszeg: parsed.data.osszeg,
+          megjegyzes: parsed.data.megjegyzes?.trim() || null,
+          fizetesDatuma: parsed.data.fizetesDatuma ? new Date(parsed.data.fizetesDatuma) : new Date(),
+          gyulekezetIdEkkor: person.gyulekezetId,
+        },
+      });
+      const r = await befizetesRogzit(tx, {
+        gyulekezetId: person.gyulekezetId, tipus: "JARULEK", hivatkozasId: payment.id, osszeg: parsed.data.osszeg,
+        datum: payment.fizetesDatuma, ev: payment.ev, nev: nevOsszerak(person), munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
+      });
+      return { ...payment, ...rogzitesValasz("JARULEK", payment.id, person.gyulekezetId, r) };
     });
-    return payment;
   });
 
   // Adomány - szándékosan külön végpont, nem keverhető az egyházfenntartói járulékkal.
@@ -525,6 +576,7 @@ export async function duesRoutes(app: FastifyInstance) {
       osszeg: z.number().positive(),
       celja: z.string().optional().nullable(),
       fizetesDatuma: z.string().optional().nullable(),
+      munkamenet: munkamenetSema,
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
@@ -538,17 +590,23 @@ export async function duesRoutes(app: FastifyInstance) {
     if (!person) return reply.code(404).send({ error: "Nem található" });
     if (person.elhunyt) return reply.code(400).send({ error: "Elhunyt személyhez nem rögzíthető adomány" });
 
-    const donation = await prisma.donation.create({
-      data: {
-        personId: parsed.data.personId,
-        ev: parsed.data.ev,
-        osszeg: parsed.data.osszeg,
-        celja: parsed.data.celja ?? null,
-        fizetesDatuma: parsed.data.fizetesDatuma ? new Date(parsed.data.fizetesDatuma) : new Date(),
-        gyulekezetIdEkkor: person.gyulekezetId,
-      },
+    return nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
+      const donation = await tx.donation.create({
+        data: {
+          personId: parsed.data.personId,
+          ev: parsed.data.ev,
+          osszeg: parsed.data.osszeg,
+          celja: parsed.data.celja ?? null,
+          fizetesDatuma: parsed.data.fizetesDatuma ? new Date(parsed.data.fizetesDatuma) : new Date(),
+          gyulekezetIdEkkor: person.gyulekezetId,
+        },
+      });
+      const r = await befizetesRogzit(tx, {
+        gyulekezetId: person.gyulekezetId, tipus: "ADOMANY", hivatkozasId: donation.id, osszeg: parsed.data.osszeg,
+        datum: donation.fizetesDatuma, ev: donation.ev, nev: nevOsszerak(person), leiras: donation.celja, munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
+      });
+      return { ...donation, ...rogzitesValasz("ADOMANY", donation.id, person.gyulekezetId, r) };
     });
-    return donation;
   });
 
   async function assertPaymentEditable(userIsAdmin: boolean, canEdit: boolean, reply: any): Promise<boolean> {
@@ -573,7 +631,10 @@ export async function duesRoutes(app: FastifyInstance) {
     if (!existing) return reply.code(404).send({ error: "Nem található" });
     const user = req.currentUser!;
     if (!(await assertPaymentEditable(isAdmin(user), await assertCanEditPerson(user, existing.personId), reply))) return;
-    const updated = await prisma.duesPayment.update({
+    if (!(await konyveltEngedely(user, "JARULEK", id, reply))) return;
+    const konyvelt = await befizetesTetel("JARULEK", id);
+    const updated = await nyugtaTranzakcio(konyvelt?.gyulekezetId ?? existing.gyulekezetIdEkkor, async (tx) => {
+      const uj = await tx.duesPayment.update({
       where: { id },
       data: {
         ...(parsed.data.ev !== undefined ? { ev: parsed.data.ev } : {}),
@@ -583,6 +644,13 @@ export async function duesRoutes(app: FastifyInstance) {
           ? { fizetesDatuma: parsed.data.fizetesDatuma ? new Date(parsed.data.fizetesDatuma) : new Date() }
           : {}),
       },
+      });
+      await befizetesModosit(tx, "JARULEK", id, {
+        osszeg: parsed.data.osszeg,
+        ev: parsed.data.ev,
+        datum: parsed.data.fizetesDatuma !== undefined ? uj.fizetesDatuma : undefined,
+      });
+      return uj;
     });
     return updated;
   });
@@ -593,7 +661,12 @@ export async function duesRoutes(app: FastifyInstance) {
     if (!existing) return reply.code(404).send({ error: "Nem található" });
     const user = req.currentUser!;
     if (!(await assertPaymentEditable(isAdmin(user), await assertCanEditPerson(user, existing.personId), reply))) return;
-    await prisma.duesPayment.update({ where: { id }, data: { deletedAt: new Date() } });
+    if (!(await konyveltEngedely(user, "JARULEK", id, reply))) return;
+    const konyvelt = await befizetesTetel("JARULEK", id);
+    await nyugtaTranzakcio(konyvelt?.gyulekezetId ?? existing.gyulekezetIdEkkor, async (tx) => {
+      await tx.duesPayment.update({ where: { id }, data: { deletedAt: new Date() } });
+      await befizetesTorol(tx, "JARULEK", id);
+    });
     return { ok: true };
   });
 
@@ -605,7 +678,10 @@ export async function duesRoutes(app: FastifyInstance) {
     if (!existing) return reply.code(404).send({ error: "Nem található" });
     const user = req.currentUser!;
     if (!(await assertPaymentEditable(isAdmin(user), await assertCanEditPerson(user, existing.personId), reply))) return;
-    const updated = await prisma.donation.update({
+    if (!(await konyveltEngedely(user, "ADOMANY", id, reply))) return;
+    const konyvelt = await befizetesTetel("ADOMANY", id);
+    const updated = await nyugtaTranzakcio(konyvelt?.gyulekezetId ?? existing.gyulekezetIdEkkor, async (tx) => {
+      const uj = await tx.donation.update({
       where: { id },
       data: {
         ...(parsed.data.ev !== undefined ? { ev: parsed.data.ev } : {}),
@@ -615,6 +691,14 @@ export async function duesRoutes(app: FastifyInstance) {
           ? { fizetesDatuma: parsed.data.fizetesDatuma ? new Date(parsed.data.fizetesDatuma) : new Date() }
           : {}),
       },
+      });
+      await befizetesModosit(tx, "ADOMANY", id, {
+        osszeg: parsed.data.osszeg,
+        ev: parsed.data.ev,
+        datum: parsed.data.fizetesDatuma !== undefined ? uj.fizetesDatuma : undefined,
+        ...(parsed.data.celja !== undefined ? { leiras: uj.celja } : {}),
+      });
+      return uj;
     });
     return updated;
   });
@@ -625,7 +709,12 @@ export async function duesRoutes(app: FastifyInstance) {
     if (!existing) return reply.code(404).send({ error: "Nem található" });
     const user = req.currentUser!;
     if (!(await assertPaymentEditable(isAdmin(user), await assertCanEditPerson(user, existing.personId), reply))) return;
-    await prisma.donation.update({ where: { id }, data: { deletedAt: new Date() } });
+    if (!(await konyveltEngedely(user, "ADOMANY", id, reply))) return;
+    const konyvelt = await befizetesTetel("ADOMANY", id);
+    await nyugtaTranzakcio(konyvelt?.gyulekezetId ?? existing.gyulekezetIdEkkor, async (tx) => {
+      await tx.donation.update({ where: { id }, data: { deletedAt: new Date() } });
+      await befizetesTorol(tx, "ADOMANY", id);
+    });
     return { ok: true };
   });
 }

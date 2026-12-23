@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
-import { datumRo, hibaSzoveg, lej, szamBol } from "../../lib/gyulEv";
+import { datumRo, hibaSzoveg, szamBol } from "../../lib/gyulEv";
 import { egeszBol } from "./common";
 import { IkonGomb, SzakaszFej, TablaKartya, UresSor, UrlapFej, UrlapLab, Uzenet } from "../../components/ui/Modul";
 import { IconNotebook, IconPencil, IconPrinter, IconTrash } from "../../components/icons";
+import { maiNap } from "../../lib/datum";
 
 export type MezoTipus = "szoveg" | "datum" | "egesz" | "lej" | "valaszto";
 export interface Mezo {
@@ -11,30 +12,36 @@ export interface Mezo {
   cimke: string;
   tipus: MezoTipus;
   kotelezo?: boolean;
-  szeles?: number; // px (a mező szélessége); nélküle rugalmas
+  /** hány rácsoszlopot foglal (12-ből) */
+  oszlop?: 2 | 3 | 4 | 6;
   lehetosegek?: { kulcs: string; felirat: string }[];
-  /** táblázatban megjelenő érték (alapból a nyers érték) */
-  megjelenit?: (ertek: any) => string;
+  max?: number;
   ujraKiterit?: boolean; // az új sor felvétele után is megmarad az értéke (pl. dátum, szolgáló)
 }
+export interface Oszlop<T> {
+  cim: string;
+  cella: (s: T) => ReactNode;
+  r?: boolean;
+  nowrap?: boolean;
+}
 
-type Sor = { id: string; [k: string]: any };
-const MA = () => new Date().toISOString().slice(0, 10);
+type Sor = { id: string; sorszam: number; datum: string };
 
 /**
- * A munkanapló egy részének (istentisztelet / katekézis / családlátogatás) általános szerkesztője: új bejegyzés felvitele,
- * módosítás, puha törlés (papírkosár) és nyomtatás. A kifelejtett alkalom a dátumától függetlenül bármikor pótolható.
+ * A munkanapló egy részének (szolgálati alkalmak / katekézis / családlátogatás) általános szerkesztője: új bejegyzés
+ * felvitele, módosítás, puha törlés (papírkosár) és nyomtatás. A kifelejtett alkalom bármilyen dátummal pótolható.
  */
-export function ReszFul({
-  cim, leiras, vegpont, gyulekezetId, ev, sorok, mezok, szerkeszthet, betolt, nyomtat, kiegeszito, extraAdat, szerkesztesKor,
+export function ReszFul<T extends Sor>({
+  cim, leiras, vegpont, gyulekezetId, ev, sorok, mezok, oszlopok, szerkeszthet, betolt, nyomtat, kiegeszito, extraAdat, szerkesztesKor,
 }: {
   cim: string;
   leiras: string;
   vegpont: string;
   gyulekezetId: string;
   ev: number;
-  sorok: Sor[];
+  sorok: T[];
   mezok: Mezo[];
+  oszlopok: Oszlop<T>[];
   szerkeszthet: boolean;
   betolt: () => void;
   nyomtat: () => void;
@@ -43,9 +50,9 @@ export function ReszFul({
   /** a mezőkön kívüli, a mentésnél is elküldött érték (pl. szemelyId) */
   extraAdat?: { ertek: Record<string, unknown>; torol: () => void };
   /** a sor szerkesztésre töltésekor (pl. a mezőkön kívüli, tárolt kapcsolat visszatöltése, hogy mentéskor ne vesszen el) */
-  szerkesztesKor?: (s: Sor) => void;
+  szerkesztesKor?: (s: T) => void;
 }) {
-  const alapDatum = MA().startsWith(String(ev)) ? MA() : `${ev}-01-01`;
+  const alapDatum = maiNap().startsWith(String(ev)) ? maiNap() : `${ev}-01-01`;
   const ures = (): Record<string, string> => Object.fromEntries(mezok.map((m) => [m.kulcs, m.tipus === "datum" ? alapDatum : m.tipus === "valaszto" ? (m.lehetosegek?.[0]?.kulcs ?? "") : ""]));
   const [ertekek, setErtekek] = useState<Record<string, string>>(ures);
   const [azon, setAzon] = useState<string | null>(null);
@@ -76,7 +83,8 @@ export function ReszFul({
     try {
       if (azon) await api.patch(`/api/munkanaplo/${vegpont}/${azon}`, torzs);
       else await api.post(`/api/munkanaplo/${vegpont}`, { gyulekezetId, ...torzs });
-      setSiker(azon ? "Módosítva" : "Felvéve");
+      const mentettEv = String(torzs.datum ?? "").slice(0, 4);
+      setSiker(`${azon ? "Módosítva" : "Felvéve"}${mentettEv !== String(ev) ? ` – a bejegyzés a ${mentettEv}. évhez került (fent válthatsz évet)` : ""}`);
       // a következő bejegyzés gyakran ugyanarra a napra / ugyanattól a szolgálótól való
       const uj = ures();
       for (const m of mezok) if (m.ujraKiterit) uj[m.kulcs] = ertekek[m.kulcs] ?? uj[m.kulcs];
@@ -91,23 +99,38 @@ export function ReszFul({
     }
   }
 
-  function szerkeszt(s: Sor) {
+  function szerkeszt(s: T) {
     setUzenet(null);
     setSiker(null);
     setAzon(s.id);
     szerkesztesKor?.(s);
-    setErtekek(Object.fromEntries(mezok.map((m) => [m.kulcs, s[m.kulcs] === null || s[m.kulcs] === undefined ? "" : m.tipus === "lej" ? String(s[m.kulcs]).replace(".", ",") : String(s[m.kulcs])])));
+    const sor = s as unknown as Record<string, unknown>;
+    setErtekek(
+      Object.fromEntries(
+        mezok.map((m) => {
+          const v = sor[m.kulcs];
+          if (v === null || v === undefined) return [m.kulcs, ""];
+          // a listán már nem szereplő (régi) érték helyett újra választani kell
+          if (m.tipus === "valaszto" && !m.lehetosegek?.some((l) => l.kulcs === v)) return [m.kulcs, ""];
+          return [m.kulcs, m.tipus === "lej" ? String(v).replace(".", ",") : String(v)];
+        }),
+      ),
+    );
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  async function torol(s: Sor) {
+  function megse() {
+    setAzon(null);
+    setErtekek(ures());
+    setUzenet(null);
+    extraAdat?.torol();
+  }
+
+  async function torol(s: T) {
     if (!window.confirm("Törlöd ezt a bejegyzést? A papírkosárból visszaállítható.")) return;
     try {
       await api.delete(`/api/munkanaplo/${vegpont}/${s.id}`);
-      if (azon === s.id) {
-        setAzon(null);
-        setErtekek(ures());
-      }
+      if (azon === s.id) megse();
       betolt();
     } catch (err) {
       setUzenet(hibaSzoveg(err));
@@ -115,17 +138,6 @@ export function ReszFul({
   }
 
   const kitolt = (resz: Record<string, string>) => setErtekek((e) => ({ ...e, ...resz }));
-  const cella = (m: Mezo, s: Sor) => {
-    const v = s[m.kulcs];
-    if (m.tipus === "datum") return datumRo(v);
-    if (v === null || v === undefined) return "";
-    if (m.megjelenit) return m.megjelenit(v);
-    if (m.tipus === "lej") return lej(v);
-    return String(v);
-  };
-  const szam = (m: Mezo) => m.tipus === "egesz" || m.tipus === "lej";
-
-  const oszlop = (m: Mezo) => (!m.szeles ? "kv-s4" : m.szeles <= 110 ? "kv-s2" : m.szeles <= 160 ? "kv-s3" : "kv-s4");
 
   return (
     <div className="stack">
@@ -142,21 +154,24 @@ export function ReszFul({
           {kiegeszito?.(kitolt)}
           <div className="kv-racs">
             {mezok.map((m) => (
-              <div key={m.kulcs} className={`field ${oszlop(m)}`}>
-                <label>{m.cimke}{m.kotelezo ? " *" : ""}</label>
+              <div key={m.kulcs} className={`field kv-s${m.oszlop ?? 4}`}>
+                <label htmlFor={`mn-${m.kulcs}`}>{m.cimke}{m.kotelezo ? " *" : ""}</label>
                 {m.tipus === "valaszto" ? (
-                  <select value={ertekek[m.kulcs] ?? ""} onChange={(e) => be(m, e.target.value)}>
+                  <select id={`mn-${m.kulcs}`} value={ertekek[m.kulcs] ?? ""} required={m.kotelezo} onChange={(e) => be(m, e.target.value)}>
+                    {m.kotelezo && ertekek[m.kulcs] === "" && <option value="">– válassz a listából –</option>}
                     {m.lehetosegek?.map((l) => <option key={l.kulcs} value={l.kulcs}>{l.felirat}</option>)}
                   </select>
                 ) : (
                   <input
+                    id={`mn-${m.kulcs}`}
                     type={m.tipus === "datum" ? "date" : "text"}
                     inputMode={m.tipus === "egesz" ? "numeric" : m.tipus === "lej" ? "decimal" : undefined}
                     value={ertekek[m.kulcs] ?? ""}
-                    min={m.tipus === "datum" ? `${ev}-01-01` : undefined}
-                    max={m.tipus === "datum" ? `${ev}-12-31` : undefined}
+                    min={m.tipus === "datum" ? "2000-01-01" : undefined}
+                    max={m.tipus === "datum" ? "2100-12-31" : undefined}
+                    maxLength={m.max}
                     required={m.kotelezo}
-                    style={szam(m) ? { textAlign: "right" } : undefined}
+                    style={m.tipus === "egesz" || m.tipus === "lej" ? { textAlign: "right" } : undefined}
                     onChange={(e) => be(m, e.target.value)}
                   />
                 )}
@@ -167,22 +182,24 @@ export function ReszFul({
           {siker && <Uzenet tone="ok">{siker}</Uzenet>}
           <UrlapLab>
             <button className="btn" type="submit" disabled={mentes}>{azon ? "Módosítás mentése" : "Felvétel"}</button>
-            {azon && <button type="button" className="btn btn-secondary" onClick={() => { setAzon(null); setErtekek(ures()); extraAdat?.torol(); }}>Mégse</button>}
+            {azon && <button type="button" className="btn btn-secondary" onClick={megse}>Mégse</button>}
           </UrlapLab>
         </form>
       )}
+      {!szerkeszthet && uzenet && <Uzenet tone="hiba">{uzenet}</Uzenet>}
 
       <TablaKartya szoveg={cim}>
         <table className="kv-tabla">
-          <thead><tr><th>#</th>{mezok.map((m) => <th key={m.kulcs} className={szam(m) ? "r" : undefined}>{m.cimke}</th>)}<th /></tr></thead>
+          <thead><tr><th>S.sz.</th><th>Dátum</th>{oszlopok.map((o) => <th key={o.cim} className={o.r ? "r" : undefined}>{o.cim}</th>)}<th /></tr></thead>
           <tbody>
             {sorok.length === 0 && (
-              <UresSor colSpan={mezok.length + 2} ikon={IconNotebook} cim={`Még nincs bejegyzés a(z) ${ev}. évben`} leiras={szerkeszthet ? "Az első bejegyzést a fenti űrlappal veheted fel; a kifelejtett alkalom a dátumától függetlenül pótolható." : undefined} />
+              <UresSor colSpan={oszlopok.length + 3} ikon={IconNotebook} cim={`Még nincs bejegyzés a(z) ${ev}. évben`} leiras={szerkeszthet ? "Az első bejegyzést a fenti űrlappal veheted fel; a kifelejtett alkalom a dátumától függetlenül pótolható." : undefined} />
             )}
-            {sorok.map((s, i) => (
+            {sorok.map((s) => (
               <tr key={s.id} className={azon === s.id ? "kv-kijelolt" : ""}>
-                <td>{i + 1}</td>
-                {mezok.map((m) => <td key={m.kulcs} className={`${szam(m) ? "r" : ""}${m.tipus === "szoveg" ? " kv-tartalom" : ""}`.trim() || undefined} style={m.tipus === "datum" ? { whiteSpace: "nowrap" } : undefined}>{cella(m, s)}</td>)}
+                <td>{s.sorszam}</td>
+                <td style={{ whiteSpace: "nowrap" }}>{datumRo(s.datum)}</td>
+                {oszlopok.map((o) => <td key={o.cim} className={o.r ? "r" : "kv-tartalom"} style={o.nowrap ? { whiteSpace: "nowrap" } : undefined}>{o.cella(s)}</td>)}
                 <td>
                   <div className="kv-muveletek">
                     {szerkeszthet && (

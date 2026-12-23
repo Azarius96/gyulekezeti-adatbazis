@@ -1,0 +1,36 @@
+/* A gyors adatfelvitel elemei: javaslatlista, dátummező, billentyű-súgó. */
+.gy-kombo, .gy-datum { position: relative; width: 100%; min-width: 0; }
+.gy-kombo > input, .gy-datum > input[type="text"] { width: 100%; box-sizing: border-box; }
+.gy-kombo > input { text-overflow: ellipsis; }
+
+.gy-lista {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 60;
+  min-width: 100%; width: max-content; max-width: min(520px, 92vw); max-height: 320px; overflow-y: auto;
+  margin: 0; padding: 4px; list-style: none; text-align: left;
+  background: #222c3a; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.gy-lista > li { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: 16px; line-height: 1.3; }
+.gy-lista > li > small { color: var(--color-text-muted); font-size: 13px; white-space: nowrap; }
+.gy-lista > li[aria-selected="true"], .gy-lista > li[role="option"]:hover { background: var(--color-primary); color: #fff; }
+.gy-lista > li[aria-selected="true"] > small, .gy-lista > li[role="option"]:hover > small { color: #fff; }
+.gy-lista > li.gy-csoport { cursor: default; padding: 8px 10px 4px; font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--color-text-muted); }
+.gy-lista > li.gy-ures { cursor: default; color: var(--color-text-muted); }
+
+/* a nyitott lista ne vágódjon le, és ne csússzon a következő kártya alá */
+.kv-urlap:focus-within { position: relative; z-index: 6; }
+.szekcio:has(.gy-lista) { overflow: visible; }
+
+.gy-datum > input[type="text"] { padding-right: 40px; }
+.gy-naptar {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0;
+  border: 0; border-radius: 8px; background: transparent; color: var(--color-text-muted); cursor: pointer;
+}
+.gy-naptar:hover:not(:disabled) { color: var(--color-text); background: var(--color-surface-alt); }
+.gy-datum > input.gy-naptar-rejtett { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+
+.gy-sugo { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; color: var(--color-text-muted); font-size: 13px; line-height: 1.6; }
+.gy-sugo kbd { display: inline-block; min-width: 1.4em; padding: 0 6px; color: var(--color-label); border: 1px solid var(--color-border-strong); border-radius: 6px; font: inherit; font-weight: 700; text-align: center; }
+@media (hover: none) { .gy-sugo { display: none; } }
+
+.gy-mezojel { color: var(--color-text-muted); font-size: 13px; line-height: 1.3; }

@@ -199,7 +199,7 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
             top: 0,
             zIndex: 31,
             padding: "8px var(--space-4)",
-            background: "var(--color-danger)",
+            background: "var(--color-danger-solid)",
             color: "#fff",
             fontSize: "var(--font-size-sm)",
             fontWeight: 600,
@@ -211,38 +211,8 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
             : "Az előfizetése lejárt. Kérjük, egyeztessen a rendszergazdával a hozzáférés helyreállításához."}
         </div>
       )}
-      <header
-        className="topbar-glass"
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "var(--space-3)",
-        padding: "16px var(--space-4)",
-        position: "sticky",
-        top: 0,
-        zIndex: 30,
-        background: "rgba(14, 22, 46, 0.55)",
-        backdropFilter: "blur(20px) saturate(1.8)",
-        WebkitBackdropFilter: "blur(20px) saturate(1.8)",
-        borderBottom: "1px solid var(--color-border)",
-      }}
-    >
-      <button
-        className="hamburger-btn icon-btn-round"
-        onClick={onMenuClick}
-        title="Menü"
-        style={{
-          placeItems: "center",
-          width: 42,
-          height: 42,
-          borderRadius: "50%",
-          border: "1px solid var(--color-border)",
-          background: "var(--color-surface)",
-          color: "var(--color-text-muted)",
-          cursor: "pointer",
-          flexShrink: 0,
-        }}
-      >
+      <header className="felso-sav">
+      <button type="button" className="hamburger-btn felso-gomb" onClick={onMenuClick} title="Menü" aria-label="Menü">
         <IconMenu style={{ width: 20, height: 20 }} />
       </button>
       {/* telefonon a megnyitott kereső az egész fejlécet elfoglalja (index.css: .topbar-kereso) */}
@@ -251,11 +221,11 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
           <IconSearch
             style={{
               position: "absolute",
-              left: 14,
+              left: 12,
               top: "50%",
               transform: "translateY(-50%)",
-              width: 19,
-              height: 19,
+              width: 17,
+              height: 17,
               color: "var(--color-text-muted)",
             }}
           />
@@ -268,7 +238,8 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
             }}
             onFocus={() => setSearchOpen(true)}
             placeholder="Keresés személyre, háztartásra..."
-            style={{ width: "100%", paddingLeft: 44 }}
+            aria-label="Keresés személyre"
+            style={{ width: "100%", paddingLeft: 38 }}
           />
         </div>
         {searchOpen && query.trim() && (
@@ -324,48 +295,13 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
         )}
       </div>
 
-      <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10 }}>
-        <a
-          href={SUPPORT_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          title="Támogasd a munkám"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 12px",
-            borderRadius: 999,
-            border: "1px solid var(--color-border)",
-            background: "var(--color-surface)",
-            color: "var(--color-text-muted)",
-            fontSize: "var(--font-size-sm)",
-            fontWeight: 600,
-            textDecoration: "none",
-            whiteSpace: "nowrap",
-          }}
-        >
+      <div className="felso-jobb">
+        <a href={SUPPORT_URL} target="_blank" rel="noopener noreferrer" title="Támogasd a munkám" className="tamogatas">
           <IconHeart style={{ width: 16, height: 16, color: "var(--color-danger)" }} />
           <span className="support-label">Támogasd a munkám</span>
         </a>
         <div ref={notifRef} hidden={statsOnly} style={{ position: "relative" }}>
-          <button
-            onClick={() => setNotifOpen((v) => !v)}
-            title="Értesítések"
-            className="icon-btn-round"
-            style={{
-              position: "relative",
-              width: 42,
-              height: 42,
-              borderRadius: "50%",
-              border: "1px solid var(--color-border)",
-              background: "var(--color-surface)",
-              display: "grid",
-              placeItems: "center",
-              cursor: "pointer",
-              color: "var(--color-text-muted)",
-            }}
-          >
+          <button type="button" onClick={() => setNotifOpen((v) => !v)} title="Értesítések" aria-label="Értesítések" aria-expanded={notifOpen} className="felso-gomb">
             <IconBell style={{ width: 20, height: 20 }} />
             {(pending.length > 0 || teendoCount > 0 || incomingMoving.length > 0) && (
               <span
@@ -377,7 +313,7 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
                   height: 9,
                   borderRadius: "50%",
                   background: "var(--color-danger)",
-                  border: "2px solid var(--color-surface)",
+                  border: "2px solid var(--glass-bg)",
                 }}
               />
             )}
@@ -490,9 +426,12 @@ export function TopBar({ onMenuClick }: { onMenuClick?: () => void }) {
 
         <div ref={userMenuRef} style={{ position: "relative" }}>
           <button
+            type="button"
             onClick={() => setUserMenuOpen((v) => !v)}
-            className="icon-tile icon-tile--orange icon-btn-round"
-            style={{ width: 42, height: 42, borderRadius: "50%", fontWeight: 800, fontSize: 15, border: "none", cursor: "pointer" }}
+            className="monogram"
+            style={{ width: 40, height: 40 }}
+            aria-label="Felhasználói menü"
+            aria-expanded={userMenuOpen}
           >
             {initials(user?.nev)}
           </button>

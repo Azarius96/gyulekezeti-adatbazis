@@ -52,8 +52,9 @@ export function lapozottOldalak(b: LapozasBeallitas): string {
   const magas = (e: Element | null) => (e ? e.getBoundingClientRect().height : 0);
   const resz = (nev: string) => magas(arnyek.querySelector(`[data-r="${nev}"]`));
   const px = resz("mm") / 100;
-  const sorMagas = Array.from(arnyek.querySelectorAll("tbody > tr"), magas);
-  const fejsor = magas(arnyek.querySelector("thead"));
+  // csak a lapozott táblázat saját sorai: egy cellán belül is lehet (kis) táblázat
+  const sorMagas = Array.from(arnyek.querySelectorAll(".oldal > table > tbody > tr"), magas);
+  const fejsor = magas(arnyek.querySelector(".oldal > table > thead"));
   const zaro = resz("zaro");
   // 4 mm tartalék: a képernyőn mért és a nyomtatott betűméret között kis eltérés lehet
   const hely = (b.magassagMm - 4) * px - resz("fej") - fejsor - resz("lab");

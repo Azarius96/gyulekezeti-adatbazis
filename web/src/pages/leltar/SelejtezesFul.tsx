@@ -5,6 +5,7 @@ import { SzakaszFej, TablaKartya, UresSor, UrlapFej, UrlapLab, Uzenet, Pill } fr
 import { IconPrinter, IconX } from "../../components/icons";
 import { hatarozatok, type LeltarValasz } from "./common";
 import { selejtezesiJegyzokonyv } from "./nyomtatvanyok";
+import { maiNap } from "../../lib/datum";
 
 interface Props {
   gyulekezetNev: string;
@@ -15,7 +16,6 @@ interface Props {
   kezdoTargyId: string;
 }
 
-const MA = () => new Date().toISOString().slice(0, 10);
 
 /** Selejtezés: tárgy csak presbiteri határozat (szám és dátum) alapján kerülhet ki a leltárból. */
 export function SelejtezesFul({ gyulekezetNev, adat, szerkeszthet, betolt, kezdoTargyId }: Props) {
@@ -24,7 +24,7 @@ export function SelejtezesFul({ gyulekezetNev, adat, szerkeszthet, betolt, kezdo
   const targy = selejtezheto.find((t) => t.id === targyId);
   const [mennyiseg, setMennyiseg] = useState("");
   const [szam, setSzam] = useState("");
-  const [datum, setDatum] = useState(MA());
+  const [datum, setDatum] = useState(maiNap());
   const [ok, setOk] = useState("");
   const [hiba, setHiba] = useState<string | null>(null);
   const [siker, setSiker] = useState<string | null>(null);

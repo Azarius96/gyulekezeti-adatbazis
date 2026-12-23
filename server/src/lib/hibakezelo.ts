@@ -9,6 +9,8 @@ import type { FastifyError, FastifyReply, FastifyRequest } from "fastify";
  */
 export function altalanosHibakezelo(error: FastifyError, req: FastifyRequest, reply: FastifyReply) {
   const status = typeof error.statusCode === "number" ? error.statusCode : 500;
+  // a befizetés-könyvelés saját, a felhasználónak szánt hibaüzenete (a felület az `error` mezőt mutatja)
+  if (error.name === "NyugtaHiba") return reply.code(status).send({ error: error.message });
   if (status >= 400 && status < 500) {
     return reply.code(status).send({ statusCode: status, code: error.code, error: STATUS_CODES[status] ?? "Error", message: error.message });
   }

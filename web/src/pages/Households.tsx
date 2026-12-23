@@ -8,6 +8,9 @@ import { QuickPay } from "../components/QuickPay";
 import { useReloadOnPayment } from "../context/PaymentSessionContext";
 import { IconDownload, IconUsers, IconMapPin, IconBook, IconWallet } from "../components/icons";
 import { DateInput } from "../components/DateInput";
+import { Kombo, javaslatLista } from "../components/gyors/Kombo";
+import { BillentyuSugo } from "../components/gyors/BillentyuSugo";
+import { norm, useElsoMezo, useJavaslatok, useMentesZar } from "../components/gyors/gyors";
 import { PageLoader } from "../components/Loading";
 import { memberHighlight, KEDVEZMENY_FG, reszfizetesSzoveg, CSALADI_ALLAPOT_NEVEK, type CsaladiAllapot, ownGyulekezetIds, canEditGyulekezet, tartozasSzoveg, type TartozasEv, type DuesResult, type Gyulekezet } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
@@ -75,7 +78,7 @@ const KLIENS_KULCSOK = ["rendez", "kisk", "idos", "csall", "vallas", "hiany", "c
 
 function DuesBadge({ dues, becsult }: { dues: DuesResult; becsult?: boolean }) {
   if (dues.felmentve) {
-    return <span style={{ color: "#3dd873", fontWeight: 600, fontSize: "var(--font-size-sm)" }}> · felmentve</span>;
+    return <span style={{ color: "var(--color-success)", fontWeight: 600, fontSize: "var(--font-size-sm)" }}> · felmentve</span>;
   }
   if (dues.korsav === null) {
     if (!becsult || !dues.esedekesOsszeg) return null;
@@ -87,7 +90,7 @@ function DuesBadge({ dues, becsult }: { dues: DuesResult; becsult?: boolean }) {
     );
   }
   if (dues.mentes) {
-    return <span style={{ color: "#3dd873", fontWeight: 600, fontSize: "var(--font-size-sm)" }}> · mentes</span>;
+    return <span style={{ color: "var(--color-success)", fontWeight: 600, fontSize: "var(--font-size-sm)" }}> · mentes</span>;
   }
   if (dues.kedvezmenyes) {
     return (
@@ -330,6 +333,7 @@ export function Households() {
             setShowForm(false);
             load();
           }}
+          onFelveve={load}
         />
       )}
 
@@ -496,20 +500,20 @@ export function Households() {
         </div>
       )}
       {!rangsorMod && (
-      <div className="stack">
+      <div className="haztartas-racs">
         {lathatoHaztartasok.map((h) => {
           const addressText = haztartasCime(h);
           const canEdit = canEditGyulekezet(user, h.gyulekezetId);
           return (
-            <div key={h.id} className="card stack">
-              <div className="row" style={{ justifyContent: "space-between" }}>
+            <div key={h.id} className="card stack haztartas-kartya">
+              <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
                 <Link to={`/haztartasok/${h.id}`} style={{ textDecoration: "none", color: "inherit" }}>
-                  {h.nev && <strong style={{ fontSize: "var(--font-size-lg)" }}>{h.nev}</strong>}
+                  {h.nev && <strong style={{ fontSize: 16 }}>{h.nev}</strong>}
                   <div
                     style={{
                       color: h.nev ? "var(--color-text-muted)" : "inherit",
                       fontWeight: h.nev ? 400 : 600,
-                      fontSize: h.nev ? "var(--font-size-base)" : "var(--font-size-lg)",
+                      fontSize: h.nev ? "var(--font-size-sm)" : 16,
                     }}
                   >
                     {addressText}{" "}
@@ -549,21 +553,15 @@ export function Households() {
                   )}
                 </div>
               </div>
-              <div className="stack">
+              <div className="stack" style={{ gap: 0 }}>
                 {szuletesiSorrend(h.tagok, (t) => t.szuletesiDatum, (t) => szemelyNev(t)).map((t) => {
                   const age = calcAge(t.szuletesiDatum);
                   const color = memberHighlight(t.egyhazfenntarto, t.tobbEveElmaradt, t.reszbenFizetett);
                   return (
                     <div
                       key={t.id}
-                      className="row"
-                      style={{
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        background: color?.bg ?? "transparent",
-                        padding: color ? "4px 10px" : 0,
-                        borderRadius: "var(--radius)",
-                      }}
+                      className="row tag-sor"
+                      style={color ? { background: color.bg } : undefined}
                     >
                       <Link
                         to={`/szemelyek/${t.id}`}
@@ -587,7 +585,7 @@ export function Households() {
                           </span>
                         )}
                         {t.reszbenFizetett && (
-                          <span style={{ color: "#ffb340", fontWeight: 700, fontSize: "var(--font-size-sm)" }}>
+                          <span style={{ color: "var(--color-accent)", fontWeight: 700, fontSize: "var(--font-size-sm)" }}>
                             {" "}
                             · {reszfizetesSzoveg(t.idenFizetett, t.egyhazfenntarto.esedekesOsszeg, t.idenHianyzo)}
                           </span>
@@ -608,7 +606,7 @@ export function Households() {
                         </span>
                       )}
                       {!t.elhunyt && !canEdit && t.reszbenFizetett && (
-                        <span className="badge-sm" style={{ borderColor: "#ffb340", color: "#ffb340" }}>
+                        <span className="badge-sm" style={{ borderColor: "var(--color-accent)", color: "var(--color-accent)" }}>
                           Részben fizetve
                         </span>
                       )}
@@ -625,13 +623,46 @@ export function Households() {
   );
 }
 
-export function NewPersonForm({
+/** A "következő családtag" felvitelénél megmaradó mezők. */
+type MegtartottMezok = { vezeteknev: string; vallas: string; gyulekezetId: string; telepules: string; utca: string; hazszam: string; emeletAjto: string; felveve: string };
+
+/** A korábbi adatlapokból levezetett javaslatok (GET /api/javaslatok?terulet=szemely). */
+type SzemelyJavaslatok = { vezeteknevek: string[]; keresztnevek: { nev: string; nem: "FERFI" | "NO" | null }[]; szuletesiHelyek: string[]; vallasok: string[]; foglalkozasok: string[] };
+
+/** Új személy űrlapja; "Mentés és következő családtag" után a család közös adataival indul újra. */
+export function NewPersonForm(props: Omit<Parameters<typeof SzemelyUrlap>[0], "alap" | "onKovetkezo"> & {
+  /** Ha megadod, az űrlapon sorozatban is lehet felvinni: a lista itt frissül, az űrlap nyitva marad. */
+  onFelveve?: () => void;
+}) {
+  const { onFelveve, ...tobbi } = props;
+  const [sorozat, setSorozat] = useState<{ n: number; alap?: MegtartottMezok }>({ n: 0 });
+  return (
+    <SzemelyUrlap
+      key={sorozat.n}
+      {...tobbi}
+      alap={sorozat.alap}
+      onKovetkezo={
+        onFelveve &&
+        ((alap) => {
+          setSorozat((s) => ({ n: s.n + 1, alap }));
+          onFelveve();
+        })
+      }
+    />
+  );
+}
+
+function SzemelyUrlap({
   gyulekezetek,
   defaultGyulekezetId,
   cimJavaslatok,
   haztartas,
   onCreated,
+  alap,
+  onKovetkezo,
 }: {
+  alap?: MegtartottMezok;
+  onKovetkezo?: (alap: MegtartottMezok) => void;
   gyulekezetek: Gyulekezet[];
   defaultGyulekezetId: string;
   /** Ha egy adott háztartás oldaláról vesszük fel: az új tag ebbe a háztartásba kerül, a címe a háztartás címe (nem módosítható). */
@@ -640,13 +671,28 @@ export function NewPersonForm({
   cimJavaslatok: { telepulesek: string[]; utcak: string[] };
   onCreated: () => void;
 }) {
-  const [vezeteknev, setVezeteknev] = useState("");
+  const [vezeteknev, setVezeteknev] = useState(alap?.vezeteknev ?? "");
   const [keresztnev, setKeresztnev] = useState("");
   const [nem, setNem] = useState<"FERFI" | "NO">("FERFI");
+  // a kézzel választott nemet a keresztnév alapján már nem írjuk át
+  const nemKezzel = useRef(false);
   const [szuletesiDatum, setSzuletesiDatum] = useState("");
   const [szuletesiHely, setSzuletesiHely] = useState("");
-  const [vallas, setVallas] = useState("");
-  const [gyulekezetId, setGyulekezetId] = useState(defaultGyulekezetId);
+  const [vallas, setVallas] = useState(alap?.vallas ?? "");
+  const [gyulekezetId, setGyulekezetId] = useState(alap?.gyulekezetId ?? defaultGyulekezetId);
+  const [javaslatok] = useJavaslatok<SzemelyJavaslatok>(gyulekezetId, "szemely", true);
+  const urlapRef = useRef<HTMLFormElement>(null);
+  useElsoMezo(urlapRef);
+  const zar = useMentesZar();
+  const kovetkezotKer = useRef(false);
+
+  function keresztnevValt(ertek: string) {
+    setKeresztnev(ertek);
+    if (nemKezzel.current) return;
+    const keres = (n: string) => javaslatok?.keresztnevek.find((x) => norm(x.nev) === norm(n))?.nem;
+    const talalt = keres(ertek.trim()) ?? keres(ertek.trim().split(/[\s-]+/)[0] ?? "");
+    if (talalt) setNem(talalt);
+  }
 
   const [foglalkozas, setFoglalkozas] = useState("");
   const [telefon, setTelefon] = useState("");
@@ -665,16 +711,22 @@ export function NewPersonForm({
   const [tisztseg, setTisztseg] = useState("PRESBITER");
 
   // Lakcím: ha megadod, a személy rögtön a címhez tartozó családba kerül, a szerepét (apa/anya/gyermek...) a rendszer próbálja felismerni
-  const [telepules, setTelepules] = useState(haztartas?.address.telepules ?? (cimJavaslatok.telepulesek.length === 1 ? cimJavaslatok.telepulesek[0] : ""));
-  const [utca, setUtca] = useState(haztartas?.address.utca ?? "");
-  const [hazszam, setHazszam] = useState(haztartas?.address.hazszam ?? "");
-  const [emeletAjto, setEmeletAjto] = useState(haztartas?.address.emeletAjto ?? "");
+  const [telepules, setTelepules] = useState(haztartas?.address.telepules ?? alap?.telepules ?? (cimJavaslatok.telepulesek.length === 1 ? cimJavaslatok.telepulesek[0] : ""));
+  const [utca, setUtca] = useState(haztartas?.address.utca ?? alap?.utca ?? "");
+  const [hazszam, setHazszam] = useState(haztartas?.address.hazszam ?? alap?.hazszam ?? "");
+  const [emeletAjto, setEmeletAjto] = useState(haztartas?.address.emeletAjto ?? alap?.emeletAjto ?? "");
 
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // Ha a személy már létrejött, de a címét még nem sikerült rögzíteni (hiba vagy szerep-kérdés), ne hozzuk létre újra
   const [letrehozottId, setLetrehozottId] = useState<string | null>(null);
   const [szerepKerdes, setSzerepKerdes] = useState<{ adat: SzerepKerdesAdat; body: Record<string, unknown> } | null>(null);
+
+  /** A személy elkészült: bezárás, vagy (kérésre) üres űrlap a következő családtagnak. */
+  function kesz() {
+    if (!kovetkezotKer.current || !onKovetkezo) return onCreated();
+    onKovetkezo({ vezeteknev, vallas, gyulekezetId, telepules, utca, hazszam, emeletAjto, felveve: `${vezeteknev} ${keresztnev}` });
+  }
 
   async function cimRogzites(personId: string, body: Record<string, unknown>, szerep?: HaztartasiSzerep) {
     setSaving(true);
@@ -688,7 +740,7 @@ export function NewPersonForm({
         setSzerepKerdes({ adat: { indok: res.indok ?? "", tagok: res.tagok ?? [] }, body });
         return;
       }
-      onCreated();
+      kesz();
     } catch {
       setError("A személy létrejött, de a lakcímét nem sikerült rögzíteni - a személy adatlapján pótolható.");
     } finally {
@@ -698,6 +750,10 @@ export function NewPersonForm({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    await zar(mentes);
+  }
+
+  async function mentes() {
     setError(null);
     const teljesCim = telepules.trim() && utca.trim() && hazszam.trim();
     const cimBody = { telepules: telepules.trim(), utca: utca.trim(), hazszam: hazszam.trim(), emeletAjto: emeletAjto.trim() || null, koltozott: false, ...(haztartas ? { householdId: haztartas.id } : {}) };
@@ -731,7 +787,7 @@ export function NewPersonForm({
         await cimRogzites(created.id, cimBody);
         return;
       }
-      onCreated();
+      kesz();
     } catch {
       setError("Nem sikerült létrehozni a személyt");
     } finally {
@@ -751,7 +807,7 @@ export function NewPersonForm({
           adat={szerepKerdes.adat}
           foglalt={saving}
           onChoose={(szerep) => cimRogzites(letrehozottId, szerepKerdes.body, szerep)}
-          onSkip={onCreated}
+          onSkip={kesz}
           skipFelirat="Később, cím nélkül"
         />
         {error && <p style={{ color: "var(--color-danger)", margin: 0 }}>{error}</p>}
@@ -760,21 +816,41 @@ export function NewPersonForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="card stack">
+    <form
+      ref={urlapRef}
+      onSubmit={handleSubmit}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey) || !onKovetkezo) return;
+        e.preventDefault();
+        if (e.repeat) return;
+        kovetkezotKer.current = true;
+        e.currentTarget.requestSubmit();
+        // érvénytelen űrlapnál ne ragadjon be a kérés
+        if (!e.currentTarget.checkValidity()) kovetkezotKer.current = false;
+      }}
+      className="card stack"
+    >
+      {alap && <p role="status" style={{ margin: 0, color: "var(--color-text-muted)" }}><strong>{alap.felveve}</strong> felvéve. Jöhet a következő családtag.</p>}
       <SzerkesztoSzekcio cim="Személyes adatok" leiras="Név, születés, vallás, foglalkozás" szin="kek" ikon={IconUsers}>
       <div className="anyakonyv-mezok">
         <Csoport cim="Név">
           <div className="field">
             <label>Vezetéknév</label>
-            <input required value={vezeteknev} onChange={(e) => setVezeteknev(e.target.value)} />
+            <Kombo data-elso={alap ? undefined : true} required value={vezeteknev} onChange={setVezeteknev} javaslatok={javaslatLista([], javaslatok?.vezeteknevek)} />
           </div>
           <div className="field">
             <label>Keresztnév</label>
-            <input required value={keresztnev} onChange={(e) => setKeresztnev(e.target.value)} />
+            <Kombo data-elso={alap ? true : undefined} required value={keresztnev} onChange={keresztnevValt} javaslatok={javaslatLista([], javaslatok?.keresztnevek.map((x) => x.nev))} />
           </div>
           <div className="field">
             <label>Nem</label>
-            <select value={nem} onChange={(e) => setNem(e.target.value as "FERFI" | "NO")}>
+            <select
+              value={nem}
+              onChange={(e) => {
+                nemKezzel.current = true;
+                setNem(e.target.value as "FERFI" | "NO");
+              }}
+            >
               <option value="FERFI">Férfi</option>
               <option value="NO">Nő</option>
             </select>
@@ -787,17 +863,17 @@ export function NewPersonForm({
           </div>
           <div className="field">
             <label>Születési hely</label>
-            <input value={szuletesiHely} onChange={(e) => setSzuletesiHely(e.target.value)} />
+            <Kombo value={szuletesiHely} onChange={setSzuletesiHely} javaslatok={javaslatLista([], javaslatok?.szuletesiHelyek)} />
           </div>
         </Csoport>
         <Csoport cim="Vallás, foglalkozás, gyülekezet">
           <div className="field">
             <label>Vallás</label>
-            <input value={vallas} onChange={(e) => setVallas(e.target.value)} placeholder="pl. református" />
+            <Kombo value={vallas} onChange={setVallas} javaslatok={javaslatLista([], javaslatok?.vallasok)} placeholder="pl. református" />
           </div>
           <div className="field">
             <label>Foglalkozás</label>
-            <input value={foglalkozas} onChange={(e) => setFoglalkozas(e.target.value)} />
+            <Kombo value={foglalkozas} onChange={setFoglalkozas} javaslatok={javaslatLista([], javaslatok?.foglalkozasok)} />
           </div>
           <div className="field">
             <label>Telefonszám</label>
@@ -829,21 +905,11 @@ export function NewPersonForm({
       <div className="row">
         <div className="field" style={{ flex: 1, minWidth: 160 }}>
           <label>Település</label>
-          <input list="uj-szemely-telepulesek" value={telepules} onChange={(e) => setTelepules(e.target.value)} />
-          <datalist id="uj-szemely-telepulesek">
-            {cimJavaslatok.telepulesek.map((t) => (
-              <option key={t} value={t} />
-            ))}
-          </datalist>
+          <Kombo value={telepules} onChange={setTelepules} javaslatok={javaslatLista([], cimJavaslatok.telepulesek)} />
         </div>
         <div className="field" style={{ flex: 2, minWidth: 200 }}>
           <label>Utca</label>
-          <input list="uj-szemely-utcak" value={utca} onChange={(e) => setUtca(e.target.value)} />
-          <datalist id="uj-szemely-utcak">
-            {cimJavaslatok.utcak.map((u) => (
-              <option key={u} value={u} />
-            ))}
-          </datalist>
+          <Kombo value={utca} onChange={setUtca} javaslatok={javaslatLista([], cimJavaslatok.utcak)} />
         </div>
         <div className="field" style={{ width: 110 }}>
           <label>Házszám</label>
@@ -923,10 +989,16 @@ export function NewPersonForm({
 
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
       <div className="szerkeszto-muveletek">
-        <button className="btn" type="submit" disabled={saving}>
+        <button className="btn" type="submit" disabled={saving} onClick={() => (kovetkezotKer.current = false)}>
           {saving ? "Mentés..." : letrehozottId ? "Lakcím mentése újra" : "Mentés"}
         </button>
+        {onKovetkezo && (
+          <button className="btn btn-secondary" type="submit" disabled={saving} onClick={() => (kovetkezotKer.current = true)}>
+            Mentés és következő családtag
+          </button>
+        )}
       </div>
+      <BillentyuSugo mentes="mentés" tovabbi={onKovetkezo ? [["Ctrl+Enter", "mentés és következő családtag"]] : []} />
     </form>
   );
 }

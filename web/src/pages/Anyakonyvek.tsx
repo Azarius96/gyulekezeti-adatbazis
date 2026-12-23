@@ -12,6 +12,7 @@ import { IconDroplet, IconBook, IconRings, IconCross, IconMapPin, IconTrash } fr
 import { ageOn as calcAge } from "../lib/age";
 import { ApiError } from "../lib/api";
 import { szemelyNev } from "../lib/nev";
+import { TabSav } from "../components/ui/Modul";
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -197,18 +198,12 @@ export function Anyakonyvek() {
 
   return (
     <div className="stack">
-      <h1 style={{ fontSize: "var(--font-size-xl)" }}>Anyakönyvek</h1>
-      <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
-        Keresztelési, konfirmációs, házassági és temetési anyakönyv évenkénti áttekintése.
-      </p>
-
-      <div className="row" style={{ borderBottom: "1px solid var(--color-border)", paddingBottom: 4 }}>
-        {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? "btn" : "btn btn-secondary"} onClick={() => megnyit(t.id)}>
-            {t.label}
-          </button>
-        ))}
+      <div>
+        <h1 style={{ margin: 0 }}>Anyakönyvek</h1>
+        <p className="oldal-alcim">Keresztelési, konfirmációs, házassági és temetési anyakönyv évenkénti áttekintése.</p>
       </div>
+
+      <TabSav fulek={TABS.map((t) => ({ id: t.id, cim: t.label }))} ful={tab} setFul={(t) => megnyit(t)} cimke="Anyakönyvek" />
 
       {tab === "osszesito" && <Osszesito gyulekezetId={gyulekezetId} onMegnyit={megnyit} />}
       {tab === "keresztelesek" && <Keresztelesek gyulekezetId={gyulekezetId} showGyulekezetNev={showGyulekezetNev} />}

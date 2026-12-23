@@ -1,5 +1,5 @@
 import { useCimAllapot } from "../lib/useCimAllapot";
-import { useEffect, useState, type ButtonHTMLAttributes, type ComponentType, type SVGProps } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
@@ -9,7 +9,10 @@ import { canEditGyulekezet, KEDVEZMENY_FG, tartozasReszek } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { tartozasPdf } from "../lib/tartozasPdf";
 import { age as eletkor } from "../lib/age";
+import { usePaymentSession, type BefizetesValasz } from "../context/PaymentSessionContext";
+import { nyugtaFelirat, type NyugtaJel } from "../lib/nyugta";
 import { Ajandekok } from "../components/Ajandekok";
+import { StatKartya, StatRacs, TabSav } from "../components/ui/Modul";
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -36,6 +39,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "adomanyok", label: "Adományok és ajándékok" },
 ];
 
+const FULEK = TABS.map((t) => ({ id: t.id, cim: t.label }));
+
 interface OsszesitoData {
   ev: number;
   egyhazfenntartoBefolyt: number;
@@ -50,35 +55,6 @@ interface OsszesitoData {
   kedvezmenyesSzemelyek: number;
   elmaradasEvSzerint: Record<"idei" | "tavalyi" | "korabbi" | "osszes", { fo: number; osszeg: number }>;
   elmaradasEvek: number;
-}
-
-function HeroStatCard({
-  label,
-  value,
-  icon: Icon,
-  tone = "primary",
-}: {
-  label: string;
-  value: number | string;
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  tone?: "primary" | "muted" | "accent" | "blue";
-}) {
-  const toneClass = {
-    primary: "icon-tile--green",
-    muted: "icon-tile--muted",
-    accent: "icon-tile--orange",
-    blue: "icon-tile--blue",
-  }[tone];
-
-  return (
-    <div className="card" style={{ display: "flex", flexDirection: "column" }}>
-      <div className={`icon-tile ${toneClass}`} style={{ marginBottom: 14 }}>
-        <Icon style={{ width: 22, height: 22 }} />
-      </div>
-      <div style={{ fontFamily: "var(--font-display)", fontSize: "var(--font-size-xl)", fontWeight: 800, lineHeight: 1 }}>{value}</div>
-      <div style={{ color: "var(--color-text-muted)", marginTop: 6 }}>{label}</div>
-    </div>
-  );
 }
 
 /** Mindig a folyó évet mutatja, a kiválasztott fültől függetlenül - így elsőre, egy
@@ -99,12 +75,12 @@ function PenzugyiHero({ gyulekezetId }: { gyulekezetId: string }) {
   if (!data) return null;
 
   return (
-    <div className="card-grid">
-      <HeroStatCard label={`Egyházfenntartó (${CURRENT_YEAR})`} value={`${data.egyhazfenntartoBefolyt} lej`} icon={IconWallet} tone="blue" />
-      <HeroStatCard label={`Adomány (${CURRENT_YEAR})`} value={`${data.adomanyBefolyt} lej`} icon={IconGift} tone="accent" />
-      <HeroStatCard label="Már fizettek" value={data.fizetokSzama} icon={IconUsers} tone="primary" />
-      <HeroStatCard label="Még tartoznak (idénre)" value={data.tartozokSzama} icon={IconClock} tone="muted" />
-    </div>
+    <StatRacs>
+      <StatKartya cim={`Egyházfenntartó (${CURRENT_YEAR})`} ertek={data.egyhazfenntartoBefolyt} egyseg="lej" ikon={IconWallet} szin="blue" />
+      <StatKartya cim={`Adomány (${CURRENT_YEAR})`} ertek={data.adomanyBefolyt} egyseg="lej" ikon={IconGift} szin="orange" />
+      <StatKartya cim="Már fizettek" ertek={data.fizetokSzama} ikon={IconUsers} szin="green" />
+      <StatKartya cim="Még tartoznak (idénre)" ertek={data.tartozokSzama} ikon={IconClock} szin="muted" />
+    </StatRacs>
   );
 }
 
@@ -119,23 +95,11 @@ export function Penzugyek() {
 
   return (
     <div className="stack">
-      <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-        <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Pénzügyek</h1>
-      </div>
+      <h1 style={{ margin: 0 }}>Pénzügyek</h1>
 
       <PenzugyiHero gyulekezetId={gyulekezetId} />
 
-      <div className="row" style={{ borderBottom: "1px solid var(--color-border)", paddingBottom: 4 }}>
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            className={tab === t.id ? "btn" : "btn btn-secondary"}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <TabSav fulek={FULEK} ful={tab} setFul={setTab} cimke="Pénzügyek" />
 
       {tab === "osszesito" && <Osszesito gyulekezetId={gyulekezetId} showGyulekezetNev={gyulekezetek.length > 1} />}
       {tab === "tartozasok" && (
@@ -176,14 +140,13 @@ function AdomanyokEsAjandekok({
 }) {
   return (
     <div className="stack">
-      <div className="row">
-        <button className={nezet === "adomany" ? "btn" : "btn btn-secondary"} onClick={() => setNezet("adomany")}>
-          Adományok
-        </button>
-        <button className={nezet === "ajandek" ? "btn" : "btn btn-secondary"} onClick={() => setNezet("ajandek")}>
-          Ajándékok gyerekeknek
-        </button>
-      </div>
+      <TabSav
+        kicsi
+        fulek={[{ id: "adomany", cim: "Adományok" }, { id: "ajandek", cim: "Ajándékok gyerekeknek" }] as const}
+        ful={nezet}
+        setFul={setNezet}
+        cimke="Adományok nézete"
+      />
       {nezet === "adomany" ? <Ledger gyulekezetId={adomanyGyulekezetId} kind="donation" /> : <Ajandekok gyulekezetId={gyulekezetId} />}
     </div>
   );
@@ -283,7 +246,7 @@ function Osszesito({ gyulekezetId }: { gyulekezetId: string; showGyulekezetNev: 
       </div>
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
       {data && (
-        <div className="card stack" style={{ padding: 0 }}>
+        <div className="card stack" style={{ padding: 0, gap: 0, maxWidth: 720 }}>
           {rows.map((r) => (
             <div key={r.label}>
               {"kategoria" in r && r.kategoria ? (
@@ -291,7 +254,7 @@ function Osszesito({ gyulekezetId }: { gyulekezetId: string; showGyulekezetNev: 
                   type="button"
                   className="esemeny-kicsi"
                   onClick={() => setLista(nyitott === r.kategoria ? "" : r.kategoria)}
-                  style={{ justifyContent: "space-between", padding: "10px 16px", borderTop: 0, borderBottom: "1px solid var(--color-border)", alignItems: "center" }}
+                  style={{ justifyContent: "space-between", padding: "9px 16px", borderTop: 0, borderBottom: "1px solid var(--color-border)", alignItems: "center", fontSize: "var(--font-size-sm)" }}
                   title="Kattints a névsor megnyitásához"
                 >
                   <span style={{ color: "var(--color-primary-dark)", textDecoration: "underline" }}>
@@ -300,7 +263,7 @@ function Osszesito({ gyulekezetId }: { gyulekezetId: string; showGyulekezetNev: 
                   <strong>{r.value}</strong>
                 </button>
               ) : (
-                <div className="row" style={{ justifyContent: "space-between", padding: "10px 16px", borderBottom: "1px solid var(--color-border)" }}>
+                <div className="adat-sor">
                   <span>{r.label}</span>
                   <strong>{r.value}</strong>
                 </div>
@@ -407,17 +370,20 @@ interface DebtorsResponse {
  * a személy a lista maradék tartozásával marad, vagy kikerül belőle, ha mindent rendezett. */
 function PayDebt({
   personId,
+  nev,
   osszeg,
   evTol,
   evIg,
   onDone,
 }: {
   personId: string;
+  nev: string;
   osszeg: number;
   evTol: number;
   evIg: number;
   onDone: () => void;
 }) {
+  const { record, munkamenet } = usePaymentSession();
   const [open, setOpen] = useState(false);
   const [fizetettOsszeg, setFizetettOsszeg] = useState(String(osszeg));
   const [saving, setSaving] = useState(false);
@@ -429,7 +395,8 @@ function PayDebt({
     setSaving(true);
     setError(null);
     try {
-      await api.post("/api/dues-debtors/pay", { personId, osszeg: paid, evTol, evIg });
+      const r = await api.post<{ befizetesek: ({ ev: number | null; osszeg: number } & BefizetesValasz)[] }>("/api/dues-debtors/pay", { personId, osszeg: paid, evTol, evIg, munkamenet });
+      for (const b of r.befizetesek) record({ personId, nev, kind: "dues", ev: b.ev, osszeg: b.osszeg, valasz: b });
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Nem sikerült rögzíteni");
@@ -549,20 +516,12 @@ function Tartozasok({ gyulekezetId, showGyulekezetNev, alapEvekSzama }: { gyulek
               ? `Nincs tartozás a(z) ${data.evTol}–${data.evIg} időszakra.`
               : `${data.debtors.length} személy tartozik a(z) ${data.evTol}–${data.evIg} időszakra.`}
           </p>
+          {data.debtors.length > 0 && (
+          <div className="lista-kartya">
           {data.debtors.map((d) => {
             const reszletek = tartozasReszek(d.osszesTartozas, d.evek);
             return (
-              <div
-                key={d.personId}
-                className="card"
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: "var(--space-2)",
-                  background: d.korabbiTartozas > 0 ? "rgba(255, 69, 58, 0.14)" : undefined,
-                  borderColor: d.korabbiTartozas > 0 ? "var(--color-danger)" : undefined,
-                }}
-              >
+              <div key={d.personId} className={`lista-sor${d.korabbiTartozas > 0 ? " lista-sor--veszely" : ""}`}>
                 <div>
                   <Link to={`/szemelyek/${d.personId}`} style={{ fontWeight: 700 }}>
                     {d.nev}
@@ -574,11 +533,12 @@ function Tartozasok({ gyulekezetId, showGyulekezetNev, alapEvekSzama }: { gyulek
                     {d.evek.some((e) => e.becsult) && " (becsült, nincs születési dátum)"}
                   </div>
                 </div>
-                <div className="stack" style={{ gap: 6, alignItems: "flex-end" }}>
+                <div className="row" style={{ gap: 10, justifyContent: "flex-end", marginLeft: "auto" }}>
                   <strong style={{ color: "var(--color-danger)", whiteSpace: "nowrap" }}>{d.osszesTartozas} lej</strong>
                   {canEditGyulekezet(user, d.gyulekezetId) && (
                     <PayDebt
                       personId={d.personId}
+                      nev={d.nev}
                       osszeg={d.osszesTartozas}
                       evTol={data.evTol}
                       evIg={data.evIg}
@@ -589,6 +549,8 @@ function Tartozasok({ gyulekezetId, showGyulekezetNev, alapEvekSzama }: { gyulek
               </div>
             );
           })}
+          </div>
+          )}
         </div>
       )}
     </div>
@@ -603,6 +565,7 @@ interface LedgerEntry {
   osszeg: number;
   celja?: string | null;
   fizetesDatuma: string;
+  nyugta?: NyugtaJel | null;
 }
 
 function Ledger({ gyulekezetId, kind }: { gyulekezetId: string; kind: "dues" | "donation" }) {
@@ -647,20 +610,25 @@ function Ledger({ gyulekezetId, kind }: { gyulekezetId: string; kind: "dues" | "
           <p style={{ margin: 0, fontWeight: 600 }}>
             {entries.length === 0 ? `Nincs bejegyzés ${ev}-re.` : `${entries.length} bejegyzés, összesen ${total} lej.`}
           </p>
+          {entries.length > 0 && (
+          <div className="lista-kartya">
           {entries.map((e) => (
-            <div key={e.id} className="card row" style={{ justifyContent: "space-between" }}>
+            <div key={e.id} className="lista-sor">
               <div>
                 <Link to={`/szemelyek/${e.personId}`} style={{ fontWeight: 700 }}>
                   {e.nev}
                 </Link>
                 <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
                   {new Date(e.fizetesDatuma).toLocaleDateString("hu-HU")}
+                  {nyugtaFelirat(e.nyugta) ? ` · ${nyugtaFelirat(e.nyugta)}` : ""}
                   {e.celja ? ` — ${e.celja}` : ""}
                 </div>
               </div>
-              <strong>{e.osszeg} lej</strong>
+              <strong style={{ whiteSpace: "nowrap" }}>{e.osszeg} lej</strong>
             </div>
           ))}
+          </div>
+          )}
         </div>
       )}
     </div>

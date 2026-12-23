@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { usePaymentSession } from "../context/PaymentSessionContext";
+import { usePaymentSession, type BefizetesValasz } from "../context/PaymentSessionContext";
 import { canEditGyulekezet } from "../lib/types";
 import { szemelyNev } from "../lib/nev";
 import { type GyulekezetCimAdatok } from "../lib/gyulekezetCim";
@@ -11,6 +11,7 @@ import { FEJLEC_CSS, fejlecHtml, useGyulekezetLogo } from "../lib/gyulekezetLogo
 import { SzerkesztoSzekcio } from "./SzerkesztoSzekcio";
 import { IconGift, IconUsers, IconHeart } from "./icons";
 import { nyomtatDokumentum } from "../lib/nyomtatas";
+import { maiNap } from "../lib/datum";
 
 interface Osszesito {
   kijelolt: number;
@@ -42,10 +43,6 @@ interface Gyerek {
   fizetettOsszeg: number | null;
 }
 
-const ma = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 const ekezetnelkuli = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 /** Egy háztartás azonosítója a listán: a cím (a cím nélkülieket külön kezeljük). */
 const csaladKulcs = (g: Gyerek) => g.cim || g.id;
@@ -244,7 +241,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   const [listaTalalatok, setListaTalalatok] = useState<Talalat[]>([]);
 
   const alkalom = alkalmak?.find((a) => a.id === alkalomId) ?? null;
-  const { record: sessionRecord, remove: sessionRemove } = usePaymentSession();
+  const { record: sessionRecord, remove: sessionRemove, munkamenet, frissit } = usePaymentSession();
 
   const alkalmakBetoltese = useCallback(
     (kivalaszt?: string) => {
@@ -359,15 +356,16 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
 
   async function allapotMentes(personId: string, body: AjandekPatch): Promise<boolean> {
     try {
-      const r = await api.patch<{ allapot: { igenyelt: boolean; fizetett: boolean; fizetettOsszeg: number | null }; osszesito: Osszesito }>(`/api/gift-occasions/${alkalomId}/recipients/${personId}`, body);
+      const r = await api.patch<{ allapot: { igenyelt: boolean; fizetett: boolean; fizetettOsszeg: number | null }; osszesito: Osszesito } & BefizetesValasz>(`/api/gift-occasions/${alkalomId}/recipients/${personId}`, { ...body, munkamenet });
       setSorok((cur) => cur?.map((g) => (g.id === personId ? { ...g, ...r.allapot } : g)) ?? cur);
       // A befizetett ajándék-önrész is a nyugta-összesítőbe kerül (módosításkor ugyanaz a tétel íródik át, kivételkor törlődik)
       const tetelKulcs = `gift-${alkalomId}-${personId}`;
       if (r.allapot.fizetett && (r.allapot.fizetettOsszeg ?? 0) > 0) {
         const nev = sorok?.find((g) => g.id === personId)?.nev ?? "";
-        sessionRecord({ key: tetelKulcs, personId, nev, kind: "gift", ev: null, cimke: alkalom?.nev, osszeg: Number(r.allapot.fizetettOsszeg) });
+        sessionRecord({ key: tetelKulcs, personId, nev, kind: "gift", ev: null, cimke: alkalom?.nev, osszeg: Number(r.allapot.fizetettOsszeg), valasz: r });
       } else {
         sessionRemove(tetelKulcs);
+        frissit();
       }
       osszesitoFrissit(r.osszesito);
       setHiba(null);
@@ -428,7 +426,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
             <>
               <div className="field">
                 <label style={{ visibility: "hidden" }}>_</label>
-                <button className="btn btn-sm" onClick={() => setUrlap({ id: null, nev: "", datum: ma(), onresz: "" })}>
+                <button className="btn btn-sm" onClick={() => setUrlap({ id: null, nev: "", datum: maiNap(), onresz: "" })}>
                   + Új alkalom
                 </button>
               </div>

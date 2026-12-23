@@ -1,0 +1,192 @@
+import { randomUUID } from "node:crypto";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { prisma } from "../lib/prisma.js";
+import { requireAuth } from "../auth/plugin.js";
+import { canEditGyulekezet } from "../auth/scope.js";
+import { gyulHozzaferes, napSzoveg, nulSzuro } from "../lib/gyulHozzaferes.js";
+import { baniba, lejSzoveg } from "./konyvelesCalc.js";
+import { bukarestiNap, ervenyesNyugtaszam, NYUGTASZAM_HIBA } from "./nyugtaCalc.js";
+import {
+  befizetesRogzit, befizetesTetel, egyeztet, kasszaSzamla, munkamenetNyugta, nyugtaInfo, nyugtaModosit, nyugtaTranzakcio, szamlaloBeallit,
+  type NyugtaInfo, type Tx, type UjBefizetes,
+} from "./nyugtaKonyveles.js";
+
+/**
+ * NYUGTÁK ÉS NYUGTASZÁMOZÁS, valamint a korábbi (nyitó) tartozás törlesztése. Ugyanaz írhatja, aki a gyülekezetben befizetést
+ * rögzíthet (canEditGyulekezet); más gyülekezet könyvelésébe semmi sem kerülhet.
+ */
+
+export const munkamenetSema = z.string().trim().min(8).max(100).optional();
+export const munkamenetVagyUj = (m: string | undefined) => m ?? randomUUID();
+
+const nyugtaszam = z.string().trim().refine(ervenyesNyugtaszam, NYUGTASZAM_HIBA);
+
+const csatolSema = z.object({ tipus: z.enum(["JARULEK", "ADOMANY", "AJANDEK", "SIRHELY", "NYITO"]), id: z.string().min(1) });
+
+const nevOsszerak = (p: { vezeteknev: string; keresztnev: string }) => `${p.vezeteknev} ${p.keresztnev}`;
+
+/**
+ * Az első szám megadásakor a mostani befizetés-munkamenet (még nyugta nélküli) befizetései is a nyugtára kerülnek. Csak a
+ * gyülekezet saját, ma rögzített befizetése csatolható - régi befizetés sosem könyvelődik utólag.
+ */
+async function csatolando(tx: Tx, gyulekezetId: string, munkamenet: string, c: z.infer<typeof csatolSema>): Promise<UjBefizetes | { tetelId: string } | null> {
+  const ma = bukarestiNap(new Date());
+  if (c.tipus === "NYITO") {
+    const t = await tx.nyugtaTetel.findFirst({ where: { id: c.id, gyulekezetId, tipus: "NYITO", nyugtaId: null } });
+    return t && bukarestiNap(t.createdAt) === ma ? { tetelId: t.id } : null;
+  }
+  if (await befizetesTetel(c.tipus, c.id, tx)) return null;
+  const alap = { gyulekezetId, tipus: c.tipus, hivatkozasId: c.id, munkamenet };
+  if (c.tipus === "JARULEK" || c.tipus === "ADOMANY") {
+    const include = { person: { select: { vezeteknev: true, keresztnev: true } } } as const;
+    if (c.tipus === "JARULEK") {
+      const p = await tx.duesPayment.findFirst({ where: { id: c.id, gyulekezetIdEkkor: gyulekezetId }, include });
+      if (!p || bukarestiNap(p.createdAt) !== ma) return null;
+      return { ...alap, osszeg: p.osszeg.toString(), datum: p.fizetesDatuma, ev: p.ev, nev: nevOsszerak(p.person) };
+    }
+    const d = await tx.donation.findFirst({ where: { id: c.id, gyulekezetIdEkkor: gyulekezetId }, include });
+    if (!d || bukarestiNap(d.createdAt) !== ma) return null;
+    return { ...alap, osszeg: d.osszeg.toString(), datum: d.fizetesDatuma, ev: d.ev, nev: nevOsszerak(d.person), leiras: d.celja };
+  }
+  if (c.tipus === "AJANDEK") {
+    const r = await tx.giftRecipient.findFirst({
+      where: { id: c.id, gyulekezetId, fizetett: true },
+      include: { person: { select: { vezeteknev: true, keresztnev: true } }, occasion: { select: { nev: true } } },
+    });
+    if (!r || r.fizetettOsszeg === null) return null;
+    return { ...alap, osszeg: r.fizetettOsszeg.toString(), datum: new Date(), nev: nevOsszerak(r.person), leiras: r.occasion.nev };
+  }
+  const g = await tx.gravePurchase.findFirst({ where: { id: c.id, sirhely: { parcella: { cemetery: { gyulekezetId } } } } });
+  if (!g || g.osszeg === null) return null;
+  return { ...alap, osszeg: g.osszeg.toString(), datum: g.datuma ?? new Date(), nev: g.megvaltoNeve };
+}
+
+export async function nyugtaRoutes(app: FastifyInstance) {
+  app.addHook("preHandler", requireAuth);
+  nulSzuro(app);
+
+  /** A gyülekezet számozása (a következő javasolt szám) és a befizetéshez választható számlák. */
+  app.get("/api/nyugtak/allapot", async (req, reply) => {
+    const parsed = z.object({ gyulekezetId: z.string().min(1) }).safeParse(req.query);
+    if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+    const { gyulekezetId } = parsed.data;
+    if (!(await gyulHozzaferes(req, reply, gyulekezetId, false))) return;
+    if (canEditGyulekezet(req.currentUser!, gyulekezetId)) await kasszaSzamla(prisma as unknown as Tx, gyulekezetId);
+    const [sz, szamlak] = await Promise.all([
+      prisma.nyugtaSzamozas.findUnique({ where: { gyulekezetId } }),
+      prisma.penzSzamla.findMany({ where: { gyulekezetId, aktiv: true, valuta: "RON" }, select: { id: true, kod: true, nev: true, tipus: true } }),
+    ]);
+    return {
+      kovetkezo: sz?.kovetkezo ?? null,
+      szamlak: szamlak.sort((a, b) => (a.kod === "K" ? -1 : b.kod === "K" ? 1 : a.kod.localeCompare(b.kod))),
+    };
+  });
+
+  app.get("/api/nyugtak/:id", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const ny = await prisma.nyugta.findUnique({ where: { id } });
+    if (!ny) return reply.code(404).send({ error: "Nem található" });
+    if (!(await gyulHozzaferes(req, reply, ny.gyulekezetId, false))) return;
+    const [tetelek, sorok] = await Promise.all([
+      prisma.nyugtaTetel.findMany({ where: { nyugtaId: id }, orderBy: { createdAt: "asc" } }),
+      prisma.konyvelesiTetel.findMany({ where: { nyugtaId: id }, select: { osszeg: true } }),
+    ]);
+    return {
+      id: ny.id,
+      gyulekezetId: ny.gyulekezetId,
+      szam: ny.szam,
+      szamlaId: ny.szamlaId,
+      konyvelendo: ny.konyvelendo,
+      datum: napSzoveg(ny.createdAt),
+      konyvelve: sorok.reduce((s, t) => s + baniba(t.osszeg.toString()), 0) / 100,
+      tetelek: tetelek.map((t) => ({ id: t.id, tipus: t.tipus, hivatkozasId: t.hivatkozasId, nev: t.nev, leiras: t.leiras, ev: t.ev, osszeg: Number(t.osszeg) })),
+    };
+  });
+
+  /** Az első / a következő nyugtaszám beállítása. `csatol`: a mostani (még nyugta nélküli) befizetések erre a számra kerülnek. */
+  app.put("/api/nyugtak/szamozas", async (req, reply) => {
+    const parsed = z
+      .object({ gyulekezetId: z.string().min(1), kovetkezo: nyugtaszam, munkamenet: munkamenetSema, csatol: z.array(csatolSema).max(200).optional() })
+      .safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message === NYUGTASZAM_HIBA ? NYUGTASZAM_HIBA : "Hibás adatok" });
+    const d = parsed.data;
+    if (!(await gyulHozzaferes(req, reply, d.gyulekezetId, true))) return;
+    const munkamenet = munkamenetVagyUj(d.munkamenet);
+    return nyugtaTranzakcio(d.gyulekezetId, async (tx) => {
+      await szamlaloBeallit(tx, d.gyulekezetId, d.kovetkezo);
+      let nyugta: NyugtaInfo | null = null;
+      for (const c of d.csatol ?? []) {
+        const b = await csatolando(tx, d.gyulekezetId, munkamenet, c);
+        if (!b) continue;
+        if ("tetelId" in b) {
+          // a korábbi tartozás már nyilvántartott törlesztése: a meglévő bejegyzés kerül a nyugtára
+          const ny = await munkamenetNyugta(tx, d.gyulekezetId, munkamenet);
+          await tx.nyugtaTetel.update({ where: { id: b.tetelId }, data: { nyugtaId: ny.id } });
+          await egyeztet(tx, ny.id);
+          nyugta = await nyugtaInfo(tx, ny.id, ny.figyelmeztetes);
+        } else {
+          nyugta = (await befizetesRogzit(tx, b)).nyugta ?? nyugta;
+        }
+      }
+      const sz = await tx.nyugtaSzamozas.findUnique({ where: { gyulekezetId: d.gyulekezetId } });
+      return { kovetkezo: sz!.kovetkezo, nyugta };
+    });
+  });
+
+  /** A nyugta száma (a további számozás innen folytatódik), számlája, "Ne kerüljön a könyvelésbe". */
+  app.patch("/api/nyugtak/:id", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = z.object({ szam: nyugtaszam.optional(), szamlaId: z.string().min(1).optional(), konyvelendo: z.boolean().optional() }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message === NYUGTASZAM_HIBA ? NYUGTASZAM_HIBA : "Hibás adatok" });
+    const ny = await prisma.nyugta.findUnique({ where: { id } });
+    if (!ny) return reply.code(404).send({ error: "Nem található" });
+    if (!(await gyulHozzaferes(req, reply, ny.gyulekezetId, true))) return;
+    return nyugtaTranzakcio(ny.gyulekezetId, (tx) => nyugtaModosit(tx, id, parsed.data, "mindig"));
+  });
+
+  // A korábbi (nyitó) tartozás törlesztése: a nyitó egyenleg csökken, és a befizetés a nyugtára / könyvelésbe kerül.
+  app.post("/api/persons/:id/nyito-befizetes", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = z.object({ osszeg: z.number().positive().max(1_000_000_000), munkamenet: munkamenetSema }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+    const person = await prisma.person.findUnique({ where: { id }, select: { gyulekezetId: true } });
+    if (!person) return reply.code(404).send({ error: "Nem található" });
+    if (!(await gyulHozzaferes(req, reply, person.gyulekezetId, true))) return;
+    const bani = baniba(parsed.data.osszeg);
+    if (bani < 1) return reply.code(400).send({ error: "Az összeg legalább 0,01 lej legyen" });
+    return nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
+      const p = (await tx.person.findUnique({ where: { id }, select: { vezeteknev: true, keresztnev: true, nyitoTartozas: true } }))!;
+      const tartozas = baniba(p.nyitoTartozas.toString());
+      if (bani > tartozas) return reply.code(400).send({ error: `A befizetés nagyobb a korábbi tartozásnál (${tartozas / 100} lej)` });
+      await tx.person.update({ where: { id }, data: { nyitoTartozas: lejSzoveg(tartozas - bani) } });
+      const r = await befizetesRogzit(tx, {
+        gyulekezetId: person.gyulekezetId,
+        tipus: "NYITO",
+        hivatkozasId: id,
+        osszeg: bani / 100,
+        datum: new Date(),
+        nev: nevOsszerak(p),
+        munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
+      });
+      return { ok: true, hivatkozas: { tipus: "NYITO", id: r.tetelId! }, gyulekezetId: person.gyulekezetId, szamozas: r.szamozas, nyugta: r.nyugta };
+    });
+  });
+
+  /** Tévesen rögzített törlesztés visszavonása: a tartozás visszaáll, a könyvelésből kikerül (a papírkosárból visszaállítható). */
+  app.delete("/api/nyito-befizetesek/:id", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const t = await prisma.nyugtaTetel.findFirst({ where: { id, tipus: "NYITO" } });
+    if (!t) return reply.code(404).send({ error: "Nem található" });
+    if (!(await gyulHozzaferes(req, reply, t.gyulekezetId, true))) return;
+    return nyugtaTranzakcio(t.gyulekezetId, async (tx) => {
+      const elo = await tx.nyugtaTetel.findFirst({ where: { id } });
+      if (!elo) return { ok: true };
+      const p = await tx.person.findUnique({ where: { id: elo.hivatkozasId }, select: { nyitoTartozas: true } });
+      if (p) await tx.person.update({ where: { id: elo.hivatkozasId }, data: { nyitoTartozas: lejSzoveg(baniba(p.nyitoTartozas.toString()) + baniba(elo.osszeg.toString())) } });
+      await tx.nyugtaTetel.update({ where: { id }, data: { deletedAt: new Date() } });
+      if (elo.nyugtaId) await egyeztet(tx, elo.nyugtaId);
+      return { ok: true };
+    });
+  });
+}

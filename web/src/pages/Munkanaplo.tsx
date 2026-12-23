@@ -2,23 +2,31 @@ import { OldalFej, useGyulEv } from "../lib/gyulEv";
 import { PageLoader } from "../components/Loading";
 import { Uzenet } from "../components/ui/Modul";
 import { IconNotebook } from "../components/icons";
-import { useNaplo } from "./munkanaplo/common";
-import { CsaladlatogatasFul, IstentiszteletFul, KatekezisFul } from "./munkanaplo/Reszek";
-import { OsszesitoFul } from "./munkanaplo/OsszesitoFul";
+import { useLekeres, type NaploAdat } from "./munkanaplo/common";
+import { KatekezisFul, LatogatasFul, SzolgalatFul } from "./munkanaplo/Reszek";
+import { StatisztikaFul } from "./munkanaplo/StatisztikaFul";
+import { AdatlapFul } from "./munkanaplo/AdatlapFul";
+import { JelentesFul } from "./munkanaplo/JelentesFul";
+import { SugoKartya } from "./munkanaplo/Sugo";
 
-type Ful = "istentisztelet" | "katekezis" | "csaladlatogatas" | "osszesito";
-const FULEK: { id: Ful; cim: string }[] = [
-  { id: "istentisztelet", cim: "Istentisztelet" },
-  { id: "katekezis", cim: "Katekézis" },
-  { id: "csaladlatogatas", cim: "Családlátogatás" },
-  { id: "osszesito", cim: "Éves összesítő" },
+type Ful = "istentisztelet" | "katekezis" | "csaladlatogatas" | "statisztika" | "adatlap" | "jelentes";
+const FULEK: { id: Ful; cim: string; csoport: string }[] = [
+  { id: "istentisztelet", cim: "Szolgálati alkalmak", csoport: "naplo" },
+  { id: "katekezis", cim: "Katekézis", csoport: "naplo" },
+  { id: "csaladlatogatas", cim: "Családlátogatás", csoport: "naplo" },
+  { id: "statisztika", cim: "Statisztika", csoport: "naplo" },
+  { id: "adatlap", cim: "Adatlap", csoport: "jelentes" },
+  { id: "jelentes", cim: "Lelkészi jelentés", csoport: "jelentes" },
 ];
 
-/** Lelkipásztori munkanapló: istentisztelet, katekézis, családlátogatás és az éves lelkészi jelentés összesítése. */
+/** Lelkipásztori munkanapló (három napló) és lelkészi jelentés (adatlap + nyomtatvány), a hivatalos munkafüzet szerint. */
 export function Munkanaplo() {
   const g = useGyulEv(FULEK, "istentisztelet");
-  const { adat, hiba, betolt } = useNaplo(g.gyulekezetId, g.ev);
-  const kozos = { gyulekezetId: g.gyulekezetId, gyulekezetNev: g.gyulekezet?.nev ?? "", ev: g.ev, szerkeszthet: g.szerkeszthet, betolt };
+  const naploFul = g.ful !== "adatlap" && g.ful !== "jelentes";
+  const { adat, hiba, betolt } = useLekeres<NaploAdat>(g.gyulekezetId && naploFul ? `/api/munkanaplo?gyulekezetId=${g.gyulekezetId}&ev=${g.ev}` : null);
+  const nev = g.gyulekezet?.nev ?? "";
+  const kozos = { gyulekezetId: g.gyulekezetId, gyulekezetNev: nev, ev: g.ev, szerkeszthet: g.szerkeszthet, betolt };
+  const kulcs = `${g.gyulekezetId}-${g.ev}`;
 
   return (
     <div className="stack">
@@ -26,7 +34,7 @@ export function Munkanaplo() {
         cim="Munkanapló"
         ikon={IconNotebook}
         szin="blue"
-        alcim={g.gyulekezet ? `${g.gyulekezet.nev}${!g.szerkeszthet ? " – csak megtekintés" : ""}` : undefined}
+        alcim={g.gyulekezet ? `${nev}${!g.szerkeszthet ? " – csak megtekintés" : ""}` : undefined}
         gyulekezetek={g.gyulekezetek}
         gyulekezetId={g.gyulekezetId}
         setKivalasztott={g.setKivalasztott}
@@ -36,16 +44,18 @@ export function Munkanaplo() {
         ful={g.ful}
         setFul={g.setFul}
       />
-      {(!g.gyulekezet || (!hiba && !adat)) && <PageLoader compact />}
-      {hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
-      {g.gyulekezet && adat && g.ful === "istentisztelet" && <IstentiszteletFul key={`${g.gyulekezetId}-${g.ev}`} {...kozos} sorok={adat.istentiszteletek} />}
-      {g.gyulekezet && adat && g.ful === "katekezis" && <KatekezisFul key={`${g.gyulekezetId}-${g.ev}`} {...kozos} sorok={adat.katekezisek} />}
-      {g.gyulekezet && adat && g.ful === "csaladlatogatas" && <CsaladlatogatasFul key={`${g.gyulekezetId}-${g.ev}`} {...kozos} sorok={adat.csaladlatogatasok} />}
-      {g.gyulekezet && adat && g.ful === "osszesito" && <OsszesitoFul gyulekezetNev={g.gyulekezet.nev} o={adat.osszesito} />}
-      <p className="kv-urlap-megj">
-        Megjegyzés: a munkanapló elrendezése az egyházkerületi adminisztrációs szabályzat (Egyházi adminisztráció, VI. Lelkipásztori munkanapló) alapján készült,
-        nem a hivatalos „Munkanapló_lelkészi jelentések.xlsx” fájl alapján; a fájl rendelkezésre állásakor az oszlopok hozzáigazíthatók.
-      </p>
+      {g.ful === "istentisztelet" && <SugoKartya key="sz" melyik="szolgalat" />}
+      {g.ful === "katekezis" && <SugoKartya key="kat" melyik="katekezis" />}
+      {g.ful === "csaladlatogatas" && <SugoKartya key="lat" melyik="latogatas" />}
+      {g.ful === "adatlap" && <SugoKartya key="adat" melyik="adatlap" />}
+      {(!g.gyulekezet || (naploFul && !hiba && !adat)) && <PageLoader compact />}
+      {naploFul && hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
+      {g.gyulekezet && adat && g.ful === "istentisztelet" && <SzolgalatFul key={kulcs} {...kozos} listak={adat.listak} sorok={adat.szolgalatok} />}
+      {g.gyulekezet && adat && g.ful === "katekezis" && <KatekezisFul key={kulcs} {...kozos} listak={adat.listak} sorok={adat.katekezisek} />}
+      {g.gyulekezet && adat && g.ful === "csaladlatogatas" && <LatogatasFul key={kulcs} {...kozos} listak={adat.listak} sorok={adat.latogatasok} />}
+      {g.gyulekezet && adat && g.ful === "statisztika" && <StatisztikaFul adat={adat} />}
+      {g.gyulekezet && g.ful === "adatlap" && <AdatlapFul key={kulcs} gyulekezetId={g.gyulekezetId} ev={g.ev} szerkeszthet={g.szerkeszthet} />}
+      {g.gyulekezet && g.ful === "jelentes" && <JelentesFul key={kulcs} gyulekezetId={g.gyulekezetId} gyulekezetNev={nev} ev={g.ev} />}
     </div>
   );
 }

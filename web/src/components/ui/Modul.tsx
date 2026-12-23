@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
+import { Fragment, useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode, type SVGProps } from "react";
 import { IconAlertTriangle, IconCheck, IconChevronDown, IconChevronRight, IconInfo } from "../icons";
 
 /**
@@ -257,14 +257,25 @@ export function Valto<T extends string>({
   letiltva?: boolean;
   cimke: string;
 }) {
+  // Billentyűzettel egyetlen Tab-megálló: a kijelölt gomb; a nyilak váltanak
+  const nyilak = (e: KeyboardEvent<HTMLDivElement>) => {
+    const irany = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!irany || letiltva) return;
+    e.preventDefault();
+    const i = lehetosegek.findIndex((l) => l.id === ertek);
+    const uj = (i + irany + lehetosegek.length) % lehetosegek.length;
+    setErtek(lehetosegek[uj].id);
+    e.currentTarget.querySelectorAll<HTMLButtonElement>("button")[uj]?.focus();
+  };
   return (
-    <div className="kv-valto" role="radiogroup" aria-label={cimke}>
+    <div className="kv-valto" role="radiogroup" aria-label={cimke} onKeyDown={nyilak}>
       {lehetosegek.map((l) => (
         <button
           key={l.id}
           type="button"
           role="radio"
           aria-checked={ertek === l.id}
+          tabIndex={ertek === l.id ? 0 : -1}
           disabled={letiltva}
           className={`kv-valto-gomb${l.szin ? ` kv-valto-gomb--${l.szin}` : ""}`}
           onClick={() => setErtek(l.id)}

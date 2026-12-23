@@ -18,6 +18,7 @@ import { importRoutes } from "./modules/import.routes.js";
 import { userRoutes } from "./modules/user.routes.js";
 import { positionRoutes } from "./modules/position.routes.js";
 import { duesRoutes } from "./modules/dues.routes.js";
+import { nyugtaRoutes } from "./modules/nyugta.routes.js";
 import { eventsRoutes } from "./modules/events.routes.js";
 import { orgStructureRoutes } from "./modules/orgStructure.routes.js";
 import { cemeteryRoutes } from "./modules/cemetery.routes.js";
@@ -38,6 +39,8 @@ import { elszamolasRoutes } from "./modules/elszamolas.routes.js";
 import { raktarRoutes } from "./modules/raktar.routes.js";
 import { munkanaploRoutes } from "./modules/munkanaplo.routes.js";
 import { leltarRoutes } from "./modules/leltar.routes.js";
+import { javaslatRoutes } from "./modules/javaslat.routes.js";
+import { excelMentesRoutes } from "./modules/excelMentes.routes.js";
 import { publicRoutes } from "./modules/public.routes.js";
 import { withRequestContext } from "./lib/requestContext.js";
 import { altalanosHibakezelo } from "./lib/hibakezelo.js";
@@ -97,6 +100,7 @@ export async function buildApp() {
   await app.register(userRoutes);
   await app.register(positionRoutes);
   await app.register(duesRoutes);
+  await app.register(nyugtaRoutes);
   await app.register(eventsRoutes);
   await app.register(orgStructureRoutes);
   await app.register(cemeteryRoutes);
@@ -118,6 +122,8 @@ export async function buildApp() {
   await app.register(raktarRoutes);
   await app.register(munkanaploRoutes);
   await app.register(leltarRoutes);
+  await app.register(javaslatRoutes);
+  await app.register(excelMentesRoutes);
   await app.register(publicRoutes);
 
   app.get("/api/health", async () => ({ ok: true }));

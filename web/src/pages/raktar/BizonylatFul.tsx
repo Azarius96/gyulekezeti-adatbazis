@@ -1,18 +1,33 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../../lib/api";
 import { datumRo, hibaSzoveg, lej, szamBol } from "../../lib/gyulEv";
 import type { Bizonylat, BizonylatAdat, Cikk, Irany } from "./common";
 import { kiseroNyomtat } from "./nyomtatvanyok";
+import { BillentyuSugo } from "../../components/gyors/BillentyuSugo";
+import { DatumMezo } from "../../components/gyors/DatumMezo";
+import { Kombo, javaslatLista } from "../../components/gyors/Kombo";
+import { ListaValaszto } from "../../components/gyors/ListaValaszto";
+import { IconMasolas } from "../../components/gyors/ikonok";
+import { datumEmlekbe, emlekDatum, urlapBillentyuk, useElsoMezo, useJavaslatok, useMentesZar } from "../../components/gyors/gyors";
 import { IkonGomb, KisStat, Pill, SzakaszCim, SzakaszFej, TablaKartya, UresSor, UrlapFej, UrlapLab, Uzenet } from "../../components/ui/Modul";
 import { IconBox, IconPencil, IconPlus, IconPrinter, IconX } from "../../components/icons";
+import { maiNap } from "../../lib/datum";
 
 interface SorUrlap { cikkId: string; mennyiseg: string; megjegyzes: string }
 interface Urlap { id: string | null; datum: string; partner: string; megjegyzes: string; sorok: SorUrlap[] }
 
-const MA = () => new Date().toISOString().slice(0, 10);
-const alapDatum = (ev: number) => (MA().startsWith(String(ev)) ? MA() : `${ev}-01-01`);
+const alapDatum = (ev: number) => (maiNap().startsWith(String(ev)) ? maiNap() : `${ev}-01-01`);
 const uresSor = (): SorUrlap => ({ cikkId: "", mennyiseg: "", megjegyzes: "" });
-const uresUrlap = (ev: number): Urlap => ({ id: null, datum: alapDatum(ev), partner: "", megjegyzes: "", sorok: [uresSor()] });
+const uresUrlap = (ev: number, datum?: string | null): Urlap => ({ id: null, datum: datum ?? alapDatum(ev), partner: "", megjegyzes: "", sorok: [uresSor()] });
+/** A szerkeszthető sorok: a kitöltött sorok után mindig legyen egy üres, hogy Tab-bal folytatni lehessen. */
+const uresSorral = (sorok: SorUrlap[]) => (sorok.length === 0 || sorok[sorok.length - 1].cikkId ? [...sorok, uresSor()] : sorok);
+
+/** A korábbi bizonylatokból levezetett javaslatok (GET /api/javaslatok?terulet=raktar). */
+interface Elozmenyek {
+  tagok: string[];
+  partnerek: { irany: Irany; partner: string }[];
+  megjegyzesek: string[];
+}
 
 const SZOVEG: Record<Irany, { sok: string; egy: string; partner: string; irat: string }> = {
   BEVETEL: { sok: "Bevételezések", egy: "bevételezési bizonylat", partner: "Kitől vettük be", irat: "Bevételezési bizonylat" },
@@ -31,7 +46,11 @@ export function BizonylatFul({
   const [siker, setSiker] = useState<string | null>(null);
   const [mentes, setMentes] = useState(false);
   const sz = SZOVEG[irany];
-  useEffect(() => setUrlap(uresUrlap(ev)), [ev, gyulekezetId, irany]);
+  const urlapRef = useRef<HTMLFormElement>(null);
+  const fokuszElso = useElsoMezo(urlapRef, szerkeszthet);
+  const zar = useMentesZar();
+  const [javaslatok, javaslatokUjra] = useJavaslatok<Elozmenyek>(gyulekezetId, "raktar", szerkeszthet);
+  useEffect(() => setUrlap(uresUrlap(ev, emlekDatum(gyulekezetId, "raktar", ev))), [ev, gyulekezetId, irany]);
 
   const lista = adat.bizonylatok.filter((b) => b.irany === irany);
   const cikkMap = useMemo(() => new Map(cikkek.map((c) => [c.id, c])), [cikkek]);
@@ -42,10 +61,47 @@ export function BizonylatFul({
     return c && m ? o + Math.round(m * c.egysegar * 100) : o;
   }, 0) / 100;
 
-  const frissSor = (i: number, resz: Partial<SorUrlap>) => setUrlap({ ...urlap, sorok: urlap.sorok.map((s, j) => (j === i ? { ...s, ...resz } : s)) });
+  const frissSor = (i: number, resz: Partial<SorUrlap>) =>
+    setUrlap((u) => ({ ...u, sorok: uresSorral(u.sorok.map((s, j) => (j === i ? { ...s, ...resz } : s))) }));
+  const torolSor = (i: number) => setUrlap((u) => ({ ...u, sorok: u.sorok.length > 1 ? u.sorok.filter((_, j) => j !== i) : [uresSor()] }));
+  const cikkValasztek = useMemo(
+    () => cikkek.map((x) => ({ ertek: x.id, felirat: `${x.megnevezes} (${lej(x.egysegar)} lej/${x.mertekEgyseg}${irany === "KIADAS" ? `, készlet: ${x.keszletSzoveg}` : ""})` })),
+    [cikkek, irany],
+  );
+
+  /** Egy korábbi bizonylat partnere és sorai az űrlapba (a dátum marad; felvétel csak Enterre / gombra). */
+  function masol(b: Bizonylat) {
+    setSiker(null);
+    setUzenet(null);
+    setUrlap((u) => ({
+      ...uresUrlap(ev, u.datum),
+      partner: b.partner ?? "",
+      megjegyzes: b.megjegyzes ?? "",
+      sorok: uresSorral(b.sorok.map((s) => ({ cikkId: s.cikkId, mennyiseg: String(s.mennyiseg).replace(".", ","), megjegyzes: s.megjegyzes ?? "" }))),
+    }));
+    fokuszElso();
+  }
+  const utolso = [...lista].filter((b) => !b.sztorno).sort((a, b) => b.sorszam - a.sorszam)[0];
+
+  function megse() {
+    setUrlap(uresUrlap(ev, emlekDatum(gyulekezetId, "raktar", ev)));
+    setUzenet(null);
+    fokuszElso();
+  }
+
+  function gyorsBillentyu(e: KeyboardEvent<HTMLFormElement>) {
+    if (e.altKey && e.code === "KeyM" && !urlap.id && utolso) {
+      e.preventDefault();
+      masol(utolso);
+    } else urlapBillentyuk(e, urlap.id ? megse : undefined);
+  }
 
   async function ment(e: React.FormEvent) {
     e.preventDefault();
+    await zar(mentes_);
+  }
+
+  async function mentes_() {
     setUzenet(null);
     setSiker(null);
     const sorok: { cikkId: string; mennyiseg: number; megjegyzes: string }[] = [];
@@ -66,7 +122,10 @@ export function BizonylatFul({
         const r = await api.post<{ bizonylat: Bizonylat }>("/api/raktar/bizonylatok", { gyulekezetId, irany, datum: urlap.datum, partner: urlap.partner, megjegyzes: urlap.megjegyzes, sorok });
         setSiker(`Felvéve: ${r.bizonylat.irat}`);
       }
-      setUrlap({ ...uresUrlap(ev), datum: urlap.datum });
+      datumEmlekbe(gyulekezetId, "raktar", urlap.datum);
+      setUrlap(uresUrlap(ev, urlap.datum));
+      fokuszElso();
+      javaslatokUjra();
       betolt();
     } catch (err) {
       setUzenet(hibaSzoveg(err));
@@ -78,6 +137,7 @@ export function BizonylatFul({
   function szerkeszt(b: Bizonylat) {
     setSiker(null);
     setUzenet(null);
+    fokuszElso();
     setUrlap({ id: b.id, datum: b.datum, partner: b.partner ?? "", megjegyzes: b.megjegyzes ?? "", sorok: b.sorok.map((s) => ({ cikkId: s.cikkId, mennyiseg: String(s.mennyiseg).replace(".", ","), megjegyzes: s.megjegyzes ?? "" })) });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -87,7 +147,7 @@ export function BizonylatFul({
     if (ok === null) return;
     try {
       await api.post(`/api/raktar/bizonylatok/${b.id}/sztorno`, { ok });
-      if (urlap.id === b.id) setUrlap(uresUrlap(ev));
+      if (urlap.id === b.id) megse();
       betolt();
     } catch (err) {
       setUzenet(hibaSzoveg(err));
@@ -112,20 +172,25 @@ export function BizonylatFul({
       </SzakaszFej>
 
       {szerkeszthet && (
-        <form className={`card stack kv-urlap ${irany === "BEVETEL" ? "kv-urlap--bevetel" : "kv-urlap--kiadas"}${urlap.id ? " kv-urlap--szerk" : ""}`} onSubmit={ment}>
+        <form ref={urlapRef} onKeyDown={gyorsBillentyu} className={`card stack kv-urlap ${irany === "BEVETEL" ? "kv-urlap--bevetel" : "kv-urlap--kiadas"}${urlap.id ? " kv-urlap--szerk" : ""}`} onSubmit={ment}>
           <UrlapFej cim={urlap.id ? `Módosítás: ${szerk?.irat ?? ""}` : `Új ${sz.egy}`} szerkeszt={!!urlap.id} />
           <div className="kv-racs">
             <div className="field kv-s3">
               <label>Dátum</label>
-              <input type="date" value={urlap.datum} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={(e) => setUrlap({ ...urlap, datum: e.target.value })} required />
+              <DatumMezo value={urlap.datum} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={(datum) => setUrlap((u) => ({ ...u, datum }))} required />
             </div>
             <div className="field kv-s5">
               <label>{sz.partner}</label>
-              <input value={urlap.partner} onChange={(e) => setUrlap({ ...urlap, partner: e.target.value })} />
+              <Kombo
+                data-elso
+                value={urlap.partner}
+                onChange={(partner) => setUrlap((u) => ({ ...u, partner }))}
+                javaslatok={javaslatLista((javaslatok?.partnerek ?? []).filter((x) => x.irany === irany).map((x) => ({ ertek: x.partner })), javaslatok?.tagok)}
+              />
             </div>
             <div className="field kv-s4">
               <label>Megjegyzés</label>
-              <input value={urlap.megjegyzes} onChange={(e) => setUrlap({ ...urlap, megjegyzes: e.target.value })} />
+              <Kombo value={urlap.megjegyzes} onChange={(megjegyzes) => setUrlap((u) => ({ ...u, megjegyzes }))} javaslatok={javaslatLista([], javaslatok?.megjegyzesek)} />
             </div>
           </div>
           <SzakaszCim>Tételek</SzakaszCim>
@@ -133,15 +198,19 @@ export function BizonylatFul({
             {urlap.sorok.map((s, i) => {
               const c = cikkMap.get(s.cikkId);
               return (
-                <div key={i} className="kv-sor">
+                <div
+                  key={i}
+                  className="kv-sor"
+                  onKeyDown={(k) => {
+                    if (k.altKey && (k.key === "Delete" || k.key === "Backspace")) {
+                      k.preventDefault();
+                      torolSor(i);
+                    }
+                  }}
+                >
                   <div className="field kv-sor-anyag">
                     <label>Anyag megnevezése *</label>
-                    <select value={s.cikkId} onChange={(e) => frissSor(i, { cikkId: e.target.value })}>
-                      <option value="">— válassz —</option>
-                      {cikkek.map((x) => (
-                        <option key={x.id} value={x.id}>{x.megnevezes} ({lej(x.egysegar)} lej/{x.mertekEgyseg}{irany === "KIADAS" ? `, készlet: ${x.keszletSzoveg}` : ""})</option>
-                      ))}
-                    </select>
+                    <ListaValaszto value={s.cikkId} onChange={(cikkId) => frissSor(i, { cikkId })} valasztek={cikkValasztek} placeholder="név…" cimke="Anyag megnevezése" />
                   </div>
                   <div className="field kv-sor-menny">
                     <label>Mennyiség *</label>
@@ -155,7 +224,7 @@ export function BizonylatFul({
                     <label>Megjegyzés</label>
                     <input value={s.megjegyzes} onChange={(e) => frissSor(i, { megjegyzes: e.target.value })} />
                   </div>
-                  <button type="button" className="btn-icon btn-icon-danger kv-sor-torol" onClick={() => setUrlap({ ...urlap, sorok: urlap.sorok.length > 1 ? urlap.sorok.filter((_, j) => j !== i) : [uresSor()] })} title="Sor eltávolítása" aria-label="Sor eltávolítása">
+                  <button type="button" tabIndex={-1} className="btn-icon btn-icon-danger kv-sor-torol" onClick={() => torolSor(i)} title="Sor eltávolítása (Alt+Delete)" aria-label="Sor eltávolítása">
                     <IconX style={{ width: 18, height: 18 }} />
                   </button>
                 </div>
@@ -173,8 +242,14 @@ export function BizonylatFul({
           {siker && <Uzenet tone="ok">{siker}</Uzenet>}
           <UrlapLab>
             <button className="btn" type="submit" disabled={mentes || cikkek.length === 0}>{urlap.id ? "Módosítás mentése" : "Felvétel"}</button>
-            {urlap.id && <button type="button" className="btn btn-secondary" onClick={() => setUrlap(uresUrlap(ev))}>Mégse</button>}
+            {urlap.id && <button type="button" className="btn btn-secondary" onClick={megse}>Mégse</button>}
+            {!urlap.id && utolso && (
+              <button type="button" className="btn btn-secondary" onClick={() => masol(utolso)} title="Az utolsó bizonylat partnere és sorai az űrlapba (Alt+M)">
+                Előző megismétlése
+              </button>
+            )}
           </UrlapLab>
+          <BillentyuSugo tovabbi={[["Alt+Delete", "sor törlése"], ["Alt+M", "előző megismétlése"], ["Esc", "mégse"]]} />
         </form>
       )}
 
@@ -195,6 +270,7 @@ export function BizonylatFul({
                 <td>
                   <div className="kv-muveletek">
                     {!b.sztorno && <IkonGomb ikon={IconPrinter} cim={`${sz.irat} nyomtatása (két példány egy lapon)`} onClick={() => kiseroNyomtat(gyulekezetNev, b)} />}
+                    {szerkeszthet && !b.sztorno && <IkonGomb ikon={IconMasolas} cim="Hasonló bizonylat (a sorok az űrlapba kerülnek)" onClick={() => { masol(b); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
                     {szerkeszthet && !b.sztorno && (
                       <>
                         <IkonGomb ikon={IconPencil} cim="Szerkesztés" onClick={() => szerkeszt(b)} />

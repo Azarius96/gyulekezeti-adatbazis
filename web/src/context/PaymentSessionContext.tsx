@@ -1,5 +1,24 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+/** A szerver nyugta-adata egy befizetés rögzítésekor. */
+export interface NyugtaInfo {
+  id: string;
+  gyulekezetId: string;
+  szam: string | null;
+  szamlaId: string;
+  konyvelendo: boolean;
+  figyelmeztetes: string | null;
+}
+
+/** A befizetést rögzítő végpontok válaszának könyvelési része. */
+export interface BefizetesValasz {
+  hivatkozas: { tipus: "JARULEK" | "ADOMANY" | "AJANDEK" | "SIRHELY" | "NYITO"; id: string };
+  gyulekezetId: string;
+  /** Hamis: a gyülekezetben még nem adták meg az első nyugtaszámot. */
+  szamozas: boolean;
+  nyugta: NyugtaInfo | null;
+}
+
 export interface SessionPayment {
   key: string;
   personId: string;
@@ -11,19 +30,35 @@ export interface SessionPayment {
   /** Rövid felirat a nyugta-összesítőben (pl. az ajándékozási alkalom neve). */
   cimke?: string;
   osszeg: number;
+  gyulekezetId?: string;
+  hivatkozas?: BefizetesValasz["hivatkozas"];
+  /** A nyugta, amelyre a befizetés került; ha nincs, a befizetés nincs a könyvelésben. */
+  nyugtaId?: string;
 }
+
+type UjTetel = Omit<SessionPayment, "key" | "gyulekezetId" | "hivatkozas" | "nyugtaId"> & { key?: string; valasz?: BefizetesValasz };
 
 interface PaymentSessionValue {
   entries: SessionPayment[];
   /** Minden rögzített befizetés után nő - az oldalak ebből tudják, hogy frissíteniük kell az adataikat. */
   version: number;
+  /** A mostani nyugta(-munkamenet) azonosítója: a befizetésekkel együtt megy a szervernek. */
+  munkamenet: string;
   /** Rögzít egy befizetést; ha "key" is meg van adva és már van ilyen bejegyzés, azt írja át (pl. módosított ajándék-befizetés). */
-  record: (p: Omit<SessionPayment, "key"> & { key?: string }) => void;
+  record: (p: UjTetel) => void;
   remove: (key: string) => void;
+  /** Törölt befizetés kivétele az összesítőből (a befizetés azonosítója alapján). */
+  removeBefizetes: (hivatkozasId: string) => void;
   clear: () => void;
+  /** Befizetés módosítása / törlése után: az összesítő és az oldalak újraolvassák az adatokat. */
+  frissit: () => void;
+  /** A szerver figyelmeztetése (pl. már használt nyugtaszám). */
+  figyelmeztetes: string | null;
+  setFigyelmeztetes: (s: string | null) => void;
 }
 
 const STORAGE_KEY = "befizetesek-munkamenet";
+const AZONOSITO_KEY = "befizetesek-munkamenet-azonosito";
 const PaymentSessionContext = createContext<PaymentSessionValue | null>(null);
 
 function readStored(): SessionPayment[] {
@@ -35,31 +70,75 @@ function readStored(): SessionPayment[] {
   }
 }
 
+const ujAzonosito = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+function readAzonosito(): string {
+  try {
+    return sessionStorage.getItem(AZONOSITO_KEY) || ujAzonosito();
+  } catch {
+    return ujAzonosito();
+  }
+}
+
 /** Az aktuális munkamenetben rögzített befizetések összesítője (a nyugtára kerülő végösszeghez) és a frissítés-jelző. */
 export function PaymentSessionProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<SessionPayment[]>(readStored);
   const [version, setVersion] = useState(0);
+  const [munkamenet, setMunkamenet] = useState(readAzonosito);
+  const [figyelmeztetes, setFigyelmeztetes] = useState<string | null>(null);
 
   useEffect(() => {
     try {
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+      sessionStorage.setItem(AZONOSITO_KEY, munkamenet);
     } catch {
       // tárolás nélkül is működik, csak oldalfrissítéskor elvész az összesítő
     }
-  }, [entries]);
+  }, [entries, munkamenet]);
 
-  const record = useCallback((p: Omit<SessionPayment, "key"> & { key?: string }) => {
+  const record = useCallback(({ valasz, ...p }: UjTetel) => {
+    if (valasz?.nyugta?.figyelmeztetes) setFigyelmeztetes(valasz.nyugta.figyelmeztetes);
     setEntries((prev) => {
       const key = p.key ?? `${Date.now()}-${prev.length}-${Math.random().toString(36).slice(2, 7)}`;
-      const uj = { ...p, key };
-      return prev.some((e) => e.key === key) ? prev.map((e) => (e.key === key ? uj : e)) : [...prev, uj];
+      const regi = prev.find((e) => e.key === key);
+      const uj: SessionPayment = {
+        ...p,
+        key,
+        gyulekezetId: valasz?.gyulekezetId ?? regi?.gyulekezetId,
+        hivatkozas: valasz?.hivatkozas ?? regi?.hivatkozas,
+        nyugtaId: valasz?.nyugta?.id ?? regi?.nyugtaId,
+      };
+      // ha a szerver új nyugtát nyitott (pl. másnap), a gyülekezet előző nyugtájának tételei nem ehhez tartoznak
+      const marad = valasz?.nyugta ? prev.filter((e) => e.key === key || e.gyulekezetId !== uj.gyulekezetId || !e.nyugtaId || e.nyugtaId === uj.nyugtaId) : prev;
+      return regi ? marad.map((e) => (e.key === key ? uj : e)) : [...marad, uj];
     });
     setVersion((v) => v + 1);
   }, []);
-  const remove = useCallback((key: string) => setEntries((prev) => prev.filter((e) => e.key !== key)), []);
-  const clear = useCallback(() => setEntries([]), []);
+  const frissit = useCallback(() => setVersion((v) => v + 1), []);
+  const remove = useCallback(
+    (key: string) => {
+      setEntries((prev) => prev.filter((e) => e.key !== key));
+      frissit();
+    },
+    [frissit],
+  );
+  const removeBefizetes = useCallback(
+    (hivatkozasId: string) => {
+      setEntries((prev) => prev.filter((e) => e.hivatkozas?.id !== hivatkozasId));
+      frissit();
+    },
+    [frissit],
+  );
+  const clear = useCallback(() => {
+    setEntries([]);
+    setMunkamenet(ujAzonosito());
+    setFigyelmeztetes(null);
+  }, []);
 
-  const value = useMemo(() => ({ entries, version, record, remove, clear }), [entries, version, record, remove, clear]);
+  const value = useMemo(
+    () => ({ entries, version, munkamenet, record, remove, removeBefizetes, clear, frissit, figyelmeztetes, setFigyelmeztetes }),
+    [entries, version, munkamenet, record, remove, removeBefizetes, clear, frissit, figyelmeztetes],
+  );
   return <PaymentSessionContext.Provider value={value}>{children}</PaymentSessionContext.Provider>;
 }
 

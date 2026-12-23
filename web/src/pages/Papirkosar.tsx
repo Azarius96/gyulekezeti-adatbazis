@@ -41,6 +41,7 @@ const ENTITY_LABELS: Record<string, string> = {
   MunkanaploIstentisztelet: "Munkanapló – istentisztelet",
   MunkanaploKatekezis: "Munkanapló – katekézis",
   MunkanaploCsaladlatogatas: "Munkanapló – családlátogatás",
+  NyugtaTetel: "Korábbi tartozás törlesztése",
 };
 
 function fmtDateTime(iso: string): string {

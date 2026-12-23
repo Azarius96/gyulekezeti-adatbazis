@@ -73,6 +73,8 @@ export interface Tetel {
   nev: string | null;
   megjegyzes: string | null;
   magyarazat: string | null;
+  /** Befizetésekből keletkezett sor: a nyugta azonosítója (az összeg, a tétel és a dátum a befizetésnél javítható). */
+  nyugtaId?: string | null;
   /** Az évi kiadási sorszám (Kiad. sz.) a számlán - a szerver számolja a kiadások időrendjében; bevételnek és átvezetésnek nincs. */
   kiadSzam?: number | null;
 }
@@ -81,6 +83,8 @@ export interface EvAdat {
   ev: number;
   szamlak: Szamla[];
   tetelek: Tetel[];
+  /** A befizetésekből keletkezett sorok forrásai, nyugtánként. */
+  forrasok?: Record<string, { tipus: string; nev: string; ev: number | null; leiras: string | null; osszeg: number; personId: string | null }[]>;
 }
 
 export const atvezetes = (t: Tetel) => t.tetelKod === null && t.partnerSzamlaId !== null;

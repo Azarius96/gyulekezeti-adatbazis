@@ -7,10 +7,11 @@ import {
   leltarKonyv, leltarSzamRegiszter, leltariv, selejtezesiJegyzokonyv, vagyonleltarJelentes,
   type LeltarivAdat, type VagyonleltarAdat,
 } from "./nyomtatvanyok";
+import { maiNap } from "../../lib/datum";
 
 /** Az évi leltár alapértelmezett napja: a mai nap, ha a választott év a folyó év, különben december 31. */
 function alapDatum(ev: number): string {
-  const ma = new Date().toISOString().slice(0, 10);
+  const ma = maiNap();
   return ma.startsWith(String(ev)) ? ma : `${ev}-12-31`;
 }
 

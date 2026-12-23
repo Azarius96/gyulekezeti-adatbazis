@@ -72,6 +72,10 @@ model Gyulekezet {
   munkanaploIstentiszteletek MunkanaploIstentisztelet[]
   munkanaploKatekezisek MunkanaploKatekezis[]
   munkanaploCsaladlatogatasok MunkanaploCsaladlatogatas[]
+  lelkesziAdatlapok LelkesziAdatlap[]
+  nyugtaSzamozas NyugtaSzamozas?
+  nyugtak Nyugta[]
+  nyugtaTetelek NyugtaTetel[]
 
   // publikus profil
   publicSlug        String?  @unique
@@ -828,6 +832,7 @@ model PenzSzamla {
   evek           PenzSzamlaEv[]
   tetelek        KonyvelesiTetel[] @relation("TetelSzamla")
   partnerTetelek KonyvelesiTetel[] @relation("TetelPartner")
+  nyugtak        Nyugta[]
 
   createdAt DateTime @default(now())
 
@@ -868,6 +873,14 @@ model KonyvelesiTetel {
   nev             String?
   megjegyzes      String?
   magyarazat      String?
+  // A befizetésekből keletkezett sor: melyik nyugtáé (egy sor = nyugta + tételkód + nap). Üres: kézzel könyvelt tétel.
+  nyugta          Nyugta?        @relation(fields: [nyugtaId], references: [id], onDelete: SetNull)
+  nyugtaId        String?
+  // A nevet / megjegyzést a Könyvelésben kézzel átírták: az egyeztetés nem írja felül
+  nevKezi         Boolean        @default(false)
+  megjegyzesKezi  Boolean        @default(false)
+  // A sort az egyeztetés törölte (a befizetés törlése / módosítása miatt): nem jelenik meg a papírkosárban
+  autoTorolve     Boolean        @default(false)
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -875,6 +888,71 @@ model KonyvelesiTetel {
 
   @@index([gyulekezetId, ev, szamlaId, datum])
   @@index([parosId])
+  @@index([nyugtaId])
+}
+
+// ---------- Nyugtaszámozás és a befizetések könyvelése ----------
+
+// A gyülekezet nyugtaszámlálója. Amíg nincs ilyen sor (az első számot nem adták meg), a befizetések nem könyvelődnek.
+model NyugtaSzamozas {
+  id           String     @id @default(cuid())
+  gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String     @unique
+  // A következő nyugta száma (vezető nullák és betűs előtag megengedett, pl. "A-0099")
+  kovetkezo    String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Egy nyugta = a befizetés-munkamenet egy gyülekezetre eső része. Banki befizetésnél nincs száma.
+model Nyugta {
+  id           String     @id @default(cuid())
+  gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  szam         String?
+  szamla       PenzSzamla @relation(fields: [szamlaId], references: [id])
+  szamlaId     String
+  // Hamis: "Ne kerüljön a könyvelésbe" (pl. régi befizetés rögzítése)
+  konyvelendo  Boolean    @default(true)
+  // A felület befizetés-munkamenetének azonosítója: az azonos munkamenet befizetései egy nyugtára kerülnek
+  munkamenet   String?
+
+  tetelek           NyugtaTetel[]
+  konyvelesiTetelek KonyvelesiTetel[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([gyulekezetId, munkamenet])
+  @@index([gyulekezetId, szam])
+}
+
+// A nyugta egy befizetése: hivatkozás a befizetés sorára (a befizetések táblái nem változnak). A korábbi (nyitó) tartozás
+// törlesztésének nincs saját befizetés-sora, annak ez a nyilvántartása (hivatkozasId = a személy), akár nyugta nélkül is.
+model NyugtaTetel {
+  id           String     @id @default(cuid())
+  gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  nyugta       Nyugta?    @relation(fields: [nyugtaId], references: [id], onDelete: SetNull)
+  nyugtaId     String?
+  // JARULEK | ADOMANY | AJANDEK | SIRHELY | NYITO
+  tipus        String
+  hivatkozasId String
+  osszeg       Decimal    @db.Decimal(14, 2)
+  datum        DateTime   @db.Date
+  // A befizetett év(ek)
+  ev           Int?
+  nev          String
+  leiras       String?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([nyugtaId])
+  @@index([tipus, hivatkozasId])
+  @@index([gyulekezetId])
 }
 
 // A költségvetés tételei: verzio 0 = kezdő költségvetés, 1-3 = az 1.-3. módosítás (a módosítás a kezdőhöz ADÓDÓ különbözet).
@@ -1126,12 +1204,24 @@ model MunkanaploIstentisztelet {
   alkalom      String
   szolgalo     String?
   hely         String?
-  igehely      String?
+  igehely      String? // Alapige
   tema         String?
   resztvevok   Int?
   urvacsorazok Int?
-  adomany      Decimal?   @db.Decimal(14, 2)
+  adomany      Decimal?   @db.Decimal(14, 2) // Perselypénz
   megjegyzes   String?
+  // A hivatalos munkafüzet oszlopai. Az `alkalom` a szolgálat jellege, a `szolgalo` a „Szolgált”; az `ido`, `hely`, `tema`,
+  // `resztvevok`, `urvacsorazok` a korábbi változat mezői (a tartalmuk megmarad, új bejegyzés már nem tölti).
+  napszak        String? // üres = de.; "De.2", "Du.", "Du.2"
+  ferfi          Int?
+  no             Int?
+  bibliaolvasas  String?
+  enek1          String?
+  enek2          String?
+  enek3          String?
+  enek4          String?
+  enek5          String?
+  enek6          String?
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -1145,10 +1235,11 @@ model MunkanaploKatekezis {
   gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
   gyulekezetId String
   datum        DateTime   @db.Date
-  csoport      String
-  szolgalo     String?
-  tema         String?
-  jelenlevok   Int?
+  csoport      String // a katekézis jellege
+  szolgalo     String? // a katekézist tartotta
+  tema         String? // tananyag
+  jelenlevok   Int? // részt vett
+  adomany      Decimal?   @db.Decimal(14, 2) // perselypénz
   megjegyzes   String?
 
   createdAt DateTime  @default(now())
@@ -1167,15 +1258,32 @@ model MunkanaploCsaladlatogatas {
   csalad       String
   szemelyId    String?
   cim          String?
-  szolgalo     String?
-  cel          String?
-  megjegyzes   String?
+  szolgalo     String? // korábbi mező
+  cel          String? // korábbi mező
+  megjegyzes   String? // jegyzet
+  jelleg       String     @default("CsL") // CsL (családlátogatás) vagy BL (beteglátogatás)
+  jelenVolt    String?
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime?
 
   @@index([gyulekezetId, datum])
+}
+
+// A lelkészi jelentés „Adatlapja”: gyülekezetenként és évenként a kézzel beírt (az automatikust felülíró) értékek.
+// Az `adatok` JSON szövege: mezőkulcs -> szám / szöveg (ld. modules/jelentesMezok.ts).
+model LelkesziAdatlap {
+  id           String     @id @default(cuid())
+  gyulekezet   Gyulekezet @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId String
+  ev           Int
+  adatok       String     @default("{}")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([gyulekezetId, ev])
 }
 
 // ---------- Vagyonleltár (leltárkönyv) - az egyházkerületi adminisztrációs szabályzat X. pontja szerint ----------

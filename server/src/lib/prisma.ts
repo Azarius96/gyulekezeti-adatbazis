@@ -79,8 +79,12 @@ const AUDITED_MODELS = new Set([
   "MunkanaploIstentisztelet",
   "MunkanaploKatekezis",
   "MunkanaploCsaladlatogatas",
+  "LelkesziAdatlap",
   "LeltarTargy",
   "LeltarSelejtezes",
+  "NyugtaSzamozas",
+  "Nyugta",
+  "NyugtaTetel",
 ]);
 
 // Ezeknél a ".delete()" hívás valódi törlés helyett a "deletedAt" mezőt állítja be - a séma
@@ -108,6 +112,7 @@ export const SOFT_DELETE_MODELS = new Set([
   "MunkanaploKatekezis",
   "MunkanaploCsaladlatogatas",
   "LeltarTargy",
+  "NyugtaTetel",
 ]);
 
 /**
@@ -170,8 +175,12 @@ export async function resolveGyulekezetId(model: string, row: Record<string, unk
     case "MunkanaploIstentisztelet":
     case "MunkanaploKatekezis":
     case "MunkanaploCsaladlatogatas":
+    case "LelkesziAdatlap":
     case "LeltarTargy":
     case "LeltarSelejtezes":
+    case "NyugtaSzamozas":
+    case "Nyugta":
+    case "NyugtaTetel":
       return (row.gyulekezetId as string | null) ?? null;
     case "PenzSzamlaEv": {
       const szamlaId = row.szamlaId as string | undefined;

@@ -6,7 +6,8 @@ import { useSelectedGyulekezet } from "../context/GyulekezetContext";
 import { IconPlus, IconTrash, IconLock, IconLockOpen, IconBook, IconChevronRight, IconMapPin } from "../components/icons";
 import { canEditGyulekezet } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
-import { usePaymentSession } from "../context/PaymentSessionContext";
+import { usePaymentSession, type BefizetesValasz } from "../context/PaymentSessionContext";
+import { nyugtaFelirat } from "../lib/nyugta";
 import { DateInput } from "../components/DateInput";
 import { TemetoFejkep, Kopjafa } from "../components/TemetoKepek";
 import { type BurialData, type CemeteryData, type ParcellaData, type SirhelyData } from "../components/AddBurialForm";
@@ -31,6 +32,7 @@ import {
   type Nyugvo,
   type Sir,
 } from "../lib/temeto";
+import { maiNap } from "../lib/datum";
 
 /** Egyszerre ennyi sort mutatunk egy listában, a többi gombnyomásra jön. */
 const LAPMERET = 100;
@@ -1015,6 +1017,7 @@ function SirPanel({ sir, onClose, onChanged, canEdit }: { sir: Sir; onClose: () 
                   lejárat: {p.lejarat.slice(0, 10)}
                   {p.datuma && <> · megváltva: {p.datuma.slice(0, 10)}</>}
                   {p.osszeg !== null && <> · {p.osszeg} lej</>}
+                  {nyugtaFelirat(p.nyugta) && <> · {nyugtaFelirat(p.nyugta)}</>}
                 </div>
               </div>
             ))}
@@ -1080,9 +1083,9 @@ function SirPanel({ sir, onClose, onChanged, canEdit }: { sir: Sir; onClose: () 
 }
 
 function AddGravePurchaseForm({ sirhelyId, gyulekezetId, onDone }: { sirhelyId: string; gyulekezetId: string; onDone: () => void }) {
-  const { record } = usePaymentSession();
+  const { record, munkamenet } = usePaymentSession();
   const [megvaltoNeve, setMegvaltoNeve] = useState("");
-  const [datuma, setDatuma] = useState(new Date().toISOString().slice(0, 10));
+  const [datuma, setDatuma] = useState(maiNap());
   const [osszeg, setOsszeg] = useState("");
   // Az utoljára automatikusan (a beállított ár alapján) kitöltött érték - amíg az
   // összeg mező ezzel egyezik, dátumváltáskor felülírható; ha a felhasználó
@@ -1114,14 +1117,15 @@ function AddGravePurchaseForm({ sirhelyId, gyulekezetId, onDone }: { sirhelyId: 
     setSaving(true);
     setError(null);
     try {
-      await api.post("/api/temeto/grave-purchases", {
+      const valasz = await api.post<BefizetesValasz>("/api/temeto/grave-purchases", {
+        munkamenet,
         sirhelyId,
         megvaltoNeve,
         datuma,
         ...(osszeg ? { osszeg: Number(osszeg) } : {}),
       });
       // a megváltás díja is a nyugta-összesítőbe kerül
-      if (osszeg && Number(osszeg) > 0) record({ personId: "", nev: megvaltoNeve, kind: "grave", ev: null, osszeg: Number(osszeg) });
+      if (osszeg && Number(osszeg) > 0) record({ personId: "", nev: megvaltoNeve, kind: "grave", ev: null, osszeg: Number(osszeg), valasz });
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Nem sikerült rögzíteni");

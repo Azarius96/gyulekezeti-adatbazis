@@ -26,18 +26,11 @@ export function Login() {
   }
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "grid",
-        placeItems: "center",
-        padding: "var(--space-3)",
-      }}
-    >
-      <form onSubmit={handleSubmit} className="card" style={{ width: "min(440px, 92vw)", boxShadow: "var(--shadow-lg)" }}>
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14, marginBottom: "var(--space-2)" }}>
-          <div className="icon-tile icon-tile--blue" style={{ width: 60, height: 60, borderRadius: 18, boxShadow: "var(--shadow-md)" }}>
-            <IconChurch style={{ width: 32, height: 32 }} />
+    <div className="belepes">
+      <form onSubmit={handleSubmit} className="card stack">
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
+          <div className="icon-tile icon-tile--blue" style={{ width: 52, height: 52 }}>
+            <IconChurch style={{ width: 28, height: 28 }} />
           </div>
           <div style={{ textAlign: "center" }}>
             <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Gyülekezeti adatbázis</h1>
@@ -50,6 +43,7 @@ export function Login() {
             id="email"
             type="email"
             autoComplete="username"
+            autoFocus
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -67,7 +61,7 @@ export function Login() {
           />
         </div>
         {error && (
-          <p role="alert" style={{ color: "var(--color-danger)", fontWeight: 600, background: "var(--color-danger-light)", padding: "10px 14px", borderRadius: "var(--radius-sm)" }}>
+          <p role="alert" style={{ color: "var(--color-danger)", fontWeight: 600, background: "var(--color-danger-light)", padding: "10px 14px", margin: 0, borderRadius: "var(--radius-sm)" }}>
             {error}
           </p>
         )}

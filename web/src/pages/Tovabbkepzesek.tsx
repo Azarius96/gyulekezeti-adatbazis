@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { DateInput } from "../components/DateInput";
+import { maiNap } from "../lib/datum";
 
 interface Tovabbkepzes {
   id: string;
@@ -206,7 +207,7 @@ function TovabbkepzesForm({
 }) {
   const [megnevezes, setMegnevezes] = useState(existing?.megnevezes ?? "");
   const [kredit, setKredit] = useState(existing ? String(existing.kredit) : "");
-  const [datum, setDatum] = useState(existing ? existing.datum.slice(0, 10) : new Date().toISOString().slice(0, 10));
+  const [datum, setDatum] = useState(existing ? existing.datum.slice(0, 10) : maiNap());
   const [megjegyzes, setMegjegyzes] = useState(existing?.megjegyzes ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

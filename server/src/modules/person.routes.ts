@@ -7,6 +7,7 @@ import { getFamilyOverview, applyWidowhoodCascade, endPositionsOnDeath, javasolt
 import { bejegyzesekKiegeszitese } from "./szarmazas.js";
 import { ageOn } from "../lib/age.js";
 import { loadDuesContext, computeMemberDuesInfo } from "./duesCalc.js";
+import { nyugtaSzamok } from "./nyugtaKonyveles.js";
 import { matchesAllWords } from "../lib/search.js";
 import { optStr, szovegesSema, szovegesMezok } from "../lib/anyakonyvMezok.js";
 
@@ -203,7 +204,25 @@ export async function personRoutes(app: FastifyInstance) {
     const [confirmation] = person.confirmation ? await bejegyzesekKiegeszitese("konfirmáció", [person.confirmation]) : [null];
     // a visszaállított (törölt) temetés nem látszik: a beágyazott lekérdezés a papírkosárba tett sort is visszaadná
     const [burial] = person.burial && !person.burial.deletedAt ? await bejegyzesekKiegeszitese("halotti", [person.burial]) : [null];
-    return { ...person, baptism, confirmation, burial, csalad, ...duesInfo };
+    // a befizetések nyugtaszámai és a korábbi tartozás törlesztései (ezeknek nincs külön befizetés-soruk)
+    const [jarulekSzamok, adomanySzamok, nyito] = await Promise.all([
+      nyugtaSzamok("JARULEK", person.duesPayments.map((d) => d.id)),
+      nyugtaSzamok("ADOMANY", person.donations.map((d) => d.id)),
+      prisma.nyugtaTetel.findMany({ where: { tipus: "NYITO", hivatkozasId: id }, orderBy: { createdAt: "desc" }, include: { nyugta: { select: { szam: true, konyvelendo: true, szamla: { select: { tipus: true } } } } } }),
+    ]);
+    const nyitoBefizetesek = nyito.map((t) => ({
+      id: t.id,
+      osszeg: Number(t.osszeg),
+      datum: t.datum,
+      nyugta: t.nyugta ? { szam: t.nyugta.szam, bank: t.nyugta.szamla.tipus === "BANK", kimaradt: !t.nyugta.konyvelendo } : null,
+    }));
+    return {
+      ...person,
+      duesPayments: person.duesPayments.map((d) => ({ ...d, nyugta: jarulekSzamok.get(d.id) ?? null })),
+      donations: person.donations.map((d) => ({ ...d, nyugta: adomanySzamok.get(d.id) ?? null })),
+      nyitoBefizetesek,
+      baptism, confirmation, burial, csalad, ...duesInfo,
+    };
   });
 
   // A személy foglalkozásának változásai időrendben (a változás-naplóból): egy új foglalkozás rögzítésekor a régi nem vész el, követhető marad.

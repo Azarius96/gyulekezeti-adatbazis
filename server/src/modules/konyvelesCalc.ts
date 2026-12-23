@@ -298,6 +298,8 @@ export function hibakKeres(be: { szamlak: Szamla[]; kezdo: Record<string, number
     }
     if (atvezetes(t)) continue;
     if (!t.tetelKod) {
+      // 0 összegű, tétel nélküli sor: érvénytelenített (ANULAT) bizonylat - az Excel is így tartja nyilván, nem hiba
+      if (t.bani === 0) continue;
       hibak.push({ szint: "hiba", kod: "NINCS_TETEL", uzenet: `${t.datum}: nincs költségvetési tétel (${szamlaNev.get(t.szamlaId) ?? "?"}, ${lej(t.bani)} lej)`, tetelId: t.id, szamlaId: t.szamlaId, datum: t.datum });
       continue;
     }

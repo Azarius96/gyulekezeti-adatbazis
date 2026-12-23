@@ -341,5 +341,5 @@ export function AnyakonyviReszletek({
     </div>
   );
   if (csoportos) return <Elrendezes defs={kitoltott} mezo={sor} />;
-  return <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "6px 24px" }}>{kitoltott.map(sor)}</div>;
+  return <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))", gap: "6px 24px" }}>{kitoltott.map(sor)}</div>;
 }

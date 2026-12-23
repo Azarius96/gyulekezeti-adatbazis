@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { AlapadatMezok, URES_ALAPADAT, alapadatKuldes, type AlapadatErtekek } from "../components/GyulekezetAlapadatok";
+import { maiNap } from "../lib/datum";
 
 export function GyulekezetSetup() {
   const { refresh } = useAuth();
@@ -45,7 +46,7 @@ export function GyulekezetSetup() {
       korhatarTol: Number(duesKorhatarTol),
       korhatarIg: Number(duesKorhatarIg),
       osszeg: Number(duesOsszeg),
-      ervenyesTol: new Date().toISOString().slice(0, 10),
+      ervenyesTol: maiNap(),
     });
     setDuesSaved(true);
   }
@@ -55,7 +56,7 @@ export function GyulekezetSetup() {
     await api.post(`/api/gyulekezetek/${gyulekezetId}/grave-price-config`, {
       ervenyessegEv: Number(sirEv),
       osszeg: Number(sirOsszeg),
-      ervenyesTol: new Date().toISOString().slice(0, 10),
+      ervenyesTol: maiNap(),
     });
     setSirSaved(true);
   }

@@ -145,7 +145,9 @@ function TeendoCard({
           style={{
             alignItems: "center",
             gap: 14,
-            flex: 1,
+            flex: "1 1 240px",
+            minWidth: 0,
+            flexWrap: "nowrap",
             padding: "4px 8px",
             background: "none",
             border: "none",
@@ -159,7 +161,7 @@ function TeendoCard({
           <span className="icon-tile icon-tile--indigo">
             <IconHistory style={{ width: 22, height: 22 }} />
           </span>
-          <span style={{ flex: 1 }}>
+          <span style={{ flex: 1, minWidth: 0 }}>
             <strong>{teendo.cim}</strong>
             <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
               {teendo.hataridoDatum ? `Határidő: ${formatDate(teendo.hataridoDatum)} · ` : ""}

@@ -2,6 +2,11 @@ import type { FastifyInstance } from "fastify";
 import { prisma, prismaIncludingDeleted, resolveGyulekezetId } from "../lib/prisma.js";
 import { requireAuth } from "../auth/plugin.js";
 import { getAccessibleGyulekezetIds, canEditGyulekezet, isAdmin } from "../auth/scope.js";
+import { befizetesVisszaallit, egyeztet, nyugtaTranzakcio } from "./nyugtaKonyveles.js";
+import { baniba, lejSzoveg } from "./konyvelesCalc.js";
+
+/** A befizetés-fajták a nyugta-nyilvántartásban: a papírkosárból visszaállítva a könyvelésbe is visszakerülnek. */
+const BEFIZETES_TIPUS: Record<string, "JARULEK" | "ADOMANY" | "SIRHELY"> = { DuesPayment: "JARULEK", Donation: "ADOMANY", GravePurchase: "SIRHELY" };
 
 /**
  * PAPÍRKOSÁR
@@ -212,7 +217,8 @@ async function listTrash(accessible: string[] | "ALL"): Promise<TrashItem[]> {
   }
 
   const konyvelesiTetelek = await prisma.konyvelesiTetel.findMany({
-    where: { deletedAt: { not: null }, ...(gyulekezetFilter ? { gyulekezetId: gyulekezetFilter } : {}) },
+    // az egyeztetés által törölt sorok (autoTorolve) nem külön törlések: a befizetés visszaállítása hozza vissza őket
+    where: { deletedAt: { not: null }, autoTorolve: false, ...(gyulekezetFilter ? { gyulekezetId: gyulekezetFilter } : {}) },
     include: { gyulekezet: { select: { nev: true } }, szamla: { select: { kod: true } } },
   });
   for (const t of konyvelesiTetelek) {
@@ -224,6 +230,11 @@ async function listTrash(accessible: string[] | "ALL"): Promise<TrashItem[]> {
       gyulekezetId: t.gyulekezetId,
       gyulekezetNev: t.gyulekezet.nev,
     });
+  }
+
+  // A korábbi tartozás visszavont törlesztései (a többi befizetésnek saját sora van a papírkosárban)
+  for (const b of await prisma.nyugtaTetel.findMany({ where: { tipus: "NYITO", deletedAt: { not: null }, ...(gyulekezetFilter ? { gyulekezetId: gyulekezetFilter } : {}) }, include: { gyulekezet: { select: { nev: true } } } })) {
+    items.push({ entity: "NyugtaTetel", id: b.id, deletedAt: b.deletedAt!.toISOString(), label: `Korábbi tartozás törlesztése - ${b.nev} (${b.osszeg} lej)`, gyulekezetId: b.gyulekezetId, gyulekezetNev: b.gyulekezet.nev });
   }
 
   // Raktár (anyag) és munkanapló: puha törlésű sorok
@@ -287,6 +298,7 @@ const RESTORABLE_MODEL_DELEGATE: Record<string, string> = {
   MunkanaploKatekezis: "munkanaploKatekezis",
   MunkanaploCsaladlatogatas: "munkanaploCsaladlatogatas",
   LeltarTargy: "leltarTargy",
+  NyugtaTetel: "nyugtaTetel",
 };
 
 export async function trashRoutes(app: FastifyInstance) {
@@ -318,6 +330,39 @@ export async function trashRoutes(app: FastifyInstance) {
       const e = await prismaIncludingDeleted.elszamolas.findUnique({ where: { id: row.elszamolasId } });
       if (e?.sztorno) return reply.code(409).send({ error: "Az elszámolás sztornózva van; előbb állítsd vissza a sztornót" });
     }
+    // Befizetés: a sor és a könyvelés egy tranzakcióban áll vissza
+    const tipus = BEFIZETES_TIPUS[entity];
+    if (tipus) {
+      const t = await prismaIncludingDeleted.nyugtaTetel.findFirst({ where: { tipus, hivatkozasId: id } });
+      if (t) {
+        if (!canEditGyulekezet(user, t.gyulekezetId)) return reply.code(403).send({ error: "Nincs jogosultság" });
+        return nyugtaTranzakcio(t.gyulekezetId, async (tx) => {
+          const vissza = await (tx as unknown as Record<string, any>)[delegate].update({ where: { id }, data: { deletedAt: null } });
+          await befizetesVisszaallit(tx, tipus, id);
+          return vissza;
+        });
+      }
+    }
+    // Befizetésekből keletkezett könyvelési sor: a nyugta kerül vissza a könyvelésbe (minden sorával)
+    if (entity === "KonyvelesiTetel" && row.nyugtaId) {
+      return nyugtaTranzakcio(row.gyulekezetId, async (tx) => {
+        await tx.nyugta.update({ where: { id: row.nyugtaId }, data: { konyvelendo: true } });
+        await egyeztet(tx, row.nyugtaId);
+        return tx.konyvelesiTetel.findFirst({ where: { nyugtaId: row.nyugtaId } });
+      });
+    }
+    // A korábbi tartozás törlesztése: a tartozás ismét csökken
+    if (entity === "NyugtaTetel") {
+      return nyugtaTranzakcio(row.gyulekezetId, async (tx) => {
+        if (await tx.nyugtaTetel.findFirst({ where: { id } })) return row;
+        const p = await tx.person.findUnique({ where: { id: row.hivatkozasId }, select: { nyitoTartozas: true } });
+        if (p) await tx.person.update({ where: { id: row.hivatkozasId }, data: { nyitoTartozas: lejSzoveg(Math.max(0, baniba(p.nyitoTartozas.toString()) - baniba(row.osszeg.toString()))) } });
+        const vissza = await tx.nyugtaTetel.update({ where: { id }, data: { deletedAt: null } });
+        if (vissza.nyugtaId) await egyeztet(tx, vissza.nyugtaId);
+        return vissza;
+      });
+    }
+
     const restored = await (prisma as unknown as Record<string, any>)[delegate].update({ where: { id }, data: { deletedAt: null } });
     // Az átvezetés két oldala egyszerre törlődik, ezért egyszerre is áll vissza (különben a Hibák egy fél átvezetést jeleznének).
     if (entity === "KonyvelesiTetel" && row.parosId) {
