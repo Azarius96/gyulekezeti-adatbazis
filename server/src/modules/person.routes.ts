@@ -277,6 +277,7 @@ export async function personRoutes(app: FastifyInstance) {
         csaladiAllapot: data.csaladiAllapot ?? null,
         megjegyzes: data.megjegyzes ?? null,
         hatralekKezdete: data.hatralekKezdete ?? null,
+        ...(data.nyitoTartozas !== undefined ? { nyitoTartozas: data.nyitoTartozas } : {}),
         gyulekezetId: data.gyulekezetId,
         foglalkozas: data.foglalkozas?.trim() || null,
         telefon: data.telefon?.trim() || null,

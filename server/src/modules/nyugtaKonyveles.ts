@@ -30,6 +30,8 @@ export interface NyugtaInfo {
   szamlaId: string;
   konyvelendo: boolean;
   figyelmeztetes: string | null;
+  /** A nyugtán lévő befizetések együtt (lej) - ennyit kell a papírnyugtára írni. */
+  osszesen: number;
 }
 
 export interface Rogzites {
@@ -210,7 +212,71 @@ export async function munkamenetNyugta(tx: Tx, gyulekezetId: string, munkamenet:
 
 export async function nyugtaInfo(tx: Tx, id: string, figyelmeztetes: string | null = null): Promise<NyugtaInfo> {
   const ny = (await tx.nyugta.findUnique({ where: { id } }))!;
-  return { id: ny.id, gyulekezetId: ny.gyulekezetId, szam: ny.szam, szamlaId: ny.szamlaId, konyvelendo: ny.konyvelendo, figyelmeztetes };
+  const tetelek = await tx.nyugtaTetel.findMany({ where: { nyugtaId: id }, select: { osszeg: true } });
+  const osszesen = tetelek.reduce((a, t) => a + baniba(t.osszeg.toString()), 0) / 100;
+  return { id: ny.id, gyulekezetId: ny.gyulekezetId, szam: ny.szam, szamlaId: ny.szamlaId, konyvelendo: ny.konyvelendo, figyelmeztetes, osszesen };
+}
+
+/** A felületen megadott nyugta: a száma, a számla, és hogy kerüljön-e a könyvelésbe. */
+export interface NyugtaValasztas {
+  nyugtaszam?: string | null;
+  szamlaId?: string | null;
+  konyvelendo?: boolean;
+}
+
+/**
+ * Melyik nyugtára kerüljön a befizetés? AZONOS SZÁM = AZONOS NYUGTA (ugyanazon a napon), ezért aki egyszerre kerül rögzítésre,
+ * egy nyugtán lesz. Az új szám után a számozás onnan folytatódik. Szám nélkül (pl. régi kliens) a munkamenet nyugtája.
+ */
+export async function celNyugta(tx: Tx, gyulekezetId: string, munkamenet: string, v: NyugtaValasztas): Promise<{ id: string; figyelmeztetes: string | null }> {
+  const kassza = await kasszaSzamla(tx, gyulekezetId);
+  let szamla: { id: string; tipus: string } = kassza;
+  if (v.szamlaId && v.szamlaId !== kassza.id) {
+    const s = await tx.penzSzamla.findUnique({ where: { id: v.szamlaId } });
+    if (!s || s.gyulekezetId !== gyulekezetId) throw new NyugtaHiba("Ismeretlen számla");
+    if (!s.aktiv) throw new NyugtaHiba("A számla ki van kapcsolva: arra nem lehet könyvelni");
+    if (s.valuta !== "RON") throw new NyugtaHiba("Devizaszámlára a befizetés nem könyvelhető: azt a Könyvelésben, átszámítva vidd fel");
+    szamla = s;
+  }
+  const konyvelendo = v.konyvelendo ?? true;
+  const szamozott = konyvelendo && szamla.tipus === "KASSZA";
+  const szam = szamozott ? v.nyugtaszam?.trim() || null : null;
+
+  if (szam) {
+    if (!ervenyesNyugtaszam(szam)) throw new NyugtaHiba(NYUGTASZAM_HIBA);
+    const van = await tx.nyugta.findFirst({ where: { gyulekezetId, szam, szamlaId: szamla.id, konyvelendo: true }, orderBy: { createdAt: "desc" } });
+    // egy papírnyugtát nem írnak több napon át: a korábbi napi nyugta nem bővül
+    if (van && bukarestiNap(van.createdAt) === bukarestiNap(new Date())) return { id: van.id, figyelmeztetes: null };
+    const figyelmeztetes = (await hasznaltSzam(tx, gyulekezetId, szam, null)) ? hasznaltUzenet(szam) : null;
+    await szamlaloBeallit(tx, gyulekezetId, kovetkezoSzam(szam));
+    const ny = await tx.nyugta.create({ data: { gyulekezetId, szamlaId: szamla.id, szam, munkamenet } });
+    return { id: ny.id, figyelmeztetes };
+  }
+  if (szamla.id === kassza.id && konyvelendo) return munkamenetNyugta(tx, gyulekezetId, munkamenet);
+
+  // banki vagy könyvelésen kívüli befizetés: nincs nyugtaszáma
+  const van = await tx.nyugta.findFirst({ where: { gyulekezetId, munkamenet, szamlaId: szamla.id, konyvelendo }, orderBy: { createdAt: "desc" } });
+  if (van && bukarestiNap(van.createdAt) === bukarestiNap(new Date())) return { id: van.id, figyelmeztetes: null };
+  const ny = await tx.nyugta.create({ data: { gyulekezetId, szamlaId: szamla.id, szam: null, munkamenet, konyvelendo } });
+  return { id: ny.id, figyelmeztetes: null };
+}
+
+/** A beírt számú, még befizetéshez nem kapcsolt könyvsor, amely fedezi az összeget (pl. a Könyvelésben már felvitt nyugta). */
+async function szamSzerintFedezve(tx: Tx, gyulekezetId: string, szam: string, tipus: NyugtaTetelTipus, bani: number, nap: string) {
+  const sorok = await tx.konyvelesiTetel.findMany({
+    where: {
+      gyulekezetId,
+      ev: Number(nap.slice(0, 4)),
+      irany: "BEVETEL",
+      iratTipus: { in: NYUGTA_TIPUSOK },
+      iratszam: szam,
+      tetelKod: TIPUS_KOD[tipus],
+      nyugtaId: null,
+    },
+  });
+  if (!sorok.length) return null;
+  const fedezo = (await konyvSorokMaradekkal(tx, sorok)).find((s) => s.maradekBani >= bani);
+  return fedezo ? { allapot: "FEDEZETT" as const, fedezoId: fedezo.id, ok: `Már szerepel a könyvben: ${szam}. nyugta` } : null;
 }
 
 export interface NyugtaValtozas {
@@ -317,8 +383,11 @@ export interface UjBefizetes {
   ev?: number | null;
   nev: string;
   leiras?: string | null;
-  /** A felület befizetés-munkamenete: az azonos munkamenet befizetései egy nyugtára kerülnek. */
+  /** A felület egy mentése: szám nélkül az azonos munkamenet befizetései kerülnek egy nyugtára. */
   munkamenet: string;
+  nyugtaszam?: string | null;
+  szamlaId?: string | null;
+  konyvelendo?: boolean;
 }
 
 /** Egy újonnan rögzített befizetés nyugtára tétele és könyvelése (a befizetéssel egy tranzakcióban hívandó). */
@@ -330,8 +399,11 @@ export async function befizetesRogzit(tx: Tx, b: UjBefizetes): Promise<Rogzites>
   const nap = bukarestiNap(b.datum);
   if (!ervenyesKonyvelesiNap(nap)) throw new NyugtaHiba("Érvénytelen befizetési dátum");
 
-  const gond = await befizetesEllenorzes(tx, { gyulekezetId: b.gyulekezetId, tipus: b.tipus, hivatkozasId: b.hivatkozasId, bani, datum: nap, ev: b.ev ?? null, nev: b.nev });
-  const ny = gond ? null : await munkamenetNyugta(tx, b.gyulekezetId, b.munkamenet);
+  const beirt = b.nyugtaszam?.trim() || null;
+  const gond =
+    (beirt ? await szamSzerintFedezve(tx, b.gyulekezetId, beirt, b.tipus, bani, nap) : null) ??
+    (await befizetesEllenorzes(tx, { gyulekezetId: b.gyulekezetId, tipus: b.tipus, hivatkozasId: b.hivatkozasId, bani, datum: nap, ev: b.ev ?? null, nev: b.nev }));
+  const ny = gond ? null : await celNyugta(tx, b.gyulekezetId, b.munkamenet, b);
   const tetel = await tx.nyugtaTetel.create({
     data: {
       gyulekezetId: b.gyulekezetId,
@@ -401,17 +473,17 @@ export async function befizetesVisszaallit(tx: Tx, tipus: NyugtaTetelTipus, hiva
 }
 
 /** A befizetések listáihoz: befizetés-azonosító -> nyugtaszám (banki befizetésnél `bank`, könyvelésen kívülinél `kimaradt`). */
-export async function nyugtaSzamok(tipus: NyugtaTetelTipus, hivatkozasIdk: string[]): Promise<Map<string, { szam: string | null; bank: boolean; kimaradt: boolean }>> {
+export async function nyugtaSzamok(tipus: NyugtaTetelTipus, hivatkozasIdk: string[]): Promise<Map<string, { id?: string; szam: string | null; bank: boolean; kimaradt: boolean }>> {
   if (hivatkozasIdk.length === 0) return new Map();
   const sorok = await prisma.nyugtaTetel.findMany({
     where: { tipus, hivatkozasId: { in: hivatkozasIdk } },
-    select: { hivatkozasId: true, allapot: true, fedezoId: true, nyugta: { select: { szam: true, konyvelendo: true, szamla: { select: { tipus: true } } } } },
+    select: { hivatkozasId: true, allapot: true, fedezoId: true, nyugta: { select: { id: true, szam: true, konyvelendo: true, szamla: { select: { tipus: true } } } } },
   });
   const fedezoIdk = sorok.flatMap((s) => (!s.nyugta && s.fedezoId && s.allapot !== "ELLENORZENDO" ? [s.fedezoId] : []));
   const fedezok = fedezoIdk.length ? await prisma.konyvelesiTetel.findMany({ where: { id: { in: fedezoIdk } }, select: { id: true, iratszam: true } }) : [];
-  const ki = new Map<string, { szam: string | null; bank: boolean; kimaradt: boolean }>();
+  const ki = new Map<string, { id?: string; szam: string | null; bank: boolean; kimaradt: boolean }>();
   for (const s of sorok) {
-    if (s.nyugta) ki.set(s.hivatkozasId, { szam: s.nyugta.szam, bank: s.nyugta.szamla.tipus === "BANK", kimaradt: !s.nyugta.konyvelendo });
+    if (s.nyugta) ki.set(s.hivatkozasId, { id: s.nyugta.id, szam: s.nyugta.szam, bank: s.nyugta.szamla.tipus === "BANK", kimaradt: !s.nyugta.konyvelendo });
     else if (s.allapot !== "ELLENORZENDO") {
       const f = fedezok.find((x) => x.id === s.fedezoId);
       if (f) ki.set(s.hivatkozasId, { szam: f.iratszam, bank: false, kimaradt: false });

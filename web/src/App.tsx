@@ -84,6 +84,8 @@ function AppRoutes() {
         <Route path="valtozas-tortenet" element={<ValtozasTortenet />} />
         <Route path="papirkosar" element={<Papirkosar />} />
         <Route path="tovabbkepzesek" element={<Tovabbkepzesek />} />
+        {/* ismeretlen cím: a kezdőlap, nem üres oldal */}
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   );

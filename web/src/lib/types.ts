@@ -135,7 +135,7 @@ export interface DuesResult {
 }
 
 /** A kedvezményes díjat fizetők színe (indigó-lila): elkülönül a részben fizetettek narancsától és a mentesek zöldjétől. */
-export const KEDVEZMENY_FG = "#6842c2";
+export const KEDVEZMENY_FG = "#4a249c";
 export const KEDVEZMENY_BG = "rgba(104, 66, 194, 0.12)";
 
 /** Mentesség = zöld, kedvezmény = indigó, egyébként nincs kiemelés. */
@@ -145,15 +145,36 @@ export function duesColor(d: DuesResult): { bg: string; fg: string } | null {
   return null;
 }
 
-/** Több éve elmaradt = piros; részben fizetett = narancs; ezek felülírják a mentesség/kedvezmény színét. */
-export function memberHighlight(
-  d: DuesResult,
-  tobbEveElmaradt: boolean,
-  reszbenFizetett = false
-): { bg: string; fg: string } | null {
-  if (tobbEveElmaradt) return { bg: "rgba(255, 69, 58, 0.18)", fg: "var(--color-danger)" };
-  if (reszbenFizetett) return { bg: "rgba(255, 159, 10, 0.16)", fg: "var(--color-accent)" };
-  return duesColor(d);
+export type FizetesSzin = "baj" | "reszben" | "kedvezmeny" | "rendben";
+
+/**
+ * A befizetés színkódja, mindenhol ugyanaz: piros = nem fizetett (idén vagy korábbról), narancs = részben fizetett,
+ * lila = kedvezményes és rendezett, zöld = befizetett vagy mentes. null: nincs mit fizetnie (elhunyt, nincs díja).
+ */
+export function memberHighlight(t: {
+  egyhazfenntarto: DuesResult;
+  tobbEveElmaradt: boolean;
+  reszbenFizetett: boolean;
+  fizetveIdenre: boolean;
+  elhunyt?: boolean;
+}): { szin: FizetesSzin; bg: string; fg: string; el: string } | null {
+  const d = t.egyhazfenntarto;
+  const szin: FizetesSzin | null = t.elhunyt
+    ? null
+    : t.tobbEveElmaradt
+      ? "baj"
+      : t.reszbenFizetett
+        ? "reszben"
+        : d.mentes || d.felmentve
+          ? "rendben"
+          : t.fizetveIdenre
+            ? d.kedvezmenyes
+              ? "kedvezmeny"
+              : "rendben"
+            : (d.esedekesOsszeg ?? 0) > 0
+              ? "baj"
+              : null;
+  return szin && { szin, bg: `var(--fiz-${szin}-bg)`, fg: `var(--fiz-${szin}-fg)`, el: `var(--fiz-${szin}-el)` };
 }
 
 /** "Részben fizetett: 100 / 220 lej (hátralék: 120 lej)" - az idei részfizetés szövege. */

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { FizetesJelmagyarazat } from "../components/FizetesJelmagyarazat";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useGyulekezetek } from "../components/GyulekezetSelect";
 import { lakcimSzoveg } from "../lib/gyulekezetCim";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
-import { QuickPay } from "../components/QuickPay";
-import { useReloadOnPayment } from "../context/PaymentSessionContext";
+import { BefizetesGomb, CsaladiBefizetes } from "../components/CsaladiBefizetes";
+import { usePaymentSession } from "../context/PaymentSessionContext";
 import { IconDownload, IconUsers, IconMapPin, IconBook, IconWallet, IconSearch } from "../components/icons";
 import { DateInput } from "../components/DateInput";
 import { Kombo, javaslatLista } from "../components/gyors/Kombo";
@@ -120,13 +121,15 @@ function kartyaTagok(tagok: HouseholdMemberTag[]) {
   return { elsok: sorban.slice(0, 2), tobbi: Math.max(0, sorban.length - 2), egyedul: sorban.length === 1 };
 }
 
-/** A család idei díjának állása egy rövid jelzésben. */
-function befizetesAllapot(tagok: HouseholdMemberTag[]): { szin: "rendben" | "var" | "baj"; szoveg: string } | null {
-  const fizetok = tagok.filter((t) => !t.elhunyt && (t.fizetveIdenre || (!t.egyhazfenntarto.mentes && !t.egyhazfenntarto.felmentve && !!t.egyhazfenntarto.esedekesOsszeg)));
-  if (tagok.some((t) => !t.elhunyt && t.tobbEveElmaradt)) return { szin: "baj", szoveg: "Tartozás" };
-  const hianyzik = fizetok.filter((t) => !t.fizetveIdenre).length;
-  if (hianyzik > 0) return { szin: "var", szoveg: `${hianyzik} nem fizetett` };
-  return fizetok.length > 0 ? { szin: "rendben", szoveg: "✓ Rendben" } : null;
+/** A család idei díjának állása egy rövid jelzésben; a színe a kártya szélén is megjelenik. */
+function befizetesAllapot(tagok: HouseholdMemberTag[]): { szin: "rendben" | "reszben" | "baj"; szoveg: string } | null {
+  const szinek = tagok.map((t) => ({ t, szin: memberHighlight(t)?.szin })).filter((x) => x.szin);
+  if (szinek.some((x) => x.t.tobbEveElmaradt && x.szin === "baj")) return { szin: "baj", szoveg: "Tartozás" };
+  const nem = szinek.filter((x) => x.szin === "baj").length;
+  if (nem > 0) return { szin: "baj", szoveg: `${nem} nem fizetett` };
+  const reszben = szinek.filter((x) => x.szin === "reszben").length;
+  if (reszben > 0) return { szin: "reszben", szoveg: `${reszben} részben` };
+  return szinek.length > 0 ? { szin: "rendben", szoveg: "✓ Rendben" } : null;
 }
 
 const HTML_ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
@@ -216,14 +219,33 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
       });
   }
 
-  useReloadOnPayment(load);
-
   // Csak a szervert érintő paraméterek változása tölti újra a listát (a kliensoldali szűrők/rendezés azonnal érvényesül).
   const szerverParamKulcs = (() => {
     const p = new URLSearchParams(searchParams);
     for (const k of KLIENS_KULCSOK) p.delete(k);
     return p.toString();
   })();
+
+  // Befizetés után NEM töltődik újra a lista: csak az érintett háztartás adatai frissülnek a helyükön.
+  const { version, utolso } = usePaymentSession();
+  const latott = useRef({ version, sorszam: utolso.sorszam });
+  useEffect(() => {
+    if (version === latott.current.version) return;
+    const befizetes = utolso.sorszam !== latott.current.sorszam;
+    latott.current = { version, sorszam: utolso.sorszam };
+    if (!befizetes) return load();
+    for (const h of households.filter((h) => h.tagok.some((t) => utolso.personIds.includes(t.id)))) {
+      const p = new URLSearchParams(szerverParamKulcs);
+      if (gyulekezetId) p.set("gyulekezetId", gyulekezetId);
+      p.set("id", h.id);
+      api
+        .get<HouseholdView[]>(`/api/households?${p.toString()}`)
+        .then(([uj]) => uj && setHouseholds((lista) => lista.map((x) => (x.id === uj.id ? { ...uj, tobbCsaladEzenACimen: x.tobbCsaladEzenACimen } : x))))
+        .catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
+
   useEffect(() => {
     setQuery(searchParams.get("q") ?? "");
     load();
@@ -312,6 +334,9 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
   }
   const utcaCsoportok = [...utcak];
   const [nyitottId, setNyitottId] = useState<string | null>(null);
+  // a nyitott ablakban: melyik tag gombjával nyílt a családi befizetés űrlapja
+  const [fizet, setFizet] = useState<string | null>(null);
+  useEffect(() => setFizet(null), [nyitottId]);
   const nyitott = households.find((h) => h.id === nyitottId);
   const ablakRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -544,6 +569,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
       )}
       {!rangsorMod && (
       <div className="haz-lista">
+        <FizetesJelmagyarazat />
         {utcaCsoportok.map(([kulcs, lista]) => (
           <section key={kulcs}>
             {cimRend && (
@@ -558,7 +584,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
                 const { elsok, tobbi, egyedul } = kartyaTagok(h.tagok);
                 const allapot = befizetesAllapot(h.tagok);
                 return (
-                  <button key={h.id} type="button" className="haz-kartya" title={haztartasCime(h)} aria-haspopup="dialog" onClick={() => setNyitottId(h.id)}>
+                  <button key={h.id} type="button" className={allapot ? `haz-kartya haz-kartya--${allapot.szin}` : "haz-kartya"} title={haztartasCime(h)} aria-haspopup="dialog" onClick={() => setNyitottId(h.id)}>
                     <span className="haz-kartya-fej">
                       <b className="haz-szam">
                         {cimRend ? [h.address.hazszam, h.address.emeletAjto].filter(Boolean).join(", ") || "–" : `${h.address.utca} ${h.address.hazszam}`}
@@ -567,8 +593,9 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
                     </span>
                     {elsok.map((t) => {
                       const kor = calcAge(t.szuletesiDatum);
+                      const szin = memberHighlight(t)?.szin;
                       return (
-                        <span key={t.id} className="haz-nev">
+                        <span key={t.id} className={szin ? `haz-nev haz-nev--${szin}` : "haz-nev"}>
                           <span title={szemelyNev(t)}>{szemelyNev(t)}</span>
                           <small>{kor !== null ? `${kor} év` : "–"}</small>
                         </span>
@@ -631,13 +658,30 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
                     )}
                   {h.tobbCsaladEzenACimen && <span className="badge-sm">Több család ezen a címen</span>}
                 </div>
-              <div className="haz-tagok">
+              {fizet && (
+                <CsaladiBefizetes
+                  gyulekezetId={h.gyulekezetId}
+                  kezdoId={fizet}
+                  onClose={() => setFizet(null)}
+                  tagok={szuletesiSorrend(h.tagok, (t) => t.szuletesiDatum, (t) => szemelyNev(t))
+                    .filter((t) => !t.elhunyt)
+                    .map((t) => ({
+                      id: t.id,
+                      nev: szemelyNev(t),
+                      esedekes: t.egyhazfenntarto.esedekesOsszeg,
+                      idenHianyzo: t.idenHianyzo,
+                      reszbenFizetett: t.reszbenFizetett,
+                      fizetveIdenre: t.fizetveIdenre,
+                    }))}
+                />
+              )}
+              <div className="haz-tagok" hidden={!!fizet}>
                 {szuletesiSorrend(h.tagok, (t) => t.szuletesiDatum, (t) => szemelyNev(t)).map((t) => {
                   const age = calcAge(t.szuletesiDatum);
-                  const color = memberHighlight(t.egyhazfenntarto, t.tobbEveElmaradt, t.reszbenFizetett);
+                  const color = memberHighlight(t);
                   return (
-                    <div key={t.id} className="row tag-sor">
-                      <span className="tag-avatar" aria-hidden="true" style={color ? { background: color.bg, color: color.fg } : undefined}>
+                    <div key={t.id} className="row tag-sor" style={color ? { background: color.bg, boxShadow: `inset 6px 0 0 ${color.el}` } : undefined}>
+                      <span className="tag-avatar" aria-hidden="true" style={color ? { background: color.el, color: "#fff" } : undefined}>
                         {szemelyNev(t).replace(/^(id\.|ifj\.|özv\.|ozv\.|dr\.)\s*/i, "").split(/\s+/).slice(0, 2).map((x) => x[0]).join("").toUpperCase()}
                       </span>
                       <Link to={`/szemelyek/${t.id}`} className="tag-torzs">
@@ -666,13 +710,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
                         </span>
                       </Link>
                       {!t.elhunyt && canEdit && (
-                        <QuickPay
-                          personId={t.id}
-                          nev={`${szemelyNev(t)}`}
-                          defaultOsszeg={t.reszbenFizetett ? t.idenHianyzo : t.egyhazfenntarto.esedekesOsszeg}
-                          fizetveIdenre={t.fizetveIdenre}
-                          reszbenFizetett={t.reszbenFizetett}
-                        />
+                        <BefizetesGomb fizetveIdenre={t.fizetveIdenre} reszbenFizetett={t.reszbenFizetett} onClick={() => setFizet(t.id)} />
                       )}
                       {!t.elhunyt && !canEdit && t.fizetveIdenre && (
                         <span className="badge-sm" style={{ borderColor: "var(--color-primary)", color: "var(--color-primary-dark)" }}>

@@ -3,7 +3,10 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { PageLoader } from "../components/Loading";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
-import { usePaymentSession, useReloadOnPayment, type BefizetesValasz } from "../context/PaymentSessionContext";
+import { usePaymentSession, useReloadOnPayment } from "../context/PaymentSessionContext";
+import { useNyugta } from "../lib/nyugtaValasztas";
+import { NyugtaMezo } from "../components/NyugtaMezo";
+import { parsePenz } from "./konyveles/common";
 import { nyugtaFelirat, type NyugtaJel } from "../lib/nyugta";
 import { CsaladBlokk, SzemelyCsempe } from "../components/CsaladBlokk";
 import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
@@ -1265,31 +1268,8 @@ function DeleteFamilyLinkButton({ linkId, onDone }: { linkId: string; onDone: ()
   );
 }
 
-function PayOffOpeningDebtButton({ personId, nev, osszeg, onDone }: { personId: string; nev: string; osszeg: number; onDone: () => void }) {
-  const { record, munkamenet } = usePaymentSession();
+function PayOffOpeningDebtButton(props: { personId: string; gyulekezetId: string; nev: string; osszeg: number }) {
   const [open, setOpen] = useState(false);
-  const [fizetettOsszeg, setFizetettOsszeg] = useState(String(osszeg));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handlePay() {
-    const paid = Number(fizetettOsszeg);
-    if (!paid || paid <= 0) {
-      setError("Adjon meg egy pozitív összeget");
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      const valasz = await api.post<BefizetesValasz>(`/api/persons/${personId}/nyito-befizetes`, { osszeg: paid, munkamenet });
-      record({ personId, nev, kind: "dues", ev: null, osszeg: paid, valasz });
-      onDone();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Nem sikerült rögzíteni a kifizetést");
-      setSaving(false);
-    }
-  }
-
   if (!open) {
     return (
       <button className="btn btn-secondary btn-sm" onClick={() => setOpen(true)}>
@@ -1297,26 +1277,38 @@ function PayOffOpeningDebtButton({ personId, nev, osszeg, onDone }: { personId: 
       </button>
     );
   }
+  return <PayOffOpeningDebtForm {...props} onClose={() => setOpen(false)} />;
+}
+
+function PayOffOpeningDebtForm({ personId, gyulekezetId, nev, osszeg, onClose }: { personId: string; gyulekezetId: string; nev: string; osszeg: number; onClose: () => void }) {
+  const { kuld } = usePaymentSession();
+  const nyugta = useNyugta(gyulekezetId);
+  const [fizetettOsszeg, setFizetettOsszeg] = useState(String(osszeg));
+  const [error, setError] = useState<string | null>(null);
+
+  function handlePay(e: FormEvent) {
+    e.preventDefault();
+    const paid = parsePenz(fizetettOsszeg);
+    if (!(paid > 0)) return setError("Adjon meg egy pozitív összeget");
+    if (paid > osszeg) return setError(`A befizetés nagyobb a korábbi tartozásnál (${osszeg} lej)`);
+    if (nyugta.hiba) return setError(nyugta.hiba);
+    void kuld(gyulekezetId, nyugta.keres(), [{ url: `/api/persons/${personId}/nyito-befizetes`, torzs: { osszeg: paid }, personId, nev, mi: "korábbi tartozás", osszeg: paid }]);
+    onClose();
+  }
 
   return (
-    <div className="row" style={{ alignItems: "center", gap: 8 }}>
-      <input
-        type="number"
-        min="0"
-        max={osszeg}
-        style={{ width: 110 }}
-        value={fizetettOsszeg}
-        onChange={(e) => setFizetettOsszeg(e.target.value)}
-      />
+    <form className="row" style={{ alignItems: "center", gap: 8 }} onSubmit={handlePay}>
+      <input autoFocus onFocus={(e) => e.target.select()} inputMode="decimal" aria-label="Összeg (lej)" style={{ width: 110 }} value={fizetettOsszeg} onChange={(e) => setFizetettOsszeg(e.target.value)} />
       <span style={{ fontWeight: 400 }}>lej befizetve</span>
-      <button className="btn btn-secondary btn-sm" disabled={saving} onClick={handlePay}>
-        {saving ? "Rögzítés..." : "Rögzítés"}
+      <NyugtaMezo nyugta={nyugta} />
+      <button className="btn btn-secondary btn-sm" type="submit">
+        Rögzítés
       </button>
-      <button className="btn btn-secondary btn-sm" onClick={() => setOpen(false)}>
+      <button className="btn btn-secondary btn-sm" type="button" onClick={onClose}>
         Mégse
       </button>
       {error && <span style={{ fontWeight: 400 }}>{error}</span>}
-    </div>
+    </form>
   );
 }
 
@@ -1392,12 +1384,14 @@ function EditablePaymentRow({
   onChanged: () => void;
   canEdit: boolean;
 }) {
-  const { frissit, removeBefizetes } = usePaymentSession();
+  const { frissit, removeBefizetes, atszamoz } = usePaymentSession();
   const [hiba, setHiba] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [evVal, setEvVal] = useState(String(ev));
   const [osszegVal, setOsszegVal] = useState(osszeg);
   const [megjegyzesVal, setMegjegyzesVal] = useState(extra ?? "");
+  const [szamVal, setSzamVal] = useState(nyugta?.szam ?? "");
+  const szamozhato = !!nyugta?.id && !!nyugta.szam && !nyugta.kimaradt && !nyugta.bank;
   const [saving, setSaving] = useState(false);
   const base = kind === "dues" ? "/api/dues-payments" : "/api/donations";
 
@@ -1410,8 +1404,12 @@ function EditablePaymentRow({
         osszeg: Number(osszegVal),
         [kind === "dues" ? "megjegyzes" : "celja"]: megjegyzesVal.trim() || null,
       });
+      let figyelmeztetes: string | null = null;
+      if (szamozhato && szamVal.trim() && szamVal.trim() !== nyugta.szam) {
+        figyelmeztetes = (await atszamoz(nyugta.id!, szamVal.trim())).figyelmeztetes;
+      }
       setEditing(false);
-      setHiba(null);
+      setHiba(figyelmeztetes);
       onChanged();
       frissit();
     } catch (err) {
@@ -1436,6 +1434,12 @@ function EditablePaymentRow({
       <div className="row" style={{ justifyContent: "space-between" }}>
         <input type="number" style={{ width: 100 }} value={evVal} onChange={(e) => setEvVal(e.target.value)} />
         <input type="number" style={{ width: 130 }} value={osszegVal} onChange={(e) => setOsszegVal(e.target.value)} />
+        {szamozhato && (
+          <label className="nyugta-mezo">
+            Nyugta
+            <input inputMode="numeric" style={{ width: 110 }} value={szamVal} onChange={(e) => setSzamVal(e.target.value)} />
+          </label>
+        )}
         <input
           style={{ flex: 1, minWidth: 160 }}
           placeholder="Megjegyzés"
@@ -1471,7 +1475,7 @@ function EditablePaymentRow({
         <strong>{osszeg} lej</strong>
         {canEdit && (
           <>
-            <button className="btn btn-secondary btn-sm" onClick={() => setEditing(true)}>
+            <button className="btn btn-secondary btn-sm" onClick={() => { setSzamVal(nyugta?.szam ?? ""); setEditing(true); }}>
               Szerkesztés
             </button>
             <button className="btn btn-secondary btn-sm" onClick={remove}>
@@ -1595,95 +1599,75 @@ function EvStatuszok({ person, canEdit, onChanged }: { person: PersonDetailType;
   );
 }
 
-function QuickPaymentForm({
-  personId,
-  nev,
-  kind,
-  defaultOsszeg,
-  defaultEv,
-  onAdded,
-}: {
+function QuickPaymentForm(props: {
   personId: string;
+  gyulekezetId: string;
   nev: string;
   kind: "dues" | "donation";
   /** Az előtöltött összeg: egyházfenntartónál a legkorábbi hiányzó év hátraléka (részfizetésnél a még hiányzó rész). */
   defaultOsszeg: number | null;
   defaultEv?: number;
-  onAdded: () => void;
 }) {
-  const { record, munkamenet } = usePaymentSession();
   const [open, setOpen] = useState(false);
-  const [ev, setEv] = useState(String(new Date().getFullYear()));
-  const [osszeg, setOsszeg] = useState(kind === "dues" && defaultOsszeg !== null ? String(defaultOsszeg) : "");
-  const [megjegyzes, setMegjegyzes] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [hiba, setHiba] = useState<string | null>(null);
-
-  async function handleSave() {
-    if (!osszeg) return;
-    setSaving(true);
-    try {
-      const valasz = await api.post<BefizetesValasz>(kind === "dues" ? "/api/dues-payments" : "/api/donations", {
-        personId,
-        ev: Number(ev),
-        osszeg: Number(osszeg),
-        [kind === "dues" ? "megjegyzes" : "celja"]: megjegyzes.trim() || null,
-        munkamenet,
-      });
-      record({ personId, nev, kind, ev: Number(ev), osszeg: Number(osszeg), valasz });
-      setOsszeg("");
-      setMegjegyzes("");
-      setOpen(false);
-      setHiba(null);
-      onAdded();
-    } catch (err) {
-      setHiba(err instanceof Error ? err.message : "Nem sikerült rögzíteni");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   if (!open) {
     return (
-      <button
-        className="btn btn-secondary"
-        type="button"
-        onClick={() => {
-          // Megnyitáskor mindig a friss hátralék töltődik elő (új befizetésként rögzül, a korábbiak megmaradnak).
-          setEv(String(defaultEv ?? new Date().getFullYear()));
-          setOsszeg(kind === "dues" && defaultOsszeg !== null && defaultOsszeg > 0 ? String(defaultOsszeg) : "");
-          setOpen(true);
-        }}
-      >
-        {kind === "dues" ? "Egyházfenntartó rögzítése" : "Adomány rögzítése"}
+      <button className="btn btn-secondary" type="button" onClick={() => setOpen(true)}>
+        {props.kind === "dues" ? "Egyházfenntartó rögzítése" : "Adomány rögzítése"}
       </button>
     );
   }
+  return <QuickPaymentFields {...props} onClose={() => setOpen(false)} />;
+}
+
+function QuickPaymentFields({
+  personId,
+  gyulekezetId,
+  nev,
+  kind,
+  defaultOsszeg,
+  defaultEv,
+  onClose,
+}: Parameters<typeof QuickPaymentForm>[0] & { onClose: () => void }) {
+  const { kuld } = usePaymentSession();
+  const nyugta = useNyugta(gyulekezetId);
+  const [ev, setEv] = useState(String(defaultEv ?? new Date().getFullYear()));
+  // megnyitáskor mindig a friss hátralék töltődik elő (új befizetésként rögzül, a korábbiak megmaradnak)
+  const [osszeg, setOsszeg] = useState(kind === "dues" && defaultOsszeg !== null && defaultOsszeg > 0 ? String(defaultOsszeg) : "");
+  const [megjegyzes, setMegjegyzes] = useState("");
+  const [hiba, setHiba] = useState<string | null>(null);
+
+  function handleSave(e: FormEvent) {
+    e.preventDefault();
+    const paid = parsePenz(osszeg);
+    if (!(paid > 0)) return setHiba("Pozitív összeget adj meg (pl. 150 vagy 150,50)");
+    if (nyugta.hiba) return setHiba(nyugta.hiba);
+    void kuld(gyulekezetId, nyugta.keres(), [
+      {
+        url: kind === "dues" ? "/api/dues-payments" : "/api/donations",
+        torzs: { personId, ev: Number(ev), osszeg: paid, [kind === "dues" ? "megjegyzes" : "celja"]: megjegyzes.trim() || null },
+        personId,
+        nev,
+        mi: kind === "dues" ? ev : "adomány",
+        osszeg: paid,
+      },
+    ]);
+    onClose();
+  }
 
   return (
-    <div className="row">
-      <input type="number" placeholder="Év" style={{ width: 100 }} value={ev} onChange={(e) => setEv(e.target.value)} />
-      <input
-        type="number"
-        placeholder="Összeg (lej)"
-        style={{ width: 140 }}
-        value={osszeg}
-        onChange={(e) => setOsszeg(e.target.value)}
-      />
-      <input
-        style={{ flex: 1, minWidth: 180 }}
-        placeholder="Megjegyzés (nem kötelező)"
-        value={megjegyzes}
-        onChange={(e) => setMegjegyzes(e.target.value)}
-      />
-      <button className="btn" type="button" disabled={saving} onClick={handleSave}>
+    <form className="row" style={{ alignItems: "center" }} onSubmit={handleSave} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+      <input type="number" placeholder="Év" aria-label="Év" style={{ width: 100 }} value={ev} onChange={(e) => setEv(e.target.value)} />
+      <input autoFocus onFocus={(e) => e.target.select()} inputMode="decimal" autoComplete="off" placeholder="Összeg (lej)" aria-label="Összeg (lej)" style={{ width: 140 }} value={osszeg} onChange={(e) => setOsszeg(e.target.value)} />
+      <NyugtaMezo nyugta={nyugta} />
+      <input style={{ flex: 1, minWidth: 180 }} placeholder="Megjegyzés (nem kötelező)" value={megjegyzes} onChange={(e) => setMegjegyzes(e.target.value)} />
+      <button className="btn" type="submit">
         Mentés
       </button>
-      <button className="btn btn-secondary" type="button" onClick={() => setOpen(false)}>
+      <button className="btn btn-secondary" type="button" onClick={onClose}>
         Mégse
       </button>
       {hiba && <span style={{ color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>{hiba}</span>}
-    </div>
+    </form>
   );
 }
 
@@ -2053,14 +2037,14 @@ export function PersonDetail() {
   }
 
   useEffect(load, [id]);
-  // a sarokablakban törölt / eldöntött befizetés itt is azonnal látszik
+  // az alsó sávon törölt / eldöntött befizetés itt is azonnal látszik
   useReloadOnPayment(load);
 
   if (error) return <p style={{ color: "var(--color-danger)" }}>{error}</p>;
   if (!person) return <PageLoader />;
 
   const age = calcAge(person.szuletesiDatum);
-  const personDuesColor = memberHighlight(person.egyhazfenntarto, person.tobbEveElmaradt, person.reszbenFizetett);
+  const personDuesColor = memberHighlight(person);
   // Ha az idei díj már teljes egészében ki van fizetve, nincs mit jelezni - az "Idei esedékes összeg" sáv ilyenkor nem jelenik meg.
   const idenEsedekes = person.egyhazfenntarto.esedekesOsszeg ?? 0;
   const idenFizetve = person.duesPayments
@@ -2075,18 +2059,18 @@ export function PersonDetail() {
       ? null
       : person.tartozasOsszeg > 0.01
         ? person.tobbEveElmaradt
-          ? { szoveg: `⚠ Fizetés rendezetlen: ${tartozasSzoveg(person.tartozasOsszeg, person.tartozasEvek)}`, bg: "rgba(255, 69, 58, 0.18)", fg: "var(--color-danger)" }
+          ? { szoveg: `⚠ Fizetés rendezetlen: ${tartozasSzoveg(person.tartozasOsszeg, person.tartozasEvek)}`, bg: "var(--fiz-baj-bg)", fg: "var(--fiz-baj-fg)" }
           : person.reszbenFizetett
             ? {
                 szoveg: `Csak részben fizetett: ${person.idenFizetett} / ${person.egyhazfenntarto.esedekesOsszeg} lej — hátralék: ${person.idenHianyzo} lej`,
-                bg: "rgba(255, 159, 10, 0.16)",
-                fg: "var(--color-accent)",
+                bg: "var(--fiz-reszben-bg)",
+                fg: "var(--fiz-reszben-fg)",
               }
-            : { szoveg: `Fizetés rendezetlen: ${tartozasSzoveg(person.tartozasOsszeg, person.tartozasEvek)}`, bg: "rgba(255, 159, 10, 0.16)", fg: "var(--color-accent)" }
+            : { szoveg: `Fizetés rendezetlen: ${tartozasSzoveg(person.tartozasOsszeg, person.tartozasEvek)}`, bg: "var(--fiz-baj-bg)", fg: "var(--fiz-baj-fg)" }
         : person.egyhazfenntarto.mentes
-          ? { szoveg: person.egyhazfenntarto.felmentve ? "Felmentve az idei egyházfenntartó alól" : "Mentes az egyházfenntartó alól", bg: "rgba(52, 199, 89, 0.12)", fg: "var(--color-success)" }
+          ? { szoveg: person.egyhazfenntarto.felmentve ? "Felmentve az idei egyházfenntartó alól" : "Mentes az egyházfenntartó alól", bg: "var(--fiz-rendben-bg)", fg: "var(--fiz-rendben-fg)" }
           : (person.egyhazfenntarto.esedekesOsszeg ?? 0) > 0
-            ? { szoveg: "✓ Fizetés rendezve", bg: "rgba(52, 199, 89, 0.16)", fg: "var(--color-success)" }
+            ? { szoveg: "✓ Fizetés rendezve", bg: "var(--fiz-rendben-bg)", fg: "var(--fiz-rendben-fg)" }
             : null;
   // Évenkénti csoportosítás: a részfizetések összeadva; részben fizetett évnél a hátralékkal együtt jelezzük.
   const evCsoportok = (() => {
@@ -2294,7 +2278,7 @@ export function PersonDetail() {
                     <strong>Korábbi (nyitó) tartozás: {nyitoTartozasOsszeg} lej</strong>
                     <span style={{ fontWeight: 400 }}> — a rendszer bevezetése előttről áthozott hátralék</span>
                   </span>
-                  {canEdit && !person.elhunyt && <PayOffOpeningDebtButton personId={person.id} nev={`${szemelyNev(person)}`} osszeg={nyitoTartozasOsszeg} onDone={load} />}
+                  {canEdit && !person.elhunyt && <PayOffOpeningDebtButton personId={person.id} gyulekezetId={person.gyulekezetId} nev={`${szemelyNev(person)}`} osszeg={nyitoTartozasOsszeg} />}
                 </div>
               </div>
             )}
@@ -2336,11 +2320,11 @@ export function PersonDetail() {
             {canEdit && !person.elhunyt && (
               <QuickPaymentForm
                 personId={person.id}
+                gyulekezetId={person.gyulekezetId}
                 nev={`${szemelyNev(person)}`}
                 kind="dues"
                 defaultOsszeg={person.tartozasEvek[0]?.hianyzo ?? null}
                 defaultEv={person.tartozasEvek[0]?.ev}
-                onAdded={load}
               />
             )}
             <EvStatuszok person={person} canEdit={canEdit && !person.elhunyt} onChanged={load} />
@@ -2366,7 +2350,7 @@ export function PersonDetail() {
               canEdit={canEdit}
             />
           ))}
-          {canEdit && !person.elhunyt && <QuickPaymentForm personId={person.id} nev={`${szemelyNev(person)}`} kind="donation" defaultOsszeg={null} onAdded={load} />}
+          {canEdit && !person.elhunyt && <QuickPaymentForm personId={person.id} gyulekezetId={person.gyulekezetId} nev={`${szemelyNev(person)}`} kind="donation" defaultOsszeg={null} />}
           <KapottAjandekok personId={person.id} />
         </div>
       )}

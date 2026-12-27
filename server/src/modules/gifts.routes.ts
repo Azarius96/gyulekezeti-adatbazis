@@ -4,7 +4,7 @@ import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../auth/plugin.js";
 import { canAccessGyulekezet, canEditGyulekezet } from "../auth/scope.js";
 import { befizetesModosit, befizetesRogzit, befizetesTetel, befizetesTorol, nyugtaInfo, nyugtaSzamok, nyugtaTranzakcio, type Tx } from "./nyugtaKonyveles.js";
-import { munkamenetSema, munkamenetVagyUj } from "./nyugta.routes.js";
+import { munkamenetVagyUj, nyugtaMezok } from "./nyugta.routes.js";
 import { ajandekAllapotValtozas, dayString, gyerekSor, haztartasSorrend, localDay, szuroGyerekek, type AjandekAllapot, type GyerekForras } from "./gifts.js";
 
 /**
@@ -228,7 +228,7 @@ export async function giftsRoutes(app: FastifyInstance) {
   app.patch("/api/gift-occasions/:id/recipients/:personId", async (req, reply) => {
     const { id, personId } = req.params as { id: string; personId: string };
     const parsed = z
-      .object({ igenyelt: z.boolean().optional(), fizetett: z.boolean().optional(), fizetettOsszeg: z.number().min(0).max(1_000_000).nullable().optional(), munkamenet: munkamenetSema })
+      .object({ igenyelt: z.boolean().optional(), fizetett: z.boolean().optional(), fizetettOsszeg: z.number().min(0).max(1_000_000).nullable().optional(), ...nyugtaMezok })
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const o = await loadOccasion(id);
@@ -256,6 +256,7 @@ export async function giftsRoutes(app: FastifyInstance) {
         rogzites = await befizetesRogzit(tx, {
           gyulekezetId: o.gyulekezetId, tipus: "AJANDEK", hivatkozasId: r.id, osszeg: fizetve(uj), datum: new Date(),
           nev: `${r.person.vezeteknev} ${r.person.keresztnev}`, leiras: o.nev, munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
+          nyugtaszam: parsed.data.nyugtaszam, szamlaId: parsed.data.szamlaId, konyvelendo: parsed.data.konyvelendo,
         });
       }
       return { uj, rogzites };

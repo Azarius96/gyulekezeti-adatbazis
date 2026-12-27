@@ -6,7 +6,9 @@ import { useSelectedGyulekezet } from "../context/GyulekezetContext";
 import { IconPlus, IconTrash, IconLock, IconLockOpen, IconBook, IconChevronRight, IconMapPin } from "../components/icons";
 import { canEditGyulekezet } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
-import { usePaymentSession, type BefizetesValasz } from "../context/PaymentSessionContext";
+import { usePaymentSession } from "../context/PaymentSessionContext";
+import { useNyugta } from "../lib/nyugtaValasztas";
+import { NyugtaMezo } from "../components/NyugtaMezo";
 import { nyugtaFelirat } from "../lib/nyugta";
 import { DateInput } from "../components/DateInput";
 import { TemetoFejkep, Kopjafa } from "../components/TemetoKepek";
@@ -1083,7 +1085,8 @@ function SirPanel({ sir, onClose, onChanged, canEdit }: { sir: Sir; onClose: () 
 }
 
 function AddGravePurchaseForm({ sirhelyId, gyulekezetId, onDone }: { sirhelyId: string; gyulekezetId: string; onDone: () => void }) {
-  const { record, munkamenet } = usePaymentSession();
+  const { kuld } = usePaymentSession();
+  const nyugta = useNyugta(gyulekezetId);
   const [megvaltoNeve, setMegvaltoNeve] = useState("");
   const [datuma, setDatuma] = useState(maiNap());
   const [osszeg, setOsszeg] = useState("");
@@ -1116,22 +1119,23 @@ function AddGravePurchaseForm({ sirhelyId, gyulekezetId, onDone }: { sirhelyId: 
     e.preventDefault();
     setSaving(true);
     setError(null);
-    try {
-      const valasz = await api.post<BefizetesValasz>("/api/temeto/grave-purchases", {
-        munkamenet,
-        sirhelyId,
-        megvaltoNeve,
-        datuma,
-        ...(osszeg ? { osszeg: Number(osszeg) } : {}),
-      });
-      // a megváltás díja is a nyugta-összesítőbe kerül
-      if (osszeg && Number(osszeg) > 0) record({ personId: "", nev: megvaltoNeve, kind: "grave", ev: null, osszeg: Number(osszeg), valasz });
-      onDone();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Nem sikerült rögzíteni");
-    } finally {
-      setSaving(false);
+    if (nyugta.hiba) {
+      setError(nyugta.hiba);
+      return setSaving(false);
     }
+    const ok = await kuld(gyulekezetId, nyugta.keres(), [
+      {
+        url: "/api/temeto/grave-purchases",
+        torzs: { sirhelyId, megvaltoNeve, datuma, ...(osszeg ? { osszeg: Number(osszeg) } : {}) },
+        personId: "",
+        nev: megvaltoNeve,
+        mi: "sírhelymegváltás",
+        osszeg: Number(osszeg) || 0,
+      },
+    ]);
+    setSaving(false);
+    // hiba esetén az üzenet és az "Újra" gomb az alsó sávon van
+    if (ok) onDone();
   }
 
   return (
@@ -1146,6 +1150,7 @@ function AddGravePurchaseForm({ sirhelyId, gyulekezetId, onDone }: { sirhelyId: 
           value={osszeg}
           onChange={(e) => setOsszeg(e.target.value)}
         />
+        <NyugtaMezo nyugta={nyugta} />
         <button className="btn btn-secondary btn-sm" type="submit" disabled={saving}>
           Mentés
         </button>

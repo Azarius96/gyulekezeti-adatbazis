@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { PageLoader } from "../components/Loading";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../lib/api";
-import { QuickPay } from "../components/QuickPay";
+import { BefizetesGomb, CsaladiBefizetes } from "../components/CsaladiBefizetes";
+import { FizetesJelmagyarazat } from "../components/FizetesJelmagyarazat";
 import { useReloadOnPayment } from "../context/PaymentSessionContext";
 import { memberHighlight, KEDVEZMENY_FG, reszfizetesSzoveg, CSALADI_ALLAPOT_NEVEK, canEditGyulekezet, tartozasSzoveg, type CsaladiAllapot, type TartozasEv, type DuesResult } from "../lib/types";
 import { age as calcAge } from "../lib/age";
@@ -93,6 +94,8 @@ export function HouseholdDetail() {
   const { id } = useParams<{ id: string }>();
   const [household, setHousehold] = useState<HouseholdView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // melyik tag gombjával nyílt a családi befizetés űrlapja
+  const [fizet, setFizet] = useState<string | null>(null);
 
   function load() {
     if (!id) return;
@@ -143,23 +146,35 @@ export function HouseholdDetail() {
         </p>
       )}
 
-      <div className="card" style={{ padding: 0 }}>
+      <FizetesJelmagyarazat />
+      <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+        {fizet && (
+          <CsaladiBefizetes
+            gyulekezetId={household.gyulekezetId}
+            kezdoId={fizet}
+            onClose={() => setFizet(null)}
+            tagok={szuletesiSorrend(household.members, (m) => m.person.szuletesiDatum, (m) => szemelyNev(m.person))
+              .filter((m) => !m.person.elhunyt)
+              .map((m) => ({
+                id: m.person.id,
+                nev: szemelyNev(m.person),
+                esedekes: m.egyhazfenntarto.esedekesOsszeg,
+                idenHianyzo: m.idenHianyzo,
+                reszbenFizetett: m.reszbenFizetett,
+                fizetveIdenre: m.fizetveIdenre,
+              }))}
+          />
+        )}
         {szuletesiSorrend(household.members, (m) => m.person.szuletesiDatum, (m) => szemelyNev(m.person)).map((m) => {
           const age = calcAge(m.person.szuletesiDatum);
-          const color = memberHighlight(m.egyhazfenntarto, m.tobbEveElmaradt, m.reszbenFizetett);
+          const color = memberHighlight({ ...m, elhunyt: m.person.elhunyt });
           return (
             <div
               key={m.id}
-              className="row"
-              style={{
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "18px 24px",
-                borderBottom: "1px solid var(--color-border)",
-                background: color?.bg ?? "transparent",
-              }}
+              className="row hd-tag"
+              style={color ? { background: color.bg, boxShadow: `inset 7px 0 0 ${color.el}` } : undefined}
             >
-              <div style={{ flex: 1 }}>
+              <div className="hd-adat">
               <Link
                 to={`/szemelyek/${m.person.id}`}
                 style={{ textDecoration: "none", color: "var(--color-text)", display: "block" }}
@@ -211,13 +226,7 @@ export function HouseholdDetail() {
                 </span>
               )}
               {!m.person.elhunyt && canEdit && (
-                <QuickPay
-                  personId={m.person.id}
-                  nev={`${szemelyNev(m.person)}`}
-                  defaultOsszeg={m.reszbenFizetett ? m.idenHianyzo : m.egyhazfenntarto.esedekesOsszeg}
-                  fizetveIdenre={m.fizetveIdenre}
-                  reszbenFizetett={m.reszbenFizetett}
-                />
+                <BefizetesGomb fizetveIdenre={m.fizetveIdenre} reszbenFizetett={m.reszbenFizetett} onClick={() => setFizet(m.person.id)} />
               )}
               {!m.person.elhunyt && !canEdit && m.fizetveIdenre && (
                 <span className="badge-sm" style={{ borderColor: "var(--color-primary)", color: "var(--color-primary-dark)" }}>

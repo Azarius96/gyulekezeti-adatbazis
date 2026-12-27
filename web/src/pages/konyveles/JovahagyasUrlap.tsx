@@ -58,6 +58,12 @@ export function JovahagyasUrlap({
         {mezo("iktatoszam", "Egyházközségi iktatószám")}
         {mezo("emeiIktatoszam", "Egyházmegyei iktatószám")}
       </div>
+      {/* a mintafájlból örökölt, előző évi dátum különben a nyomtatott számadásra kerülne */}
+      {tipus === "SZAMADAS" && j.gyulesDatuma && j.gyulesDatuma < `${ev}-12-01` && (
+        <Uzenet tone="hiba">
+          Ez a dátum korábbi, mint a(z) {ev}. év lezárása. A számadás jóváhagyása az év végén vagy a következő év elején történik – ellenőrizd a dátumot, a határozat számát és az iktatószámot.
+        </Uzenet>
+      )}
       {uzenet && <Uzenet tone={uzenet === "Mentve" ? "ok" : "hiba"}>{uzenet}</Uzenet>}
       {szerkeszthet && (
         <UrlapLab>

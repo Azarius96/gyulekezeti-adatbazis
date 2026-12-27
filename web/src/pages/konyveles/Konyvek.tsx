@@ -157,7 +157,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
   const [arfolyam, setArfolyam] = useState("");
   const [sugoNyitva, setSugoNyitva] = useState(false);
   const fejlec = useFejlec(gyulekezetId);
-  // befizetésből keletkezett sor javítása / törlése után a befizetés-összesítő is újraolvassa a nyugtát
+  // befizetésből keletkezett sor javítása / törlése után az oldalak újraolvassák az adatokat
   const { frissit: nyugtaFrissit } = usePaymentSession();
   // Nyugtaszámozás (a befizetésekkel közös számláló): a következő javasolt szám, null = még nincs beállítva
   const [kovetkezo, setKovetkezo] = useState<string | null>(null);

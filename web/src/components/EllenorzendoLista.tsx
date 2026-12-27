@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { fmtLej, usePaymentSession } from "../context/PaymentSessionContext";
+import { fmtLej, usePaymentSession, type NyugtaInfo, type NyugtaKeres } from "../context/PaymentSessionContext";
 
 interface Ellenorzendo {
   id: string;
@@ -22,10 +22,20 @@ const torlesUt = (t: Ellenorzendo) =>
 
 /**
  * Befizetések, amelyeket a program nem írt be (még egyszer) a könyvelésbe: a személynél rögzítve vannak, semmi sem vész el.
- * A biztosan meglévők csak tájékoztatnak; a kétesekről egy kattintással lehet dönteni. `csakDontendo`: a sarokablakban.
+ * A biztosan meglévők csak tájékoztatnak; a kétesekről egy kattintással lehet dönteni. `nyugta`: a mentéskor megadott nyugtaszám, hogy a döntés után is az legyen.
  */
-export function EllenorzendoLista({ gyulekezetId, csakIdk, csakDontendo }: { gyulekezetId: string; csakIdk?: string[]; csakDontendo?: boolean }) {
-  const { version, frissit, removeBefizetes, munkamenet } = usePaymentSession();
+export function EllenorzendoLista({
+  gyulekezetId,
+  csakIdk,
+  nyugta,
+  onDontes,
+}: {
+  gyulekezetId: string;
+  csakIdk?: string[];
+  nyugta?: NyugtaKeres;
+  onDontes?: (hivatkozasId: string, nyugta: NyugtaInfo | null) => void;
+}) {
+  const { version, frissit, removeBefizetes } = usePaymentSession();
   const [tetelek, setTetelek] = useState<Ellenorzendo[]>([]);
   const [hiba, setHiba] = useState<string | null>(null);
   const [folyamatban, setFolyamatban] = useState<string | null>(null);
@@ -55,7 +65,7 @@ export function EllenorzendoLista({ gyulekezetId, csakIdk, csakDontendo }: { gyu
     }
   }
 
-  const lathato = tetelek.filter((t) => (!csakIdk || csakIdk.includes(t.hivatkozasId) || csakIdk.includes(t.id)) && (!csakDontendo || t.dontendo));
+  const lathato = tetelek.filter((t) => !csakIdk || csakIdk.includes(t.hivatkozasId) || csakIdk.includes(t.id));
   if (lathato.length === 0) return null;
   const dontendo = lathato.filter((t) => t.dontendo);
   // a tennivalók mindig látszanak; a csak tájékoztató sorok kérésre
@@ -86,7 +96,7 @@ export function EllenorzendoLista({ gyulekezetId, csakIdk, csakDontendo }: { gyu
               </div>
             </div>
             <div className="ellenorzendo-gombok">
-              <button type="button" className="btn btn-sm" disabled={folyamatban === t.id} onClick={() => void tesz(t, () => api.post(`/api/nyugtak/ellenorzendo/${t.id}/konyvel`, { munkamenet }))}>
+              <button type="button" className="btn btn-sm" disabled={folyamatban === t.id} onClick={() => void tesz(t, async () => onDontes?.(t.hivatkozasId, (await api.post<{ nyugta: NyugtaInfo | null }>(`/api/nyugtak/ellenorzendo/${t.id}/konyvel`, nyugta ?? {})).nyugta))}>
                 Új pénz, könyveld
               </button>
               {t.dontendo &&
@@ -98,6 +108,7 @@ export function EllenorzendoLista({ gyulekezetId, csakIdk, csakDontendo }: { gyu
                     onClick={() =>
                       void tesz(t, async () => {
                         await api.delete(torles);
+                        onDontes?.(t.hivatkozasId, null);
                         removeBefizetes(t.tipus === "NYITO" ? t.id : t.hivatkozasId);
                       })
                     }
@@ -105,7 +116,7 @@ export function EllenorzendoLista({ gyulekezetId, csakIdk, csakDontendo }: { gyu
                     Kétszer írtam be, töröld
                   </button>
                 ) : (
-                  <button type="button" className="btn btn-secondary btn-sm" disabled={folyamatban === t.id} onClick={() => void tesz(t, () => api.post(`/api/nyugtak/ellenorzendo/${t.id}/ugyanaz`, {}))}>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={folyamatban === t.id} onClick={() => void tesz(t, async () => { await api.post(`/api/nyugtak/ellenorzendo/${t.id}/ugyanaz`, {}); onDontes?.(t.hivatkozasId, null); })}>
                     Ugyanaz, nem kell
                   </button>
                 ))}

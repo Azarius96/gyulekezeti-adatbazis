@@ -1,7 +1,7 @@
 import { Suspense, useState, useRef } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { PaymentSessionWidget } from "./PaymentSessionWidget";
+import { NyugtaSav } from "./NyugtaSav";
 import { PageLoader } from "./Loading";
 import { isAdmin, isStatsOnly, isLelkesz, canManageTovabbkepzes, ownGyulekezetIds } from "../lib/types";
 import { TopBar } from "./TopBar";
@@ -226,7 +226,7 @@ export function Layout() {
             </Suspense>
           </ErrorBoundary>
         </main>
-        <PaymentSessionWidget />
+        <NyugtaSav />
       </div>
     </div>
   );

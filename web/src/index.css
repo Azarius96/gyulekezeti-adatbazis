@@ -36,6 +36,12 @@
   --color-accent-light: rgba(196, 135, 30, 0.13);
   --color-success: #1f6b40;
 
+  /* befizetés színkódja: -bg sorháttér, -fg szöveg, -el erős jelzőcsík / jelvény (fehér szöveggel) */
+  --fiz-baj-bg: #f6c4bd;        --fiz-baj-fg: #7a120c;        --fiz-baj-el: #c0271d;
+  --fiz-reszben-bg: #f8dc9f;    --fiz-reszben-fg: #633a00;    --fiz-reszben-el: #a96200;
+  --fiz-rendben-bg: #c2e5cb;    --fiz-rendben-fg: #0d4a27;    --fiz-rendben-el: #1a7a41;
+  --fiz-kedvezmeny-bg: #dacdf5; --fiz-kedvezmeny-fg: #3a1f7d; --fiz-kedvezmeny-el: #6842c2;
+
   --focus: #2a78b0;
   --focus-ring: 0 0 0 3px rgba(42, 120, 176, 0.25);
 
@@ -756,7 +762,7 @@ a.csalad-nev { text-decoration: underline; text-decoration-color: color-mix(in s
 .tiszt-lezaras { flex-shrink: 0; padding: 0; background: none; border: none; cursor: pointer; font: inherit; font-size: var(--font-size-sm); color: var(--color-text-muted); text-decoration: underline; }
 
 /* ---------- 8. Temető: saját, visszafogott mohazöld-kő hangulat ugyanazokkal a méretekkel ---------- */
-div:has(> .app-main .temeto-oldal) { background: #e8ece3; }
+div:has(> .app-main .temeto-oldal) { background: #c2cbbf; }
 .temeto-oldal {
   --color-surface: rgba(60, 85, 45, 0.045);
   --color-surface-alt: rgba(60, 85, 45, 0.085);

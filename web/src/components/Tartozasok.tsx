@@ -1,10 +1,13 @@
-import { useEffect, useState, type ButtonHTMLAttributes } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useCimAllapot } from "../lib/useCimAllapot";
 import { canEditGyulekezet, tartozasReszek } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
-import { usePaymentSession, type BefizetesValasz } from "../context/PaymentSessionContext";
+import { usePaymentSession, useReloadOnPayment } from "../context/PaymentSessionContext";
+import { useNyugta } from "../lib/nyugtaValasztas";
+import { parsePenz } from "../pages/konyveles/common";
+import { NyugtaMezo } from "./NyugtaMezo";
 import { tartozasPdf } from "../lib/tartozasPdf";
 import { age as eletkor } from "../lib/age";
 
@@ -54,43 +57,17 @@ interface DebtorsResponse {
 /** Tartozás kifizetése (részben vagy egészben): a befizetett összeg a legrégebbi hátralékra számolódik el
  * (előbb a nyitó tartozásra, majd évenként növekvő sorrendben az egyes évek hiányzó összegére), így
  * a személy a lista maradék tartozásával marad, vagy kikerül belőle, ha mindent rendezett. */
-function PayDebt({
-  personId,
-  nev,
-  osszeg,
-  evTol,
-  evIg,
-  onDone,
-}: {
+interface PayDebtProps {
   personId: string;
+  gyulekezetId: string;
   nev: string;
   osszeg: number;
   evTol: number;
   evIg: number;
-  onDone: () => void;
-}) {
-  const { record, munkamenet } = usePaymentSession();
+}
+
+function PayDebt(props: PayDebtProps) {
   const [open, setOpen] = useState(false);
-  const [fizetettOsszeg, setFizetettOsszeg] = useState(String(osszeg));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handlePay() {
-    const paid = Number(fizetettOsszeg);
-    if (!paid || paid <= 0) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const r = await api.post<{ befizetesek: ({ ev: number | null; osszeg: number } & BefizetesValasz)[] }>("/api/dues-debtors/pay", { personId, osszeg: paid, evTol, evIg, munkamenet });
-      for (const b of r.befizetesek) record({ personId, nev, kind: "dues", ev: b.ev, osszeg: b.osszeg, valasz: b });
-      onDone();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Nem sikerült rögzíteni");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   if (!open) {
     return (
       <button className="btn btn-secondary btn-sm" onClick={() => setOpen(true)}>
@@ -98,27 +75,39 @@ function PayDebt({
       </button>
     );
   }
+  return <PayDebtForm {...props} onClose={() => setOpen(false)} />;
+}
+
+function PayDebtForm({ personId, gyulekezetId, nev, osszeg, evTol, evIg, onClose }: PayDebtProps & { onClose: () => void }) {
+  const { kuld } = usePaymentSession();
+  const nyugta = useNyugta(gyulekezetId);
+  const [fizetettOsszeg, setFizetettOsszeg] = useState(String(osszeg));
+  const [error, setError] = useState<string | null>(null);
+
+  function handlePay(e: FormEvent) {
+    e.preventDefault();
+    const paid = parsePenz(fizetettOsszeg);
+    if (!(paid > 0)) return setError("Pozitív összeget adj meg");
+    if (paid - osszeg > 0.01) return setError(`Nagyobb a tartozásnál (${osszeg} lej)`);
+    if (nyugta.hiba) return setError(nyugta.hiba);
+    void kuld(gyulekezetId, nyugta.keres(), [{ url: "/api/dues-debtors/pay", torzs: { personId, osszeg: paid, evTol, evIg }, personId, nev, mi: "tartozás", osszeg: paid }]);
+    onClose();
+  }
 
   return (
-    <div className="stack" style={{ gap: 6, alignItems: "flex-end" }}>
+    <form className="stack" style={{ gap: 6, alignItems: "flex-end" }} onSubmit={handlePay}>
       <div className="row" style={{ alignItems: "center", gap: 6, justifyContent: "flex-end" }}>
-        <input
-          type="number"
-          min="0"
-          max={osszeg}
-          style={{ width: 90 }}
-          value={fizetettOsszeg}
-          onChange={(e) => setFizetettOsszeg(e.target.value)}
-        />
-        <button className="btn btn-secondary btn-sm" disabled={saving} onClick={handlePay}>
-          {saving ? "Mentés..." : "Rögzítés"}
+        <input autoFocus onFocus={(e) => e.target.select()} inputMode="decimal" aria-label="Összeg (lej)" style={{ width: 90 }} value={fizetettOsszeg} onChange={(e) => setFizetettOsszeg(e.target.value)} />
+        <NyugtaMezo nyugta={nyugta} />
+        <button className="btn btn-secondary btn-sm" type="submit">
+          Rögzítés
         </button>
-        <button className="btn btn-secondary btn-sm" onClick={() => setOpen(false)}>
+        <button className="btn btn-secondary btn-sm" type="button" onClick={onClose}>
           Mégse
         </button>
       </div>
       {error && <span style={{ color: "var(--color-danger)", fontSize: "var(--font-size-sm)" }}>{error}</span>}
-    </div>
+    </form>
   );
 }
 
@@ -149,6 +138,9 @@ export function Tartozasok({ gyulekezetId, showGyulekezetNev, alapEvekSzama }: {
   useEffect(() => {
     load(evTol, evIg);
   }, [gyulekezetId, alapEvekSzama]);
+
+  // befizetés után a lista a háttérben frissül
+  useReloadOnPayment(() => load(evTol, evIg));
 
   function includePreviousYears() {
     const tol = String(CURRENT_YEAR - 5);
@@ -220,11 +212,11 @@ export function Tartozasok({ gyulekezetId, showGyulekezetNev, alapEvekSzama }: {
                   {canEditGyulekezet(user, d.gyulekezetId) && (
                     <PayDebt
                       personId={d.personId}
+                      gyulekezetId={d.gyulekezetId}
                       nev={d.nev}
                       osszeg={d.osszesTartozas}
                       evTol={data.evTol}
                       evIg={data.evIg}
-                      onDone={() => load(evTol, evIg)}
                     />
                   )}
                 </div>

@@ -6,7 +6,7 @@ import { requireAuth } from "../auth/plugin.js";
 import { getDuesBandsForYear, szemelyDijBesorolas, dijStatisztika, dijKategoria, loadDuesContext, evAllapot, tartozasElsoEv, DIJ_SZEMELY_SELECT, type DuesContext } from "./duesCalc.js";
 import { baniba, lejSzoveg } from "./konyvelesCalc.js";
 import { befizetesModosit, befizetesRogzit, befizetesTetel, befizetesTorol, nyugtaSzamok, nyugtaTranzakcio, type Rogzites } from "./nyugtaKonyveles.js";
-import { munkamenetSema, munkamenetVagyUj } from "./nyugta.routes.js";
+import { munkamenetVagyUj, nyugtaMezok } from "./nyugta.routes.js";
 import type { NyugtaTetelTipus } from "./nyugtaCalc.js";
 import { egyszer, egyszerUrit } from "../lib/egyszer.js";
 
@@ -482,7 +482,7 @@ export async function duesRoutes(app: FastifyInstance) {
       osszeg: z.number().positive(),
       evTol: z.number().int().min(1900).max(3000),
       evIg: z.number().int().min(1900).max(3000),
-      munkamenet: munkamenetSema,
+      ...nyugtaMezok,
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
@@ -500,7 +500,8 @@ export async function duesRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: `A befizetés (${parsed.data.osszeg} lej) nagyobb a tartozásnál (${debtor.osszesTartozas} lej)` });
     }
 
-    const munkamenet = munkamenetVagyUj(parsed.data.munkamenet);
+    const { nyugtaszam, szamlaId, konyvelendo } = parsed.data;
+    const nyugta = { nyugtaszam, szamlaId, konyvelendo, munkamenet: munkamenetVagyUj(parsed.data.munkamenet) };
     // a nyitó tartozás, az évenkénti befizetések és a könyvelés EGY tranzakcióban változik
     return egyszer(`tartozas|${user.id}|${JSON.stringify(parsed.data)}`, () => nyugtaTranzakcio(person.gyulekezetId, async (tx) => {
       const p = (await tx.person.findUnique({ where: { id: parsed.data.personId }, select: { vezeteknev: true, keresztnev: true, nyitoTartozas: true } }))!;
@@ -510,7 +511,7 @@ export async function duesRoutes(app: FastifyInstance) {
       const nyito = Math.min(remaining, baniba(p.nyitoTartozas.toString()));
       if (nyito > 0) {
         await tx.person.update({ where: { id: parsed.data.personId }, data: { nyitoTartozas: lejSzoveg(baniba(p.nyitoTartozas.toString()) - nyito) } });
-        const r = await befizetesRogzit(tx, { gyulekezetId: person.gyulekezetId, tipus: "NYITO", hivatkozasId: parsed.data.personId, osszeg: nyito / 100, datum: new Date(), nev, munkamenet });
+        const r = await befizetesRogzit(tx, { gyulekezetId: person.gyulekezetId, tipus: "NYITO", hivatkozasId: parsed.data.personId, osszeg: nyito / 100, datum: new Date(), nev, ...nyugta });
         befizetesek.push({ ev: null, osszeg: nyito / 100, ...rogzitesValasz("NYITO", r.tetelId!, person.gyulekezetId, r) });
         remaining -= nyito;
       }
@@ -521,7 +522,7 @@ export async function duesRoutes(app: FastifyInstance) {
         const payment = await tx.duesPayment.create({
           data: { personId: parsed.data.personId, ev: e.ev, osszeg: lejSzoveg(pay), fizetesDatuma: new Date(), gyulekezetIdEkkor: person.gyulekezetId },
         });
-        const r = await befizetesRogzit(tx, { gyulekezetId: person.gyulekezetId, tipus: "JARULEK", hivatkozasId: payment.id, osszeg: pay / 100, datum: payment.fizetesDatuma, ev: e.ev, nev, munkamenet });
+        const r = await befizetesRogzit(tx, { gyulekezetId: person.gyulekezetId, tipus: "JARULEK", hivatkozasId: payment.id, osszeg: pay / 100, datum: payment.fizetesDatuma, ev: e.ev, nev, ...nyugta });
         befizetesek.push({ ev: e.ev, osszeg: pay / 100, ...rogzitesValasz("JARULEK", payment.id, person.gyulekezetId, r) });
         remaining -= pay;
       }
@@ -536,7 +537,7 @@ export async function duesRoutes(app: FastifyInstance) {
       osszeg: z.number().positive(),
       megjegyzes: z.string().optional().nullable(),
       fizetesDatuma: z.string().optional().nullable(),
-      munkamenet: munkamenetSema,
+      ...nyugtaMezok,
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
@@ -564,6 +565,7 @@ export async function duesRoutes(app: FastifyInstance) {
       const r = await befizetesRogzit(tx, {
         gyulekezetId: person.gyulekezetId, tipus: "JARULEK", hivatkozasId: payment.id, osszeg: parsed.data.osszeg,
         datum: payment.fizetesDatuma, ev: payment.ev, nev: nevOsszerak(person), munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
+        nyugtaszam: parsed.data.nyugtaszam, szamlaId: parsed.data.szamlaId, konyvelendo: parsed.data.konyvelendo,
       });
       return { ...payment, ...rogzitesValasz("JARULEK", payment.id, person.gyulekezetId, r) };
     }));
@@ -577,7 +579,7 @@ export async function duesRoutes(app: FastifyInstance) {
       osszeg: z.number().positive(),
       celja: z.string().optional().nullable(),
       fizetesDatuma: z.string().optional().nullable(),
-      munkamenet: munkamenetSema,
+      ...nyugtaMezok,
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
@@ -605,6 +607,7 @@ export async function duesRoutes(app: FastifyInstance) {
       const r = await befizetesRogzit(tx, {
         gyulekezetId: person.gyulekezetId, tipus: "ADOMANY", hivatkozasId: donation.id, osszeg: parsed.data.osszeg,
         datum: donation.fizetesDatuma, ev: donation.ev, nev: nevOsszerak(person), leiras: donation.celja, munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
+        nyugtaszam: parsed.data.nyugtaszam, szamlaId: parsed.data.szamlaId, konyvelendo: parsed.data.konyvelendo,
       });
       return { ...donation, ...rogzitesValasz("ADOMANY", donation.id, person.gyulekezetId, r) };
     }));

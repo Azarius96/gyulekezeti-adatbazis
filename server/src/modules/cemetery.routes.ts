@@ -6,7 +6,7 @@ import { requireAuth } from "../auth/plugin.js";
 import { applyWidowhoodCascade, endPositionsOnDeath } from "./family.js";
 import { szovegesSema, szovegesMezok } from "../lib/anyakonyvMezok.js";
 import { befizetesModosit, befizetesRogzit, befizetesTetel, befizetesTorol, nyugtaSzamok, nyugtaTranzakcio } from "./nyugtaKonyveles.js";
-import { munkamenetSema, munkamenetVagyUj } from "./nyugta.routes.js";
+import { munkamenetVagyUj, nyugtaMezok } from "./nyugta.routes.js";
 
 /**
  * TEMETŐ MODUL
@@ -482,7 +482,7 @@ export async function cemeteryRoutes(app: FastifyInstance) {
       megvaltoPersonId: z.string().optional().nullable(),
       datuma: z.string(),
       osszeg: z.number().nonnegative().optional(),
-      munkamenet: munkamenetSema,
+      ...nyugtaMezok,
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
@@ -514,6 +514,7 @@ export async function cemeteryRoutes(app: FastifyInstance) {
       const r = await befizetesRogzit(tx, {
         gyulekezetId, tipus: "SIRHELY", hivatkozasId: purchase.id, osszeg, datum: datuma,
         nev: parsed.data.megvaltoNeve, munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
+        nyugtaszam: parsed.data.nyugtaszam, szamlaId: parsed.data.szamlaId, konyvelendo: parsed.data.konyvelendo,
       });
       return { ...purchase, hivatkozas: { tipus: "SIRHELY", id: purchase.id }, gyulekezetId, szamozas: r.szamozas, nyugta: r.nyugta, ellenorzes: r.ellenorzes };
     });

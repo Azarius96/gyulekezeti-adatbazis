@@ -1,5 +1,6 @@
 /** A befizetés nyugtája a listákban (a szerver adja a befizetések mellé). */
 export interface NyugtaJel {
+  id?: string;
   szam: string | null;
   bank: boolean;
   kimaradt: boolean;

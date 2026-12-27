@@ -88,7 +88,7 @@ export function Konyveles() {
     setHibaFrissit((n) => n + 1);
   };
 
-  // a sarokablakban rögzített befizetés azonnal megjelenik a nyitott könyvelésben is
+  // a máshol rögzített befizetés azonnal megjelenik a nyitott könyvelésben is
   useReloadOnPayment(betoltEsHibak);
 
   const hibakSzama = useHibakSzama(gyulekezetId, ev, hibaFrissit);

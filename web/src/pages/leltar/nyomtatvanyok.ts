@@ -1,7 +1,7 @@
 import { nyomtatDokumentum } from "../../lib/nyomtatas";
 import { LAPOZAS_CSS, lapozottOldalak } from "../../lib/nyomtatasLapozas";
 import { datumRo, esc, lej } from "../../lib/gyulEv";
-import { CSOPORTOK, type Hatarozat, type Targy } from "./common";
+import { CSOPORTOK, csoportNev, type Hatarozat, type Targy } from "./common";
 
 /**
  * A vagyonleltár nyomtatványai: leltárkönyv, leltárszám-regiszter, leltárív (Lista de inventariere), selejtezési jegyzőkönyv
@@ -27,6 +27,9 @@ const CSS = `
   .zaro { margin-top: 5mm; font-size: 11px; }
   .alairas { display: flex; justify-content: space-around; gap: 8mm; margin-top: 11mm; text-align: center; }
   .alairas div { flex: 1; max-width: 62mm; border-top: 1px solid #000; padding-top: 1mm; }
+  .fisa td { height: 6.5mm; font-size: 10.5px; }
+  .fisa-adat th { width: 58mm; text-align: left; font-size: 10.5px; }
+  .fisa-adat { margin-bottom: 4mm; }
   ${LAPOZAS_CSS}
 `;
 
@@ -94,6 +97,59 @@ export function leltarKonyv(gyulekezetNev: string, targyak: Targy[]) {
     }),
     true,
   );
+}
+
+/** A beszerzés napja plusz a használati évek: ekkorra amortizálódik teljesen. */
+function evekkelKesobb(datum: string, evek: number): string {
+  const d = new Date(`${datum.slice(0, 10)}T00:00:00Z`);
+  d.setUTCFullYear(d.getUTCFullYear() + evek);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Alapeszköz nyilvántartási lapja (Fişa mijlocului fix, a leltár-munkafüzet „Fisa" lapja): tárgyanként egy A4-es lap.
+ * A besorolási kód és a tartozékok kézzel töltendők; a használati idő elhagyható (akkor üres vonal marad).
+ */
+export function alapeszkozLapok(gyulekezetNev: string, targyak: Targy[], hasznalatiEv: number | null) {
+  const vonal = "______________________";
+  const lapok = targyak.map((t) => {
+    const mozgasok = [
+      { datum: t.beszerzesDatuma, irat: esc(t.beszerzesModja), muvelet: '<span class="ro">Valoare inițială</span> – kezdeti érték', db: t.mennyisegSzoveg, be: t.beszerzesiErtek, ki: 0 },
+      ...t.selejtezesek
+        .filter((s) => !s.sztorno)
+        .map((s) => ({ datum: s.hatarozatDatuma as string | null, irat: esc(s.hatarozatSzam), muvelet: '<span class="ro">Scoatere din evidență</span> – selejtezés', db: s.mennyisegSzoveg, be: 0, ki: s.ertek })),
+    ];
+    let egyenleg = 0;
+    const sorok = mozgasok.map((m) => {
+      egyenleg = osszead([egyenleg, m.be, -m.ki]);
+      return `<tr><td class="c">${t.leltariSzam}</td><td class="c">${m.datum ? datumRo(m.datum) : ""}</td><td>${m.irat}</td><td>${m.muvelet}</td><td class="r">${esc(m.db)}</td>
+        <td class="r">${m.be ? lej(m.be) : ""}</td><td class="r">${m.ki ? lej(m.ki) : ""}</td><td class="r">${lej(egyenleg)}</td></tr>`;
+    });
+    const ures = `<tr>${"<td></td>".repeat(8)}</tr>`.repeat(Math.max(0, 14 - sorok.length));
+    const adat = (ro: string, hu: string, ertek: string) => `<tr><th>${ro}<br/><span class="ro">${hu}</span></th><td>${ertek}</td></tr>`;
+    return `<div class="oldal">
+      ${fej(gyulekezetNev, "FIȘA MIJLOCULUI FIX", "Alapeszköz nyilvántartási lapja")}
+      <table class="fisa fisa-adat">
+        ${adat("Nr. inventar", "Leltári szám", String(t.leltariSzam))}
+        ${adat("Denumirea și caracteristicile", "Megnevezés, tulajdonságok", `${esc(t.megnevezes)}${t.leiras ? ` – ${esc(t.leiras)}` : ""}${t.megjegyzes ? `<br/>${esc(t.megjegyzes)}` : ""}`)}
+        ${adat("Accesorii", "Tartozékok", "")}
+        ${adat("Locul", "Helyszín / felelős", esc(t.hely))}
+        ${adat("Categoria", "Kategória", csoportNev(t.csoport))}
+        ${adat("Codul de clasificare", "Besorolási kód", vonal)}
+        ${adat("Data dării în folosință", "Használat kezdete", t.beszerzesDatuma ? datumRo(t.beszerzesDatuma) : vonal)}
+        ${adat("Durata de serviciu normată", "Használati idő", hasznalatiEv ? `${hasznalatiEv} év` : vonal)}
+        ${adat("Data amortizării complete", "Teljes amortizáció időpontja", hasznalatiEv && t.beszerzesDatuma ? datumRo(evekkelKesobb(t.beszerzesDatuma, hasznalatiEv)) : vonal)}
+        ${adat("Norma de amortizare", "Amortizációs kulcs (évi)", hasznalatiEv ? `${(100 / hasznalatiEv).toLocaleString("ro-RO", { maximumFractionDigits: 2 })} %` : vonal)}
+      </table>
+      <table class="fisa">
+        <thead><tr><th style="width:9%">Leltári<br/>szám</th><th style="width:11%">Irat kelte</th><th style="width:14%">Irat fajtája,<br/>száma</th><th style="width:28%">Értékváltozás</th><th style="width:7%">Db</th>
+          <th style="width:10%">Bevétel<br/><span class="ro">Debit</span></th><th style="width:10%">Kiadás<br/><span class="ro">Credit</span></th><th style="width:11%">Egyenleg<br/><span class="ro">Sold</span></th></tr></thead>
+        <tbody>${sorok.join("")}${ures}</tbody>
+      </table>
+      ${alairas(["Lelkipásztor", "Preot"], ["Főgondnok / gondnok", "Curator"])}
+    </div>`;
+  });
+  nyomtat("Alapeszköz nyilvántartási lapok", lapok.join(""), false);
 }
 
 /** Leltárszám-regiszter: a leltári számok időrendben (a szám a tárgyon is szerepel). */

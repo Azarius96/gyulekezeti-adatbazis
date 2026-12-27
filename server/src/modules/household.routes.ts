@@ -26,6 +26,7 @@ const memberPersonSelect = {
 } as const;
 
 interface HouseholdListQuery {
+  id?: string;
   gyulekezetId?: string;
   q?: string;
   elhunyt?: string;
@@ -164,6 +165,8 @@ export async function householdRoutes(app: FastifyInstance) {
     if (query.gyulekezetId) {
       where.gyulekezetId = query.gyulekezetId;
     }
+    // egyetlen háztartás frissítése (befizetés után), ugyanebben az alakban
+    if (query.id) where.id = String(query.id);
     // A névre/címre kereső "q" szándékosan NEM itt, az adatbázis-szintű where-ben szűr - a
     // Postgres `contains` ékezet-érzékeny lenne (pl. "szabo" nem találná meg "Szabó"-t), ezért
     // a q-alapú illesztés lejjebb, memóriában (ld. matchesAllWords) történik.

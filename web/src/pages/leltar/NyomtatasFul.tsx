@@ -2,9 +2,9 @@ import { useState } from "react";
 import { api, API_BASE } from "../../lib/api";
 import { datumRo, hibaSzoveg, Kartya, NyomtatGomb } from "../../lib/gyulEv";
 import { Uzenet } from "../../components/ui/Modul";
-import { hatarozatok, type LeltarValasz } from "./common";
+import { hatarozatok, KIS_ERTEK_HATAR, type LeltarValasz } from "./common";
 import {
-  leltarKonyv, leltarSzamRegiszter, leltariv, selejtezesiJegyzokonyv, vagyonleltarJelentes,
+  alapeszkozLapok, leltarKonyv, leltarSzamRegiszter, leltariv, selejtezesiJegyzokonyv, vagyonleltarJelentes,
   type LeltarivAdat, type VagyonleltarAdat,
 } from "./nyomtatvanyok";
 import { maiNap } from "../../lib/datum";
@@ -20,6 +20,10 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, adat }: { gyulek
   const [datum, setDatum] = useState(() => alapDatum(ev));
   const [hatarozatKulcs, setHatarozatKulcs] = useState("");
   const [hiba, setHiba] = useState<string | null>(null);
+  const [eszkozId, setEszkozId] = useState("");
+  const [hasznalatiEv, setHasznalatiEv] = useState("");
+  // alapeszköz: a kis értékhatár feletti, még meglévő tárgy
+  const alapeszkozok = adat.targyak.filter((t) => t.csoport !== "KIS_ERTEKU" && t.egysegErtek >= KIS_ERTEK_HATAR && t.maradek > 0).sort((a, b) => a.leltariSzam - b.leltariSzam);
   const lista = hatarozatok(adat.targyak);
   const hatarozat = lista.find((h) => h.kulcs === hatarozatKulcs);
   const ures = adat.targyak.length === 0;
@@ -59,6 +63,29 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, adat }: { gyulek
 
         <Kartya cim="Leltárszám-regiszter" leiras="A leltári számok sorrendben, megnevezéssel és hellyel.">
           <NyomtatGomb onClick={() => leltarSzamRegiszter(gyulekezetNev, adat.targyak)} disabled={ures} />
+        </Kartya>
+
+        <Kartya cim="Alapeszköz nyilvántartási lap (Fişa mijlocului fix)" leiras={`Tárgyanként egy lap a ${KIS_ERTEK_HATAR} lej vagy annál nagyobb egységértékű tárgyakról; a pénzügyi vizsgálatkor be kell mutatni.`}>
+          <div className="field" style={{ minWidth: 220 }}>
+            <label>Tárgy</label>
+            <select value={eszkozId} onChange={(e) => setEszkozId(e.target.value)}>
+              <option value="">Minden alapeszköz ({alapeszkozok.length} lap)</option>
+              {alapeszkozok.map((t) => (
+                <option key={t.id} value={t.id}>{t.leltariSzam} – {t.megnevezes.slice(0, 60)}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field" style={{ width: 150 }}>
+            <label>Használati idő (év)</label>
+            <input type="number" min={1} max={100} value={hasznalatiEv} placeholder="üresen: kézzel" onChange={(e) => setHasznalatiEv(e.target.value)} />
+          </div>
+          <NyomtatGomb
+            disabled={alapeszkozok.length === 0}
+            onClick={() => {
+              const ev = Number(hasznalatiEv);
+              alapeszkozLapok(gyulekezetNev, eszkozId ? alapeszkozok.filter((t) => t.id === eszkozId) : alapeszkozok, ev >= 1 && ev <= 100 ? Math.round(ev) : null);
+            }}
+          />
         </Kartya>
 
         <Kartya cim="Selejtezési jegyzőkönyv" leiras="Egy presbiteri határozathoz tartozó selejtezett tárgyak, aláírássorokkal.">

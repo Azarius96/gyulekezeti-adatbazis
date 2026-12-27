@@ -6,11 +6,11 @@ import { requireAuth } from "../auth/plugin.js";
 import { canEditGyulekezet } from "../auth/scope.js";
 import { gyulHozzaferes, napSzoveg, nulSzuro } from "../lib/gyulHozzaferes.js";
 import { baniba, lejSzoveg } from "./konyvelesCalc.js";
-import { bukarestiNap, ervenyesNyugtaszam, NYUGTASZAM_HIBA } from "./nyugtaCalc.js";
+import { bukarestiNap, ervenyesNyugtaszam, kovetkezoSzam, NYUGTASZAM_HIBA } from "./nyugtaCalc.js";
 import { tombSzerintiSzam } from "./nyugtatomb.js";
 import { egyszer, egyszerUrit } from "../lib/egyszer.js";
 import {
-  befizetesRogzit, befizetesTetel, egyeztet, kasszaSzamla, munkamenetNyugta, nyugtaInfo, nyugtaModosit, szamozasBiztosit, nyugtaTranzakcio, szamlaloBeallit,
+  befizetesRogzit, befizetesTetel, celNyugta, egyeztet, hasznaltSzam, kasszaSzamla, munkamenetNyugta, nyugtaInfo, nyugtaModosit, szamozasBiztosit, nyugtaTranzakcio, szamlaloBeallit,
   type NyugtaInfo, type Tx, type UjBefizetes,
 } from "./nyugtaKonyveles.js";
 
@@ -23,6 +23,14 @@ export const munkamenetSema = z.string().trim().min(8).max(100).optional();
 export const munkamenetVagyUj = (m: string | undefined) => m ?? randomUUID();
 
 const nyugtaszam = z.string().trim().refine(ervenyesNyugtaszam, NYUGTASZAM_HIBA);
+
+/** A befizetést rögzítő végpontok nyugta-mezői. */
+export const nyugtaMezok = {
+  munkamenet: munkamenetSema,
+  nyugtaszam: z.union([nyugtaszam, z.literal("")]).optional().nullable(),
+  szamlaId: z.string().min(1).optional().nullable(),
+  konyvelendo: z.boolean().optional(),
+};
 
 const csatolSema = z.object({ tipus: z.enum(["JARULEK", "ADOMANY", "AJANDEK", "SIRHELY", "NYITO"]), id: z.string().min(1) });
 
@@ -82,9 +90,11 @@ export async function nyugtaRoutes(app: FastifyInstance) {
       prisma.nyugtaSzamozas.findUnique({ where: { gyulekezetId } }),
       prisma.penzSzamla.findMany({ where: { gyulekezetId, aktiv: true, valuta: "RON" }, select: { id: true, kod: true, nev: true, tipus: true } }),
     ]);
+    // a javasolt szám: elfogyott tömb után a következő tömb első lapja, a már használtakat átugorva
+    let kovetkezo = sz ? (await tombSzerintiSzam(prisma, gyulekezetId, sz.kovetkezo)).szam : null;
+    for (let i = 0; kovetkezo && i < 200 && (await hasznaltSzam(prisma as unknown as Tx, gyulekezetId, kovetkezo, null)); i++) kovetkezo = kovetkezoSzam(kovetkezo);
     return {
-      // a javasolt szám: elfogyott tömb után a következő tömb első lapja
-      kovetkezo: sz ? (await tombSzerintiSzam(prisma, gyulekezetId, sz.kovetkezo)).szam : null,
+      kovetkezo,
       szamlak: szamlak.sort((a, b) => (a.kod === "K" ? -1 : b.kod === "K" ? 1 : a.kod.localeCompare(b.kod))),
     };
   });
@@ -154,7 +164,7 @@ export async function nyugtaRoutes(app: FastifyInstance) {
   // A korábbi (nyitó) tartozás törlesztése: a nyitó egyenleg csökken, és a befizetés a nyugtára / könyvelésbe kerül.
   app.post("/api/persons/:id/nyito-befizetes", async (req, reply) => {
     const { id } = req.params as { id: string };
-    const parsed = z.object({ osszeg: z.number().positive().max(1_000_000_000), munkamenet: munkamenetSema }).safeParse(req.body);
+    const parsed = z.object({ osszeg: z.number().positive().max(1_000_000_000), ...nyugtaMezok }).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const person = await prisma.person.findUnique({ where: { id }, select: { gyulekezetId: true } });
     if (!person) return reply.code(404).send({ error: "Nem található" });
@@ -174,6 +184,9 @@ export async function nyugtaRoutes(app: FastifyInstance) {
         datum: new Date(),
         nev: nevOsszerak(p),
         munkamenet: munkamenetVagyUj(parsed.data.munkamenet),
+        nyugtaszam: parsed.data.nyugtaszam,
+        szamlaId: parsed.data.szamlaId,
+        konyvelendo: parsed.data.konyvelendo,
       });
       return { ok: true, hivatkozas: { tipus: "NYITO", id: r.tetelId! }, gyulekezetId: person.gyulekezetId, szamozas: r.szamozas, nyugta: r.nyugta, ellenorzes: r.ellenorzes };
     }));
@@ -220,7 +233,7 @@ export async function nyugtaRoutes(app: FastifyInstance) {
   app.post("/api/nyugtak/ellenorzendo/:id/:dontes", async (req, reply) => {
     const { id, dontes } = req.params as { id: string; dontes: string };
     if (dontes !== "konyvel" && dontes !== "ugyanaz") return reply.code(404).send({ error: "Nem található" });
-    const parsed = z.object({ munkamenet: munkamenetSema }).safeParse(req.body ?? {});
+    const parsed = z.object(nyugtaMezok).safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const t = await prisma.nyugtaTetel.findFirst({ where: { id } });
     if (!t) return reply.code(404).send({ error: "Nem található" });
@@ -233,7 +246,7 @@ export async function nyugtaRoutes(app: FastifyInstance) {
         await tx.nyugtaTetel.update({ where: { id }, data: { allapot: "LEZART" } });
         return { ok: true, nyugta: null };
       }
-      const ny = await munkamenetNyugta(tx, t.gyulekezetId, munkamenetVagyUj(parsed.data.munkamenet));
+      const ny = await celNyugta(tx, t.gyulekezetId, munkamenetVagyUj(parsed.data.munkamenet), parsed.data);
       await tx.nyugtaTetel.update({ where: { id }, data: { nyugtaId: ny.id, allapot: null, fedezoId: null, ok: null } });
       await egyeztet(tx, ny.id);
       return { ok: true, nyugta: await nyugtaInfo(tx, ny.id, ny.figyelmeztetes) };
