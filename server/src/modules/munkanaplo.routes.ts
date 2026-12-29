@@ -8,6 +8,7 @@ import { baniba, ervenyesKonyvelesiNap } from "./konyvelesCalc.js";
 import { KATEKEZIS_JELLEGEK, LATOGATAS_JELLEGEK, NAPSZAKOK, SZOLGALAT_JELLEGEK, osszesito, szarmaztat, tipusStatisztika } from "./munkanaploCalc.js";
 import { FEJEZETEK, JELENTES_MEZOK, MEZO_KULCS_SZERINT, mezoErtek } from "./jelentesMezok.js";
 import { adatlapOlvas, jelentesLanc, naploBetolt } from "./munkanaplo.jelentes.js";
+import { elemez } from "./munkanaploElemzes.js";
 
 /**
  * LELKIPÁSZTORI MUNKANAPLÓ ÉS LELKÉSZI JELENTÉS
@@ -162,6 +163,7 @@ export async function munkanaploRoutes(app: FastifyInstance) {
 
     // a sorszám évente 1-től indul, dátum szerinti sorrendben
     return {
+      gyulekezetId,
       ev,
       evek: [...evek].sort((a, b) => b - a),
       szolgalatok: sz.map((s, i) => ({
@@ -184,6 +186,33 @@ export async function munkanaploRoutes(app: FastifyInstance) {
       statisztika: tipusStatisztika(ev, naplo.szolgalatok),
       listak: { szolgalat: SZOLGALAT_JELLEGEK, napszak: NAPSZAKOK, katekezis: KATEKEZIS_JELLEGEK, latogatas: LATOGATAS_JELLEGEK },
     };
+  });
+
+  /** A lelkész statisztikája (igék, énekek, jelenlét, látogatás) egy időszakra; a „régen” méréséhez a korábbiakat is nézi. */
+  app.get("/api/munkanaplo/elemzes", async (req, reply) => {
+    const parsed = z.object({ gyulekezetId: z.string().min(1), tol: z.string().regex(isoNap), ig: z.string().regex(isoNap) }).safeParse(req.query);
+    if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+    const { gyulekezetId, tol, ig } = parsed.data;
+    if (!ervenyesKonyvelesiNap(tol) || !ervenyesKonyvelesiNap(ig) || tol > ig) return reply.code(400).send({ error: "Érvénytelen időszak (2000 és 2100 között)" });
+    if (!(await gyulHozzaferes(req, reply, gyulekezetId, false))) return;
+    const where = { gyulekezetId, datum: { lte: napDatum(ig) } };
+    const orderBy = [{ datum: "asc" as const }, { createdAt: "asc" as const }];
+    const [sz, kat, lat] = await Promise.all([
+      prisma.munkanaploIstentisztelet.findMany({ where, orderBy }),
+      prisma.munkanaploKatekezis.findMany({ where, orderBy }),
+      prisma.munkanaploCsaladlatogatas.findMany({ where, orderBy }),
+    ]);
+    return elemez(
+      {
+        szolgalatok: sz.map((s) => ({
+          datum: napSzoveg(s.datum), jelleg: s.alkalom, alapige: s.igehely, olvasas: s.bibliaolvasas, enekek: [s.enek1, s.enek2, s.enek3, s.enek4, s.enek5, s.enek6],
+          ferfi: s.ferfi, no: s.no, resztvevok: s.resztvevok, szolgalt: s.szolgalo,
+        })),
+        katekezisek: kat.map((k) => ({ datum: napSzoveg(k.datum), jelleg: k.csoport, reszt: k.jelenlevok })),
+        latogatasok: lat.map((l) => ({ datum: napSzoveg(l.datum), jelleg: l.jelleg, csalad: l.csalad, szemelyId: l.szemelyId })),
+      },
+      { tol, ig, ma: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Bucharest" }).format(new Date()) },
+    );
   });
 
   /** A lelkészi jelentés egy évre: az Adatlap mezői (kézi / automatikus) és a származtatott értékek. */

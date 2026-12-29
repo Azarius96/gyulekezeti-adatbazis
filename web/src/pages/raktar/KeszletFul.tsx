@@ -83,7 +83,7 @@ export function KeszletFul({ gyulekezetId, cikkek, szerkeszthet, betolt }: { gyu
     <div className="stack">
       <SzakaszFej
         cim="Készletlap"
-        leiras="Az anyag azonosítója a neve, megjegyzése, egységára és mértékegysége (az Excelhez hasonlóan): az egységár és a mértékegység a mozgások megjelenése után nem módosítható, árváltozásnál vegyél fel új anyagot. A készletet a bevételezések és a kiadások adják."
+        leiras="Az egységár és mértékegység mozgás után nem módosítható; árváltozásnál vegyél fel új anyagot."
       >
         <KisStat cim="Anyagok" ertek={cikkek.length} />
         <KisStat cim="Készlet értéke összesen" ertek={`${lej(osszesenErtek)} lej`} nagy />

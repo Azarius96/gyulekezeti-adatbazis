@@ -86,8 +86,7 @@ export function Papirkosar() {
       <div>
         <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Papírkosár</h1>
         <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
-          A törölt elemek nem vesznek el véglegesen - innen bármikor visszaállíthatók. Amíg egy elem itt van, sehol
-          máshol nem jelenik meg a rendszerben.
+          A törölt elemek innen bármikor visszaállíthatók.
         </p>
       </div>
 

@@ -16,19 +16,22 @@ import { EllenorzendoLista } from "../components/EllenorzendoLista";
 import { useEvAdat, useTabla } from "./konyveles/common";
 import { AttekintesFul } from "./konyveles/AttekintesFul";
 import { Konyvek } from "./konyveles/Konyvek";
+import { KivonatFul } from "./konyveles/KivonatFul";
 import { KoltsegvetesFul } from "./konyveles/KoltsegvetesFul";
 import { SzamadasFul } from "./konyveles/SzamadasFul";
 import { HibakFul } from "./konyveles/HibakFul";
 import { NyomtatasFul } from "./konyveles/NyomtatasFul";
+import { NyomtatasEmlekezteto } from "./konyveles/NyomtatasEmlekezteto";
 import { UtalvanyFul } from "./konyveles/UtalvanyFul";
 import { ElszamolasFul } from "./konyveles/ElszamolasFul";
 import { ExcelMentesFul } from "./konyveles/ExcelMentesFul";
 
-type Ful = "attekintes" | "konyv" | "koltsegvetes" | "szamadas" | "hibak" | "nyomtatas" | "utalvany" | "elszamolas" | "excel";
+type Ful = "attekintes" | "konyv" | "kivonat" | "koltsegvetes" | "szamadas" | "hibak" | "nyomtatas" | "utalvany" | "elszamolas" | "excel";
 /** A fülek két csoportban: a könyvelés maga, és a hozzá tartozó nyomtatványok. */
 const FULEK: FulDef<Ful>[] = [
   { id: "attekintes", cim: "Áttekintés", csoport: "konyveles" },
   { id: "konyv", cim: "Pénztárkönyv", csoport: "konyveles" },
+  { id: "kivonat", cim: "Banki kivonat", csoport: "konyveles" },
   { id: "koltsegvetes", cim: "Költségvetés", csoport: "konyveles" },
   { id: "szamadas", cim: "Számadás", csoport: "konyveles" },
   { id: "hibak", cim: "Hibák", csoport: "konyveles" },
@@ -114,13 +117,16 @@ export function Konyveles() {
       />
 
       {/* Az utalvány és az elszámolás nem a számlák tábláját használja, ezért a táblától függetlenül is megnyílik */}
-      {gyulekezet && ful !== "attekintes" && ful !== "hibak" && ful !== "excel" && <HitelesitesSav gyulekezetId={gyulekezetId} />}
+      {gyulekezet && ful !== "attekintes" && ful !== "hibak" && ful !== "excel" && ful !== "kivonat" && <HitelesitesSav gyulekezetId={gyulekezetId} />}
       {gyulekezet && ful === "utalvany" && <UtalvanyFul gyulekezetId={gyulekezetId} gyulekezetNev={gyulekezet.nev} ev={ev} szerkeszthet={szerkeszthet} />}
       {gyulekezet && ful === "elszamolas" && <ElszamolasFul gyulekezetId={gyulekezetId} gyulekezetNev={gyulekezet.nev} ev={ev} szerkeszthet={szerkeszthet} />}
 
       {gyulekezet && ful === "excel" && <ExcelMentesFul gyulekezetId={gyulekezetId} ev={ev} />}
 
       {gyulekezet && (ful === "attekintes" || ful === "konyv") && <NyugtatombJelzes gyulekezetId={gyulekezetId} frissit={adat} />}
+      {gyulekezet && (ful === "attekintes" || ful === "konyv") && (
+        <NyomtatasEmlekezteto gyulekezetId={gyulekezetId} kiseroivek={ful === "attekintes"} megnyit={(f, e) => { const p = new URLSearchParams(params); p.set("ful", f); p.set("ev", String(e)); setEvAllapot(e); setParams(p, { replace: true }); }} />
+      )}
       {!gyulekezet && <PageLoader compact />}
       {hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
       {gyulekezet && !hiba && ful !== "utalvany" && ful !== "elszamolas" && ful !== "excel" && (!tabla || (!adat && (ful === "attekintes" || ful === "konyv" || ful === "nyomtatas"))) && <PageLoader compact />}
@@ -131,6 +137,7 @@ export function Konyveles() {
           {ful === "konyv" && adat && (
             <Konyvek key={`${gyulekezetId}-${ev}`} gyulekezetId={gyulekezetId} gyulekezetNev={gyulekezet.nev} ev={ev} adat={adat} tabla={tabla} szerkeszthet={szerkeszthet} betolt={betoltEsHibak} hibakraUgras={() => setFul("hibak")} hibakSzama={hibakSzama} />
           )}
+          {ful === "kivonat" && <KivonatFul key={gyulekezetId} gyulekezetId={gyulekezetId} tabla={tabla} szerkeszthet={szerkeszthet} konyvelve={betoltEsHibak} />}
           {ful === "koltsegvetes" && <KoltsegvetesFul gyulekezetId={gyulekezetId} gyulekezetNev={gyulekezet.nev} ev={ev} tabla={tabla} szerkeszthet={szerkeszthet} />}
           {ful === "szamadas" && (
             <SzamadasFul key={`${gyulekezetId}-${ev}-${hibaFrissit}`} gyulekezetId={gyulekezetId} gyulekezetNev={gyulekezet.nev} ev={ev} tabla={tabla} szerkeszthet={szerkeszthet} hibakraUgras={() => setFul("hibak")} />

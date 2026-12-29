@@ -1,3 +1,4 @@
+import { szamlaNevRovid } from "../pages/konyveles/common";
 import { fmtLej } from "../context/PaymentSessionContext";
 import type { Nyugta } from "../lib/nyugtaValasztas";
 
@@ -22,7 +23,7 @@ export function NyugtaMezo({ nyugta }: { nyugta: Nyugta }) {
         <option value="">Készpénz</option>
         {bankok.map((s) => (
           <option key={s.id} value={s.id}>
-            Bank: {s.kod} – {s.nev}
+            Bank: {s.kod} – {szamlaNevRovid(s.nev)}
           </option>
         ))}
         <option value="nem">Nem kerül a könyvelésbe</option>

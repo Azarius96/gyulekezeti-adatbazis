@@ -15,7 +15,6 @@ export interface Tabla {
   csoportok: Record<string, [number, number]>;
   osszegek: Record<string, number[]>;
   /** Az átvezetések tételszámai: [kód, irány (B = bevétel, K = kiadás), honnan, hova] (a szerver adja, ld. lib/atvezetesKod.ts) */
-  atvezetesKodok?: [string, "B" | "K", string, string][];
   /** Az egyházmegye részére fenntartott tételek küszöbei (az egyházmegye típusának ennél nagyobbnak kell lennie). */
   fenntartott?: Record<string, number>;
   fenntartottUzenet?: string;
@@ -90,6 +89,9 @@ export interface EvAdat {
 export const atvezetes = (t: Tetel) => t.tetelKod === null && t.partnerSzamlaId !== null;
 
 /** Összeg magyar formában, két tizedessel: 12 345,60 */
+/** Ha a számla neve maga a bankszámlaszám, képernyőn csak az eleje és a vége látszik (a gombsorba és a listába így fér be). */
+export const szamlaNevRovid = (nev: string) => nev.replace(/\b([A-Z]{2}\d{2})[A-Z0-9]{8,}([A-Z0-9]{4})\b/g, "$1…$2");
+
 export function penz(v: number): string {
   return v.toLocaleString("hu-HU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -260,27 +262,31 @@ export function sorokSzamitasa(tabla: Tabla, tetelErtek: Record<string, number>,
 // Átvezetési tételszámok, magyarázat, fejléc
 // ---------------------------------------------------------------------------------------------------------------------
 
-const atvKodCache = new WeakMap<Tabla, Map<string, string>>();
-function atvKodTerkep(tabla: Tabla): Map<string, string> {
-  let m = atvKodCache.get(tabla);
-  if (!m) {
-    m = new Map((tabla.atvezetesKodok ?? []).map(([kod, irany, honnan, hova]) => [`${irany}|${honnan}|${hova}`, kod]));
-    atvKodCache.set(tabla, m);
-  }
-  return m;
+const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+/** A számlák betűjele sorrendben (ugyanaz, mint a szerveren: lib/atvezetesKod.ts); a "K" a kasszáé. */
+const BETUK = [...ABC, ...["A", "B", "C"].flatMap((a) => ABC.map((b) => a + b))].slice(0, 99);
+const ketjegyu = (n: number) => String(n).padStart(2, "0");
+
+/** 30x.xx a bevételi, 40x.xx a kiadási oldalon; a pénzt kapó, illetve adó számla a "saját". */
+function atvezetesSzam(irany: "BEVETEL" | "KIADAS", sajat: string, masik: string): string | null {
+  if (sajat === masik || !BETUK.includes(sajat) || !BETUK.includes(masik)) return null;
+  const sorszam = (k: string) => BETUK.indexOf(k) + 1;
+  const alap = irany === "BEVETEL" ? 300 : 400;
+  if (sajat === "K") return `${alap}.${ketjegyu(sorszam(masik))}`;
+  if (masik === "K") return `${alap + sorszam(sajat)}.01`;
+  return `${alap + sorszam(sajat)}.${ketjegyu(2 + BETUK.filter((b) => b !== sajat).indexOf(masik))}`;
 }
 
 /**
  * Az átvezetés egyik oldalának tételszáma (30x.xx a bevételi, 40x.xx a kiadási oldalon); a két számla betűjeléből levezetve
  * (a Hibak lap 300.xx / 400.xx szimbólumai). Nem átvezetésnél a tétel költségvetési kódja.
  */
-export function tetelKodSzimbolum(tabla: Tabla, t: Tetel, szamlak: Pick<Szamla, "id" | "kod">[]): string {
+export function tetelKodSzimbolum(_tabla: Tabla, t: Tetel, szamlak: Pick<Szamla, "id" | "kod">[]): string {
   if (!atvezetes(t)) return t.tetelKod ?? "";
   const sajat = szamlak.find((s) => s.id === t.szamlaId)?.kod;
   const partner = szamlak.find((s) => s.id === t.partnerSzamlaId)?.kod;
   if (!sajat || !partner) return "átv.";
-  const kulcs = t.irany === "BEVETEL" ? `B|${partner}|${sajat}` : `K|${sajat}|${partner}`;
-  return atvKodTerkep(tabla).get(kulcs) ?? "átv.";
+  return atvezetesSzam(t.irany, sajat, partner) ?? "átv.";
 }
 
 /** Az átvezetés román megnevezése (a hivatalos Hibak lap szövege szerint). */

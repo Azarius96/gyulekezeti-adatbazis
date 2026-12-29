@@ -116,12 +116,12 @@ export function useCsaladSzerkeszto(person: PersonDetail, szuletesiDatum: string
     <div className="stack" style={{ gap: 12, padding: "14px 16px", borderRadius: "var(--radius-sm)", background: "var(--color-surface-alt)" }}>
       <h3 style={{ margin: 0 }}>Család</h3>
       <div className="row">
-        <div className="field" style={{ flex: 1, minWidth: 220 }}>
+        <div className="field" style={{ flex: 1, minWidth: "min(220px, 100%)" }}>
           <label>Apja</label>
           <SzemelyValaszto osszes={apak} hazi={hazi} value={apaId} onChange={(id) => { setApaId(id); if (id) setApaKulso(""); }} nem="FERFI" />
           {!apaId && <input value={apaKulso} onChange={(e) => setApaKulso(e.target.value)} placeholder="vagy a neve, ha nincs a nyilvántartásban" style={{ marginTop: 6 }} />}
         </div>
-        <div className="field" style={{ flex: 1, minWidth: 220 }}>
+        <div className="field" style={{ flex: 1, minWidth: "min(220px, 100%)" }}>
           <label>Anyja</label>
           <SzemelyValaszto osszes={anyak} hazi={hazi} value={anyaId} onChange={(id) => { setAnyaId(id); if (id) setAnyaKulso(""); }} nem="NO" />
           {!anyaId && <input value={anyaKulso} onChange={(e) => setAnyaKulso(e.target.value)} placeholder="vagy a neve, ha nincs a nyilvántartásban" style={{ marginTop: 6 }} />}
@@ -142,7 +142,7 @@ export function useCsaladSzerkeszto(person: PersonDetail, szuletesiDatum: string
           </div>
         )}
         <div className="row" style={{ alignItems: "flex-start" }}>
-          <div className="field" style={{ flex: 1, minWidth: 220 }}>
+          <div className="field" style={{ flex: 1, minWidth: "min(220px, 100%)" }}>
             <label>Házastárs hozzáadása</label>
             <SzemelyValaszto
               osszes={ismertek}
@@ -152,7 +152,7 @@ export function useCsaladSzerkeszto(person: PersonDetail, szuletesiDatum: string
               kizar={person.csalad.hazastarsak.map((h) => h.id).filter((x): x is string => !!x)}
             />
           </div>
-          <div className="field" style={{ flex: 1, minWidth: 220 }}>
+          <div className="field" style={{ flex: 1, minWidth: "min(220px, 100%)" }}>
             <label>vagy nem gyülekezeti tag neve</label>
             <input value={kulsoNev} onChange={(e) => { setKulsoNev(e.target.value); if (e.target.value) setHazastarsId(""); }} placeholder="pl. Kovács Anna" />
           </div>

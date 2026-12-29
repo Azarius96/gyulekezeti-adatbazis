@@ -115,8 +115,7 @@ export function SzemelyiAdatlap() {
             Személyi adatlap — {szemelyNev(person)}
           </h1>
           <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
-            A rendszerben rögzített összes adat a személyről, hivatalos levélfejléccel. Töltse ki a címzettet és az
-            iktatási adatokat, majd nyomtassa vagy mentse PDF-ként.
+            A személy minden adata levélfejléccel. Töltsd ki a címzettet és az iktatást, majd nyomtasd.
           </p>
         </div>
 

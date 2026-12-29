@@ -16,17 +16,19 @@
 
 export type AtvIrany = "BEVETEL" | "KIADAS";
 
-/** A bankszámlák betűjele (a kassza "K"). */
-export const BANK_BETUK = "ABCDEFGHIJKLMNOPQRST";
+const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+/**
+ * A bankszámlák betűjele sorrendben: A-Z, majd AA, AB, ... A "K" a kasszáé (a helye a számozásban megmarad).
+ * A hivatalos tábla A-T-ig tart; a továbbiak ugyanazzal a szabállyal folytatódnak, amíg a kétjegyű sorszám elbírja.
+ */
+export const BANK_BETUK: string[] = [...ABC, ...["A", "B", "C"].flatMap((a) => ABC.map((b) => a + b))].slice(0, 99);
 export const KASSZA_KOD = "K";
 
-export interface AtvezetesKodSor {
-  kod: string;
-  irany: AtvIrany;
-  /** a pénz forrása (a kassza "K", egyébként a bank betűjele) */
-  honnan: string;
-  /** a pénz célja */
-  hova: string;
+/** A kassza az első, utána a bankszámlák a betűjelük sorrendjében (AA a Z után). */
+export function szamlaSorrend(a: string, b: string): number {
+  if (a === b) return 0;
+  if (a === KASSZA_KOD || b === KASSZA_KOD) return a === KASSZA_KOD ? -1 : 1;
+  return a.length - b.length || a.localeCompare(b);
 }
 
 const ketjegyu = (n: number) => String(n).padStart(2, "0");
@@ -38,7 +40,7 @@ const ketjegyu = (n: number) => String(n).padStart(2, "0");
  */
 export function atvezetesKod(irany: AtvIrany, honnan: string, hova: string): string | null {
   if (honnan === hova) return null;
-  const ervenyes = (k: string) => k === KASSZA_KOD || (k.length === 1 && BANK_BETUK.includes(k));
+  const ervenyes = (k: string) => BANK_BETUK.includes(k); // a "K" is benne van
   if (!ervenyes(honnan) || !ervenyes(hova)) return null;
   const sorszam = (k: string) => BANK_BETUK.indexOf(k) + 1;
   // A "saját" számla: ahol a sor szerepel; a "másik": a partner
@@ -48,28 +50,9 @@ export function atvezetesKod(irany: AtvIrany, honnan: string, hova: string): str
   if (sajat === KASSZA_KOD) return `${alap}.${ketjegyu(sorszam(masik))}`;
   const k = sorszam(sajat);
   if (masik === KASSZA_KOD) return `${alap + k}.01`;
-  const masikak = BANK_BETUK.split("").filter((b) => b !== sajat);
+  const masikak = BANK_BETUK.filter((b) => b !== sajat);
   return `${alap + k}.${ketjegyu(2 + masikak.indexOf(masik))}`;
 }
-
-/** Az összes használható átvezetési tételszám (a kassza és a 19 bankszámla között: 2 x 20 x 19 = 760 sor) - ezt kapja a felület is a /api/konyveles/tabla végponton. */
-export const ATVEZETES_KODOK: AtvezetesKodSor[] = (() => {
-  // A kassza kódja "K": ilyen betűjelű bankszámla nem létezik (a számlák egyedi kulcsa a gyülekezeten belüli betűjel), ezért a
-  // hivatalos tábla 11. bankszámlájának (K) soraira nincs szükség - a számozásban viszont a helye megmarad.
-  const mind = [KASSZA_KOD, ...BANK_BETUK.split("").filter((b) => b !== KASSZA_KOD)];
-  const lista: AtvezetesKodSor[] = [];
-  for (const honnan of mind) {
-    for (const hova of mind) {
-      if (honnan === hova) continue;
-      // bank -> bank és kassza <-> bank: mindkét oldal
-      for (const irany of ["BEVETEL", "KIADAS"] as AtvIrany[]) {
-        const kod = atvezetesKod(irany, honnan, hova);
-        if (kod) lista.push({ kod, irany, honnan, hova });
-      }
-    }
-  }
-  return lista;
-})();
 
 /** Az átvezetési szimbólum román és magyar neve (a hivatalos Hibak lap szövege szerint). */
 export function atvezetesNev(irany: AtvIrany, honnan: string, hova: string): { ro: string; hu: string } {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ATVEZETES_KODOK, atvezetesKod, atvezetesNev } from "./atvezetesKod.js";
+import { atvezetesKod, atvezetesNev, BANK_BETUK, szamlaSorrend } from "./atvezetesKod.js";
 import { egyhazmegyeTipus, keruletFejlec, tetelTiltott, tiltottTetelek, FENNTARTOTT_UZENET } from "./fenntartottTetel.js";
 import { atertekeles, devizaLejBani, jokerEgyezik, kiadasSzamok, modositasOszlopok } from "./konyvelesSeged.js";
 
@@ -41,15 +41,26 @@ test("átvezetés: kiadási oldal 400.nn / 40k.01 / 40k.mm", () => {
 
 test("átvezetés: érvénytelen betű vagy azonos számla -> null", () => {
   assert.equal(atvezetesKod("KIADAS", "A", "A"), null);
-  assert.equal(atvezetesKod("KIADAS", "X", "A"), null);
+  assert.equal(atvezetesKod("KIADAS", "ZZ", "A"), null);
   assert.equal(atvezetesKod("BEVETEL", "K", "K"), null);
 });
 
-test("átvezetés: a teljes tábla 760 egyedi kód (kassza + 19 bank), mindkét irányban 380", () => {
-  assert.equal(ATVEZETES_KODOK.length, 760);
-  assert.equal(new Set(ATVEZETES_KODOK.map((s) => `${s.irany}|${s.kod}`)).size, 760);
-  assert.equal(ATVEZETES_KODOK.filter((s) => s.irany === "BEVETEL").length, 380);
-  for (const s of ATVEZETES_KODOK) assert.match(s.kod, s.irany === "BEVETEL" ? /^3\d\d\.\d\d$/ : /^4\d\d\.\d\d$/);
+test("a hivatalos tábla (kassza + 19 bankszámla) 760 kódja egyedi", () => {
+  const szamlak = BANK_BETUK.slice(0, 20); // A-T, benne a kassza "K"
+  const lista = szamlak.flatMap((honnan) =>
+    szamlak.flatMap((hova) => (["BEVETEL", "KIADAS"] as const).flatMap((irany) => (honnan === hova ? [] : [`${irany}|${atvezetesKod(irany, honnan, hova)}`]))),
+  );
+  assert.equal(lista.length, 760);
+  assert.equal(new Set(lista).size, 760);
+  for (const s of lista) assert.match(s, /^(BEVETEL\|3|KIADAS\|4)\d\d\.\d\d$/);
+});
+
+test("a huszadik utáni bankszámlák is kapnak egyedi átvezetési kódot, a betűjel sorrendjében", () => {
+  const utolso = BANK_BETUK[BANK_BETUK.length - 1];
+  assert.equal(atvezetesKod("BEVETEL", "K", "U"), "321.01");
+  assert.equal(atvezetesKod("BEVETEL", "K", utolso), "399.01");
+  assert.equal(atvezetesKod("KIADAS", utolso, "A"), "499.02");
+  assert.deepEqual(["AA", "B", "K", "Z"].sort(szamlaSorrend), ["K", "B", "Z", "AA"]);
 });
 
 test("átvezetés: a nevek a hivatalos román szöveggel", () => {

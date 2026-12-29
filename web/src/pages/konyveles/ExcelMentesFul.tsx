@@ -68,8 +68,7 @@ export function ExcelMentesFul({ gyulekezetId, ev }: { gyulekezetId: string; ev:
           </button>
         }
       >
-        Az eredeti Excel-munkafüzetek az alkalmazás adataival kitöltve. A ZIP-et egy mappába kicsomagolva, először az Adatok, majd a
-        Kimutatások fájlt megnyitva ott folytatható a munka Excelben.
+        A hivatalos Excel-fájlok kitöltve. Csomagold ki egy mappába, és az Adatok fájlt nyisd meg először.
       </Uzenet>
       {hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
       {figyelmeztetesek.length > 0 && (
@@ -82,7 +81,7 @@ export function ExcelMentesFul({ gyulekezetId, ev }: { gyulekezetId: string; ev:
       <div className="card">
         {fajlok?.map((f) => (
           <div key={f.kulcs} style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", padding: "8px 0" }}>
-            <div>
+            <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
               <div>{f.utvonal}</div>
               <small style={{ opacity: 0.7 }}>{f.leiras}</small>
             </div>

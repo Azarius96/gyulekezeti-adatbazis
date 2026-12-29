@@ -33,6 +33,7 @@ import { trashRoutes } from "./modules/trash.routes.js";
 import { movingRoutes } from "./modules/moving.routes.js";
 import { giftsRoutes } from "./modules/gifts.routes.js";
 import { konyvelesRoutes } from "./modules/konyveles.routes.js";
+import { kivonatRoutes } from "./modules/kivonat.routes.js";
 import { iktatoRoutes } from "./modules/iktato.routes.js";
 import { utalvanyRoutes } from "./modules/utalvany.routes.js";
 import { elszamolasRoutes } from "./modules/elszamolas.routes.js";
@@ -42,6 +43,7 @@ import { leltarRoutes } from "./modules/leltar.routes.js";
 import { javaslatRoutes } from "./modules/javaslat.routes.js";
 import { excelMentesRoutes } from "./modules/excelMentes.routes.js";
 import { publicRoutes } from "./modules/public.routes.js";
+import { nyomtatasRoutes } from "./modules/nyomtatas.routes.js";
 import { withRequestContext } from "./lib/requestContext.js";
 import { altalanosHibakezelo } from "./lib/hibakezelo.js";
 
@@ -116,6 +118,7 @@ export async function buildApp() {
   await app.register(tovabbkepzesRoutes);
   await app.register(giftsRoutes);
   await app.register(konyvelesRoutes);
+  await app.register(kivonatRoutes);
   await app.register(iktatoRoutes);
   await app.register(utalvanyRoutes);
   await app.register(elszamolasRoutes);
@@ -125,6 +128,7 @@ export async function buildApp() {
   await app.register(javaslatRoutes);
   await app.register(excelMentesRoutes);
   await app.register(publicRoutes);
+  await app.register(nyomtatasRoutes);
 
   app.get("/api/health", async () => ({ ok: true }));
 

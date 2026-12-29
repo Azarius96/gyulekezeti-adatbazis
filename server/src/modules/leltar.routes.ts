@@ -7,7 +7,9 @@ import { SOROS_TRANZAKCIO, sorbanAllit } from "../lib/sorbanAllit.js";
 import { baniba, ervenyesNap } from "./konyvelesCalc.js";
 import { ertekBani, mennyisegMilli, mennyisegSzoveg } from "./raktarCalc.js";
 import { raktarVagyonleltarOsszes } from "./raktar.routes.js";
-import { leltarCsv, leltariv, leltarVagyonleltar, selejtezettMilli, type LeltarAdat, type LeltarCsoport } from "./leltarCalc.js";
+import { jelentesFaj, leltarCsv, leltarJelentesSorok, leltariv, leltarVagyonleltar, selejtezettMilli, type LeltarAdat, type LeltarCsoport } from "./leltarCalc.js";
+import { keruletFejlec } from "../lib/fenntartottTetel.js";
+import { nyitoEgyenlegek, szamadasVegrehajtas } from "./konyveles.routes.js";
 
 /**
  * VAGYONLELTÁR - az egyházkerületi adminisztrációs szabályzat (X. Leltárak) szerint: három csoport (Ingatlanok, Ingóságok, Kis
@@ -124,6 +126,58 @@ function leltarMuvelet<T>(gyulekezetId: string, fn: (tx: any) => Promise<T>): Pr
 }
 
 type Eredmeny = { hiba: string; kod?: number } | { id: string };
+
+/**
+ * A vagyonleltári jelentés (Vagyonleltari_jel lap) és a leltárkönyv-összesítő (Reg_Inv lap) további adatai: fejléc, soronkénti
+ * leltári értékek, pénztár és bankszámlák, tartozások és kinnlevőségek. Az összegek lejben.
+ */
+async function jelentesAdat(gyulekezetId: string, ev: number, datum: string, lista: LeltarAdat[]) {
+  const gy = await prisma.gyulekezet.findUnique({ where: { id: gyulekezetId }, include: { egyhazmegye: { include: { kerulet: true } } } });
+  const megye = gy?.egyhazmegye?.nev?.trim() ?? "";
+  const kiraly = keruletFejlec(gy?.egyhazmegye?.kerulet?.nev, megye).startsWith("KIRÁLY");
+
+  const sorok = Object.fromEntries(
+    Object.entries(leltarJelentesSorok(lista, `${ev}-01-01`, datum)).map(([faj, s]) => [
+      faj,
+      { elozo: s.elozoEgyenlegBani / 100, bevetel: s.bevetelBani / 100, kiadas: s.kiadasBani / 100, egyenleg: s.egyenlegBani / 100 },
+    ]),
+  );
+
+  // pénztár és bank: évi nyitóegyenleg + a napig könyvelt tételek (az átvezetés nem bevétel és nem kiadás)
+  const szamlak = await prisma.penzSzamla.findMany({ where: { gyulekezetId }, orderBy: { kod: "asc" } });
+  const { kezdo } = await nyitoEgyenlegek(gyulekezetId, ev, szamlak.map((s) => s.id));
+  const tetelek = await prisma.konyvelesiTetel.findMany({
+    where: { gyulekezetId, ev, datum: { lte: napDatum(datum) } },
+    select: { szamlaId: true, irany: true, osszeg: true, tetelKod: true, partnerSzamlaId: true },
+  });
+  let bevetelBani = 0;
+  let kiadasBani = 0;
+  const egyenleg = new Map(szamlak.map((s) => [s.id, kezdo[s.id] ?? 0]));
+  for (const t of tetelek) {
+    const bani = baniba(t.osszeg.toString());
+    egyenleg.set(t.szamlaId, (egyenleg.get(t.szamlaId) ?? 0) + (t.irany === "BEVETEL" ? bani : -bani));
+    if (t.tetelKod === null && t.partnerSzamlaId !== null) continue;
+    if (t.irany === "BEVETEL") bevetelBani += bani;
+    else kiadasBani += bani;
+  }
+  const nyitoBani = szamlak.reduce((o, s) => o + (kezdo[s.id] ?? 0), 0);
+  const zaroBani = [...egyenleg.values()].reduce((o, v) => o + v, 0);
+
+  // a tartozás (116. sor) és a kinnlevőség (128. sor) a számadás kézzel kitöltött soraiból
+  const [most, elozo] = await Promise.all([szamadasVegrehajtas(gyulekezetId, ev), szamadasVegrehajtas(gyulekezetId, ev - 1)]);
+
+  return {
+    egyhazkerulet: `${kiraly ? "Királyhágómelléki" : "Erdélyi"} Református Egyházkerület`,
+    egyhazmegye: !megye || /egyházmegye/i.test(megye) ? megye : `${megye} Református Egyházmegye`,
+    sorok,
+    penz: { elozo: nyitoBani / 100, bevetel: bevetelBani / 100, kiadas: kiadasBani / 100, egyenleg: zaroBani / 100 },
+    szamlak: szamlak
+      .map((s) => ({ tipus: s.tipus as string, nev: s.nev, egyenleg: (egyenleg.get(s.id) ?? 0) / 100, aktiv: s.aktiv }))
+      .filter((s) => s.aktiv || s.egyenleg !== 0),
+    tartozas: { elozo: elozo?.[116] ?? 0, egyenleg: most?.[116] ?? 0 },
+    kinnlevoseg: { elozo: elozo?.[128] ?? 0, egyenleg: most?.[128] ?? 0 },
+  };
+}
 
 export async function leltarRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAuth);
@@ -310,7 +364,9 @@ export async function leltarRoutes(app: FastifyInstance) {
     if (!parsed.success || !ervenyesNap(parsed.success ? parsed.data.datum : "")) return reply.code(400).send({ error: "Érvénytelen dátum" });
     const { gyulekezetId, datum } = parsed.data;
     if (!(await gyulHozzaferes(req, reply, gyulekezetId, false))) return;
-    const iv = leltariv((await targyak(gyulekezetId)).map(calcAdat), datum);
+    const lista = (await targyak(gyulekezetId)).map(calcAdat);
+    const iv = leltariv(lista, datum);
+    const fajok = new Map(lista.map((t) => [t.leltariSzam, jelentesFaj(t)]));
     return {
       datum,
       osszeg: iv.osszegBani / 100,
@@ -318,7 +374,7 @@ export async function leltarRoutes(app: FastifyInstance) {
         csoport: c.csoport, nev: c.nev, nevRo: c.nevRo, osszeg: c.osszegBani / 100,
         sorok: c.sorok.map((s) => ({
           leltariSzam: s.leltariSzam, megnevezes: s.megnevezes, leiras: s.leiras, mertekEgyseg: s.mertekEgyseg,
-          mennyiseg: mennyisegSzoveg(s.milli), egysegErtek: s.egysegBani / 100, ertek: s.ertekBani / 100, hely: s.hely,
+          mennyiseg: mennyisegSzoveg(s.milli), egysegErtek: s.egysegBani / 100, ertek: s.ertekBani / 100, hely: s.hely, faj: fajok.get(s.leltariSzam),
         })),
       })),
     };
@@ -333,8 +389,9 @@ export async function leltarRoutes(app: FastifyInstance) {
     const datum = parsed.data.datum ?? `${ev}-12-31`;
     if (!ervenyesNap(datum) || !datum.startsWith(`${ev}-`)) return reply.code(400).send({ error: "Érvénytelen dátum" });
     const raktar = await raktarVagyonleltarOsszes(gyulekezetId, ev, datum);
+    const lista = (await targyak(gyulekezetId)).map(calcAdat);
     const sorok = [
-      ...leltarVagyonleltar((await targyak(gyulekezetId)).map(calcAdat), `${ev}-01-01`, datum),
+      ...leltarVagyonleltar(lista, `${ev}-01-01`, datum),
       { ...raktar, targycsoport: "Anyagraktári készletek" },
     ];
     const lej = (s: (typeof sorok)[number]) => ({
@@ -348,7 +405,7 @@ export async function leltarRoutes(app: FastifyInstance) {
       }),
       { targycsoport: "Összesen", elozoEgyenlegBani: 0, bevetelBani: 0, kiadasBani: 0, egyenlegBani: 0 },
     );
-    return { ev, datum, sorok: sorok.map(lej), osszes: lej(osszes) };
+    return { ev, datum, sorok: sorok.map(lej), osszes: lej(osszes), jelentes: await jelentesAdat(gyulekezetId, ev, datum, lista) };
   });
 
   /** A leltár elektronikus változata (CSV). */

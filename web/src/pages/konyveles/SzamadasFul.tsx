@@ -180,7 +180,7 @@ export function SzamadasFul({
         </TablaKartya>
       )}
       <p className="kv-urlap-megj">
-        * Az útmutató szerint az egyházmegye számára fenntartott tétel. A „Követés" a bevételnél a tény és az előirányzat különbsége (tény − terv), a kiadásnál az előirányzatból még fennmaradó összeg (terv − tény).
+        * Az egyházmegyének fenntartott tétel. Követés: bevételnél tény − terv, kiadásnál terv − tény.
       </p>
       <JovahagyasUrlap
         gyulekezetId={gyulekezetId}

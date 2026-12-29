@@ -425,7 +425,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
           <input type="number" min="0" inputMode="numeric" value={korIg} onChange={(e) => setKor("korIg", e.target.value)} placeholder="ig" aria-label="Életkor-ig (év)" />
         </div>
         <button type="button" className="btn btn-secondary" onClick={() => setSzuroNyitva((v) => !v)} aria-expanded={szuroNyitva}>
-          Szűrők és rendezés {szuroNyitva ? "▴" : "▾"}
+          Szűrők<span className="csak-szeles">&nbsp;és rendezés</span> {szuroNyitva ? "▴" : "▾"}
           {kliensSzuroAktiv && (
             <span className="badge-sm" style={{ background: "var(--color-primary)", color: "#fff" }}>
               {KLIENS_KULCSOK.filter((k) => searchParams.has(k)).length}
@@ -437,7 +437,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
       {szuroNyitva && (
       <div className="card" style={{ padding: "14px 16px" }}>
         <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
-          <div className="field" style={{ minWidth: 260 }}>
+          <div className="field" style={{ minWidth: "min(260px, 100%)" }}>
             <label htmlFor="rendez">Rendezés</label>
             <select id="rendez" value={szuro.rendez} onChange={(e) => setSzuro("rendez", e.target.value)}>
               {RENDEZESEK.map((r) => (
@@ -447,7 +447,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
               ))}
             </select>
           </div>
-          <div className="field" style={{ minWidth: 170 }}>
+          <div className="field" style={{ minWidth: "min(170px, 100%)" }}>
             <label htmlFor="kisk">Életkor szerint</label>
             <select id="kisk" value={szuro.kisk} onChange={(e) => setSzuro("kisk", e.target.value)}>
               <option value="">Mind</option>
@@ -455,14 +455,14 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
               <option value="nincs">Csak a felnőttek (18 év felett)</option>
             </select>
           </div>
-          <div className="field" style={{ minWidth: 170 }}>
+          <div className="field" style={{ minWidth: "min(170px, 100%)" }}>
             <label htmlFor="idos">Idősek</label>
             <select id="idos" value={szuro.idos} onChange={(e) => setSzuro("idos", e.target.value)}>
               <option value="">Mind</option>
               <option value="van">Csak a 70 éves és idősebbek</option>
             </select>
           </div>
-          <div className="field" style={{ minWidth: 190 }}>
+          <div className="field" style={{ minWidth: "min(190px, 100%)" }}>
             <label htmlFor="vallas">Vallás</label>
             <select id="vallas" value={szuro.vallas} onChange={(e) => setSzuro("vallas", e.target.value)}>
               <option value="">Mind</option>
@@ -473,7 +473,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
               ))}
             </select>
           </div>
-          <div className="field" style={{ minWidth: 190 }}>
+          <div className="field" style={{ minWidth: "min(190px, 100%)" }}>
             <label htmlFor="csall">Családi állapot</label>
             <select id="csall" value={szuro.csall} onChange={(e) => setSzuro("csall", e.target.value)}>
               <option value="">Mind</option>
@@ -484,7 +484,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
               ))}
             </select>
           </div>
-          <div className="field" style={{ minWidth: 200 }}>
+          <div className="field" style={{ minWidth: "min(200px, 100%)" }}>
             <label htmlFor="hiany">Adathiány</label>
             <select id="hiany" value={szuro.hiany} onChange={(e) => setSzuro("hiany", e.target.value)}>
               <option value="">Mind</option>
@@ -1067,11 +1067,11 @@ function SzemelyUrlap({
         </p>
       ) : (
       <div className="row">
-        <div className="field" style={{ flex: 1, minWidth: 160 }}>
+        <div className="field" style={{ flex: 1, minWidth: "min(160px, 100%)" }}>
           <label>Település</label>
           <Kombo value={telepules} onChange={setTelepules} javaslatok={javaslatLista([], cimJavaslatok.telepulesek)} />
         </div>
-        <div className="field" style={{ flex: 2, minWidth: 200 }}>
+        <div className="field" style={{ flex: 2, minWidth: "min(200px, 100%)" }}>
           <label>Utca</label>
           <Kombo value={utca} onChange={setUtca} javaslatok={javaslatLista([], cimJavaslatok.utcak)} />
         </div>
@@ -1104,11 +1104,11 @@ function SzemelyUrlap({
 
       <h3 className="szekcio-alcim">Szülők</h3>
       <div className="row">
-        <div className="field" style={{ flex: 1, minWidth: 220 }}>
+        <div className="field" style={{ flex: 1, minWidth: "min(220px, 100%)" }}>
           <label>Apja neve</label>
           <input value={szuloApaNeve} onChange={(e) => setSzuloApaNeve(e.target.value)} />
         </div>
-        <div className="field" style={{ flex: 1, minWidth: 220 }}>
+        <div className="field" style={{ flex: 1, minWidth: "min(220px, 100%)" }}>
           <label>Anyja neve</label>
           <input value={szuloAnyaNeve} onChange={(e) => setSzuloAnyaNeve(e.target.value)} />
         </div>

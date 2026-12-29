@@ -384,10 +384,10 @@
 }
 
 /* ---- befizetés: nyugtaszám, családi nyugta, eredménysáv ---- */
-.nyugta-mezo { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nyugta-mezo { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .nyugta-mezo label { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; font-weight: 600; font-size: var(--font-size-sm); }
 .nyugta-mezo input { width: 104px; font-weight: 700; }
-.nyugta-mezo select { width: auto; max-width: 100%; }
+.nyugta-mezo select { width: auto; min-width: 0; max-width: 100%; }
 .nyugta-hiba { color: var(--color-danger); font-size: var(--font-size-sm); }
 .nyugta-rajta { flex-basis: 100%; font-size: var(--font-size-sm); }
 .csaladi-bef { display: flex; flex-direction: column; gap: 8px; padding: 18px 24px; border-bottom: 1px solid var(--color-border); background: var(--color-surface); scroll-margin: 80px; }
@@ -467,4 +467,70 @@
   .menu-kesz, .menu-alap { min-height: 40px; border: 0; border-radius: 10px; font: 600 14px/1 var(--font-base); cursor: pointer; }
   .menu-kesz { flex: 1; background: #d2d9d3; color: #0d1411; }
   .menu-alap { padding: 0 12px; background: rgba(255, 255, 255, 0.12); color: #fff; }
+}
+
+/* ---------- Minden képernyőméret: semmi ne lógjon ki és ne csússzon el ---------- */
+@media screen {
+  /* a leghosszabb választási lehetőség ne feszítse szét a kártyát */
+  select { min-width: 0; max-width: 100%; }
+  .nyomt-mezok, .nyomt-mezok > * { min-width: 0; max-width: 100%; }
+
+  /* jelölőnégyzet: egysoros feliratnál középen, többsorosnál az első sorhoz igazodik */
+  .kv-jelolo, label.row:has(> input[type="checkbox"]), label.row:has(> input[type="radio"]) {
+    align-items: flex-start; line-height: 1.4; padding-block: calc((var(--control-h) - 1.4em) / 2);
+  }
+  label.row:has(> input[type="checkbox"]), label.row:has(> input[type="radio"]) { align-items: flex-start !important; padding-block: calc((32px - 1.4em) / 2); }
+  .kv-jelolo > input, label.row > input[type="checkbox"], label.row > input[type="radio"] { flex: 0 0 auto; margin-top: calc((1.4em - 18px) / 2); }
+
+  /* váltógombok: ha nem férnek egy sorba, törnek, a feliratuk nem lóg ki */
+  .kv-valto { height: auto; min-height: var(--control-h); flex-wrap: wrap; }
+  .kv-valto-gomb { flex: 1 1 auto; min-height: calc(var(--control-h) - 8px); padding: 0 10px; white-space: nowrap; }
+
+  .haz-utca span { flex: 0 0 auto; white-space: nowrap; }
+  /* a lépésjelző gombjai egyforma magasak, a hosszabb felirat sem tolja el őket */
+  .lepesek > li { display: flex; }
+  .lepes { height: 100%; justify-content: flex-start; }
+  .kv-tabla.kv-tabla--tordelt { min-width: 0; }
+  .kv-tabla--tordelt th, .kv-tabla--tordelt td { white-space: normal; overflow-wrap: anywhere; }
+  .kv-tabla--tordelt td:first-child:not([colspan]) { overflow-wrap: normal; }
+  .field > .btn-sm { min-height: var(--control-h); }
+}
+
+@media screen and (max-width: 700px) {
+  .nyomt-mezok select, .nyomt-mezok input { width: 100%; }
+  /* egymás alatt nem kell az igazításra szolgáló üres címke */
+  .field > label[style*="hidden"] { display: none; }
+  /* a papírelőnézet táblázata törjön a képernyő szélességéhez */
+  .print-document table { white-space: normal; overflow-wrap: anywhere; font-size: 13px; }
+}
+
+@media screen and (max-width: 500px) {
+  .hitelesites-sor > strong { flex-basis: 100%; }
+}
+
+@media screen and (max-width: 420px) {
+  .csak-szeles { display: none; }
+  .haz-eszkozsav { grid-template-columns: minmax(0, 1fr) auto; }
+  .kv-oszlop { min-width: 0; font-size: 10px; }
+  .kv-oszlopok { gap: 2px; }
+}
+@media screen and (max-width: 360px) {
+  .haz-fej-gombok .btn { padding-inline: 8px; gap: 4px; }
+}
+@media screen and (max-width: 500px) {
+  /* a négyoszlopos jegyzék is kiférjen telefonon, oldalra görgetés nélkül */
+  .kv-tabla.kv-tabla--tordelt th, .kv-tabla.kv-tabla--tordelt td { padding-inline: 5px; font-size: 12.5px; letter-spacing: 0; }
+}
+@media screen and (max-width: 600px) {
+  /* költségvetés telefonon: a megnevezés alatt az összegmező, oldalra görgetés nélkül */
+  .kv-tabla.kv-tabla--urlap { display: block; min-width: 0; }
+  .kv-tabla--urlap thead { display: none; }
+  .kv-tabla--urlap tbody { display: block; }
+  .kv-tabla--urlap tr { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--color-border); }
+  .kv-tabla.kv-tabla--urlap td { border-bottom: 0; }
+  .kv-tabla--urlap td:nth-child(1) { flex: 0 0 40px; }
+  .kv-tabla--urlap td:nth-child(2) { display: none; }
+  .kv-tabla--urlap td:nth-child(3) { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+  .kv-tabla.kv-tabla--urlap td:nth-child(4) { flex: 0 0 100%; width: auto !important; padding-top: 0; }
+  .kv-tabla--urlap td:nth-child(4) > span:empty { display: none; }
 }

@@ -107,8 +107,7 @@ function EsperesMegyeiNezet() {
     <div className="stack">
       <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Gyülekezetek — megyei nézet</h1>
       <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
-        Az egyházmegyéjéhez tartozó gyülekezetek áttekintése. A gyülekezetek adatait és a választói névjegyzéket csak
-        megtekintheti - szerkesztésükhöz a gyülekezet saját lelkésze/delegáltja jogosult.
+        Az egyházmegye gyülekezetei. Megtekinthetők; szerkeszteni csak a saját lelkész tud.
       </p>
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
 

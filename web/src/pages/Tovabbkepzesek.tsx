@@ -115,7 +115,7 @@ function LelkeszKartya({
             <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{lelkesz.gyulekezetek.join(", ")}</div>
           )}
         </div>
-        <div style={{ textAlign: "right" }}>
+        <div style={{ textAlign: "right", marginLeft: "auto" }}>
           <div style={{ fontFamily: "var(--font-display)", fontSize: "var(--font-size-xl)", fontWeight: 800, lineHeight: 1 }}>{lelkesz.osszKredit}</div>
           <div style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>kredit összesen</div>
         </div>
@@ -234,7 +234,7 @@ function TovabbkepzesForm({
   return (
     <div className="stack" style={{ gap: 8, padding: "12px 14px", borderRadius: "var(--radius-sm)", background: "var(--color-surface-alt)" }}>
       <div className="row">
-        <div className="field" style={{ flex: 2, minWidth: 220 }}>
+        <div className="field" style={{ flex: 2, minWidth: "min(220px, 100%)" }}>
           <label>Milyen továbbképzés</label>
           <input value={megnevezes} onChange={(e) => setMegnevezes(e.target.value)} placeholder="pl. Pásztorképzés, konferencia, tanfolyam" />
         </div>

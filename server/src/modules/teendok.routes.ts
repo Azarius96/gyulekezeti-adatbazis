@@ -4,9 +4,47 @@ import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../auth/plugin.js";
 import { getAccessibleGyulekezetIds, canEditGyulekezet } from "../auth/scope.js";
 import { getEvTeendoi, getSurgosTeendok, vanAlkalom } from "./teendok.js";
+import { EVZARAS_CSOPORTOK, EVZARAS_KATALOGUS, evzarasKulcs, evzarasLista } from "./evzaras.js";
+import { evzarasAdatok } from "./evzarasAdatok.js";
+import { gyulHozzaferes, nulSzuro } from "../lib/gyulHozzaferes.js";
 
 export async function teendokRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAuth);
+  nulSzuro(app);
+
+  // ---------- évzárási teendőlista ----------
+  const evzarasEv = z.coerce.number().int().min(2026).max(2100);
+
+  app.get("/api/teendok/evzaras", async (req, reply) => {
+    const q = z.object({ gyulekezetId: z.string().min(1), ev: evzarasEv }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "Hibás adatok" });
+    const { gyulekezetId, ev } = q.data;
+    if (!(await gyulHozzaferes(req, reply, gyulekezetId, false))) return;
+    const [adatok, sorok] = await Promise.all([
+      evzarasAdatok(gyulekezetId, ev),
+      prisma.teendoTeljesites.findMany({ where: { gyulekezetId, ev, teendoId: { in: EVZARAS_KATALOGUS.map(evzarasKulcs) } }, select: { teendoId: true } }),
+    ]);
+    return {
+      ev,
+      szerkeszthet: canEditGyulekezet(req.currentUser!, gyulekezetId),
+      csoportok: EVZARAS_CSOPORTOK,
+      tetelek: evzarasLista(ev, adatok, new Set(sorok.map((s) => s.teendoId))),
+    };
+  });
+
+  app.post("/api/teendok/evzaras", async (req, reply) => {
+    const d = z.object({ gyulekezetId: z.string().min(1), ev: evzarasEv, id: z.string().max(60), kesz: z.boolean() }).safeParse(req.body);
+    if (!d.success) return reply.code(400).send({ error: "Hibás adatok" });
+    const { gyulekezetId, ev, id, kesz } = d.data;
+    if (!(await gyulHozzaferes(req, reply, gyulekezetId, true))) return;
+    // a nyomtatási tételek a nyomtatási naplóban tárolódnak, nem itt
+    const def = EVZARAS_KATALOGUS.find((t) => t.id === id && !t.nyomtatas);
+    if (!def) return reply.code(400).send({ error: "Nincs ilyen teendő" });
+    const kulcs = { gyulekezetId, teendoId: evzarasKulcs(def), ev };
+    if (kesz) await prisma.teendoTeljesites.upsert({ where: { gyulekezetId_teendoId_ev: kulcs }, create: kulcs, update: { teljesitve: new Date() } });
+    else await prisma.teendoTeljesites.deleteMany({ where: kulcs });
+    return { ok: true };
+  });
 
   async function accessibleGyulekezetek(req: any, requestedId: string | undefined) {
     const accessible = await getAccessibleGyulekezetIds(req.currentUser!);

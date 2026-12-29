@@ -1,21 +1,68 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
-import { Kartya, NyomtatGomb } from "../../lib/gyulEv";
 import { Osszecsukhato, Uzenet } from "../../components/ui/Modul";
-import { IconInfo } from "../../components/icons";
-import { HONAPOK, tetelCsoportok, useFejlec, type EvAdat, type Tabla } from "./common";
+import { IconInfo, IconPrinter } from "../../components/icons";
+import { szamlaNevRovid, HONAPOK, datumHu, penz, tetelCsoportok, useFejlec, type EvAdat, type Tabla } from "./common";
 import { csoportNaploNyomtat, extrasDeCont, foKonyv, kasszakonyvNap, kiadasosNapok, kiseroivNap, szamlaNaplo, type CsoportSor } from "./nyomtatvanyok";
 import { maiNap } from "../../lib/datum";
+import { NYOMTATASI_REND, kiseroivJelek, rendSorok, type Fajta, type Teendo } from "./nyomtatasiRend";
+import { megjelol, szamlaRovid, teendok, useNyomtatasAllapot, useNyomtatasMuvelet } from "./useNyomtatas";
+import { IdoszakSor, Visszajelzes } from "./NyomtatasEmlekezteto";
+import "./nyomtatas.css";
 
-/** Nyomtatási központ: a hivatalos könyvelési lapok a felvitt tételekből. */
+/** Egy nyomtatvány sora: név, egy rövid mondat, jobbra a mezők és a gomb. */
+function Tetel({ fajta, children }: { fajta: Fajta; children?: ReactNode }) {
+  const r = NYOMTATASI_REND[fajta];
+  return (
+    <div className="nyomt-tetel" title={`Forrás: ${r.forras}`}>
+      <div className="nyomt-tetel-fej">
+        <strong>{r.cim}</strong>
+        <span>{r.leiras}</span>
+      </div>
+      {children && <div className="nyomt-mezok">{children}</div>}
+    </div>
+  );
+}
+
+function Szakasz({ cim, fej, children }: { cim: string; fej?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="card nyomt-szakasz">
+      <div className="nyomt-mezok" style={{ justifyContent: "space-between", alignItems: "center" }}>
+        <h2>{cim}</h2>
+        {fej}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Gomb({ onClick, disabled, felirat = "Nyomtatás" }: { onClick: () => void; disabled?: boolean; felirat?: string }) {
+  return (
+    <button type="button" className="btn btn-secondary btn-sm" onClick={onClick} disabled={disabled}>
+      <IconPrinter aria-hidden="true" style={{ width: 16, height: 16 }} /> {felirat}
+    </button>
+  );
+}
+
+const LATHATO_NAP = 6;
+
+/** Nyomtatási központ a nyomtatási rend szerint: mi vár még nyomtatásra, és bármi újra kinyomtatható. */
 export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, adat, tabla }: { gyulekezetId: string; gyulekezetNev: string; ev: number; adat: EvAdat; tabla: Tabla }) {
   const fejlec = useFejlec(gyulekezetId);
+  const allapot = useNyomtatasAllapot(gyulekezetId, ev);
+  const muvelet = useNyomtatasMuvelet(gyulekezetId);
   const kassza = adat.szamlak.find((s) => s.tipus === "KASSZA");
+  const bankok = adat.szamlak.filter((s) => s.tipus === "BANK");
   const ma = maiNap();
-  const [nap, setNap] = useState(ma.startsWith(String(ev)) ? ma : `${ev}-01-01`);
+  const idei = ma.startsWith(String(ev));
+
+  // alapértelmezett hónap: az utoljára lezárult
+  const [honap, setHonap] = useState(() => (idei ? Math.max(1, Number(ma.slice(5, 7)) - 1) : ev < Number(ma.slice(0, 4)) ? 12 : 1));
+  const [nap, setNap] = useState(idei ? ma : `${ev}-01-01`);
   const [naploSzamla, setNaploSzamla] = useState(kassza?.id ?? adat.szamlak[0]?.id ?? "");
-  const [naploHonap, setNaploHonap] = useState<string>("ev");
-  const [fokHonap, setFokHonap] = useState(String(Math.min(12, Math.max(1, ma.startsWith(String(ev)) ? new Date().getMonth() + 1 : 1))));
+  const [naploHonap, setNaploHonap] = useState("ev");
+  const [bank, setBank] = useState(bankok[0]?.id ?? "");
   const [szuro, setSzuro] = useState("");
   const [csTetel, setCsTetel] = useState("");
   const [uzenet, setUzenet] = useState<string | null>(null);
@@ -27,64 +74,128 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, adat, tabla }: {
     setKiserNap((n) => (kiserNapok.includes(n) ? n : (kiserNapok[kiserNapok.length - 1] ?? "")));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kiserSzamla, adat.tetelek]);
-  const bankok = adat.szamlak.filter((sz) => sz.tipus === "BANK");
   const [extraSzamla, setExtraSzamla] = useState(bankok[0]?.id ?? "");
   const [extraTol, setExtraTol] = useState(`${ev}-01-01`);
   const [extraIg, setExtraIg] = useState(`${ev}-12-31`);
   const [extraIrany, setExtraIrany] = useState<"BEVETEL" | "KIADAS" | "MIND">("KIADAS");
+  const [forrasNyitva, setForrasNyitva] = useState(false);
 
-  const [utmutato, setUtmutato] = useState(false);
-  const naploSz = adat.szamlak.find((s) => s.id === naploSzamla);
+  const varo = useMemo(() => (allapot?.szerkeszthet ? teendok(adat, allapot) : null), [adat, allapot]);
+  const napok = varo ? [...varo.kiseroivek].reverse() : [];
+  const nyomtat = (t: Teendo) => void muvelet.nyomtat(t, { gyulekezetId, gyulekezetNev, fejlec, adat, tabla });
+  /** A kézzel (újra) kinyomtatott lap is lekerül a várakozók listájáról. */
+  const kesz = (szuk: (t: Teendo) => boolean) => {
+    const jelek = varo?.idoszakok.flatMap((i) => i.teendok).filter(szuk).flatMap((t) => t.jelek) ?? [];
+    if (jelek.length) void megjelol(gyulekezetId, jelek);
+  };
+  const szamlaFelirat = (id: string, nev: string) => (szamlaRovid(adat.szamlak, id) === "Kassza" ? "Kassza" : `${szamlaRovid(adat.szamlak, id)} – ${szamlaNevRovid(nev)}`);
+  const idoszakSorok = (havi: boolean) =>
+    varo?.idoszakok
+      .filter((i) => (i.honap !== null) === havi)
+      .map((i) => <IdoszakSor key={`${i.ev}-${i.honap}`} idoszak={i} szamlak={adat.szamlak} nyomtat={nyomtat} elrejt={muvelet.elrejt} />);
+  const haviVar = idoszakSorok(true);
+  const eviVar = idoszakSorok(false);
 
   return (
     <div className="stack">
-      <div className="kv-nyomtat-racs">
-      <Kartya cim="Kasszakönyv (napi)" leiras="A kiválasztott nap kasszatételei az előző napi egyenleggel; naponta, a pénztári mozgások után kell kinyomtatni.">
-        <div className="field" style={{ width: 160 }}>
-          <label>Nap</label>
-          <input type="date" value={nap} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={(e) => setNap(e.target.value)} />
-        </div>
-        <NyomtatGomb disabled={!kassza} onClick={() => kassza && kasszakonyvNap(gyulekezetNev, kassza, adat.tetelek, adat.szamlak, tabla, nap)} />
-      </Kartya>
-
-      <Kartya cim="Kassza- és banki napló" leiras="Egy számla tételei egy hónapra vagy az egész évre (a banki könyvet évente egyszer, január–december nyomtatják ki).">
-        <div className="field" style={{ minWidth: 200 }}>
-          <label>Számla</label>
-          <select value={naploSzamla} onChange={(e) => setNaploSzamla(e.target.value)}>
+      <Szakasz cim="Minden kifizetéshez">
+        {napok.length > 0 && (
+          <div className="nyomt-var">
+            {napok.slice(0, LATHATO_NAP).map((t) => (
+              <div className="nyomt-sor" key={`${t.nap}${t.szamlaId}`}>
+                <span>
+                  <strong>{datumHu(t.nap!)}</strong> · {szamlaRovid(adat.szamlak, t.szamlaId)} · {t.db} kiadás · {penz(t.osszeg)} lej{t.modosult ? " (módosult)" : ""}
+                </span>
+                <button type="button" className="btn btn-sm" onClick={() => nyomtat(t)}>
+                  <IconPrinter aria-hidden="true" style={{ width: 16, height: 16 }} /> Nyomtatás
+                </button>
+              </div>
+            ))}
+            <div className="nyomt-sor">
+              {napok.length > LATHATO_NAP && <span className="kv-halvany">még {napok.length - LATHATO_NAP} nap vár</span>}
+              <button type="button" className="nyomt-link" onClick={() => muvelet.elrejt(`${napok.length} nap kísérőíve`, napok.flatMap((t) => t.jelek))}>
+                mind elrejtése
+              </button>
+            </div>
+          </div>
+        )}
+        <Tetel fajta="kiseroiv">
+          <select aria-label="Számla" value={kiserSzamla} onChange={(e) => setKiserSzamla(e.target.value)}>
             {adat.szamlak.map((s) => (
-              <option key={s.id} value={s.id}>{s.kod === "K" ? "Kassza" : `${s.kod} – ${s.nev}`}</option>
+              <option key={s.id} value={s.id}>{szamlaFelirat(s.id, s.nev)}</option>
             ))}
           </select>
-        </div>
-        <div className="field" style={{ width: 170 }}>
-          <label>Időszak</label>
-          <select value={naploHonap} onChange={(e) => setNaploHonap(e.target.value)}>
-            <option value="ev">Egész év</option>
-            {HONAPOK.map((h, i) => (
-              <option key={h} value={i + 1}>{h}</option>
+          <select aria-label="Nap" value={kiserNap} onChange={(e) => setKiserNap(e.target.value)} disabled={kiserNapok.length === 0}>
+            {kiserNapok.length === 0 && <option value="">Nincs kiadás</option>}
+            {kiserNapok.map((n) => (
+              <option key={n} value={n}>{datumHu(n)}</option>
             ))}
           </select>
-        </div>
-        <NyomtatGomb disabled={!naploSz} onClick={() => naploSz && szamlaNaplo(gyulekezetNev, naploSz, adat.tetelek, adat.szamlak, tabla, ev, naploHonap === "ev" ? null : Number(naploHonap))} />
-      </Kartya>
+          <Gomb
+            disabled={!kiserNap}
+            onClick={() => {
+              const szamla = adat.szamlak.find((x) => x.id === kiserSzamla);
+              if (!szamla || !kiseroivNap({ gyulekezetNev, fejlec, szamla, nap: kiserNap, tetelek: adat.tetelek, szamlak: adat.szamlak, tabla })) return;
+              if (allapot?.szerkeszthet) void megjelol(gyulekezetId, kiseroivJelek(adat.tetelek, szamla.id, kiserNap));
+            }}
+          />
+        </Tetel>
+      </Szakasz>
 
-      <Kartya cim="Főkönyv (Registrul-jurnal)" leiras="Havonta, a kassza és a bank együtt, külön készpénz- és banki oszloppal; kétoldalasan, a lelkipásztor és a számvevő aláírásával őrzendő meg.">
-        <div className="field" style={{ width: 170 }}>
-          <label>Hónap</label>
-          <select value={fokHonap} onChange={(e) => setFokHonap(e.target.value)}>
+      <Szakasz
+        cim="Hónap végén"
+        fej={
+          <select aria-label="Hónap" value={honap} onChange={(e) => setHonap(Number(e.target.value))} style={{ maxWidth: 200 }}>
             {HONAPOK.map((h, i) => (
-              <option key={h} value={i + 1}>{h}</option>
+              <option key={h} value={i + 1}>{ev}. {h}</option>
             ))}
           </select>
-        </div>
-        <NyomtatGomb onClick={() => foKonyv(gyulekezetNev, adat.szamlak, adat.tetelek, tabla, ev, Number(fokHonap))} />
-      </Kartya>
+        }
+      >
+        {!!haviVar?.length && <div className="nyomt-var">{haviVar}</div>}
+        <Tetel fajta="kasszakonyv">
+          <Gomb
+            disabled={!kassza}
+            onClick={() => {
+              if (!kassza) return;
+              szamlaNaplo(gyulekezetNev, kassza, adat.tetelek, adat.szamlak, tabla, ev, honap);
+              kesz((t) => t.fajta === "kasszakonyv" && t.honap === honap && t.szamlaId === kassza.id);
+            }}
+          />
+        </Tetel>
+        <Tetel fajta="bankkivonat" />
+        <Tetel fajta="fokonyv">
+          <Gomb
+            onClick={() => {
+              foKonyv(gyulekezetNev, adat.szamlak, adat.tetelek, tabla, ev, honap);
+              kesz((t) => t.fajta === "fokonyv" && t.honap === honap);
+            }}
+          />
+        </Tetel>
+      </Szakasz>
 
-      <Kartya cim="Csoportnapló" leiras="Költségvetési tételenként az év összes tétele (az év lezárása után kell kinyomtatni). Tétel nélkül, csak szöveggel is szűrhető: a név, a megjegyzés és a román magyarázat között keres (? = egy tetszőleges betű, * = bármennyi betű).">
-        <div className="field" style={{ minWidth: 260 }}>
-          <label>Költségvetési tétel</label>
-          <select value={csTetel} onChange={(e) => setCsTetel(e.target.value)}>
-            <option value="">Bármelyik tétel (szűrés szöveggel)</option>
+      <Szakasz cim="Év végén">
+        {!!eviVar?.length && <div className="nyomt-var">{eviVar}</div>}
+        <Tetel fajta="banknaplo">
+          <select aria-label="Bankszámla" value={bank} onChange={(e) => setBank(e.target.value)} disabled={bankok.length === 0}>
+            {bankok.length === 0 && <option value="">Nincs bankszámla</option>}
+            {bankok.map((s) => (
+              <option key={s.id} value={s.id}>{szamlaFelirat(s.id, s.nev)}</option>
+            ))}
+          </select>
+          <Gomb
+            disabled={!bank}
+            onClick={() => {
+              const szamla = bankok.find((x) => x.id === bank);
+              if (!szamla) return;
+              szamlaNaplo(gyulekezetNev, szamla, adat.tetelek, adat.szamlak, tabla, ev, null);
+              kesz((t) => t.fajta === "banknaplo" && t.szamlaId === szamla.id);
+            }}
+          />
+        </Tetel>
+        <Tetel fajta="csoportnaplo">
+          <select aria-label="Költségvetési tétel" value={csTetel} onChange={(e) => setCsTetel(e.target.value)}>
+            <option value="">Bármelyik tétel</option>
             {(["BEVETEL", "KIADAS"] as const).flatMap((irany) =>
               tetelCsoportok(tabla, irany).map((cs) => (
                 <optgroup key={`${irany}${cs.cim}`} label={cs.cim}>
@@ -95,123 +206,139 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, adat, tabla }: {
               )),
             )}
           </select>
-        </div>
-        <div className="field" style={{ minWidth: 220 }}>
-          <label>Szöveg (üresen minden tétel)</label>
-          <input value={szuro} onChange={(e) => setSzuro(e.target.value)} placeholder="pl. villany*  vagy  Kov?cs" />
-        </div>
-        <NyomtatGomb
-          onClick={async () => {
-            setUzenet(null);
-            try {
-              const r = await api.get<{ sorok: CsoportSor[] }>(`/api/konyveles/csoportnaplo?gyulekezetId=${gyulekezetId}&ev=${ev}&tetel=${encodeURIComponent(csTetel)}&szuro=${encodeURIComponent(szuro)}`);
-              csoportNaploNyomtat({ gyulekezetNev, ev, tetel: csTetel, szuro, sorok: r.sorok, tabla });
-            } catch (e) {
-              setUzenet(e instanceof Error ? e.message : "Nem sikerült összeállítani a csoportnaplót");
-            }
-          }}
-        />
-      </Kartya>
+          <input
+            aria-label="Szöveges szűrő"
+            value={szuro}
+            onChange={(e) => setSzuro(e.target.value)}
+            placeholder="szűrő: villany*"
+            title="A név, a megjegyzés és a román magyarázat között keres (? = egy betű, * = bármennyi)"
+          />
+          <Gomb
+            onClick={async () => {
+              setUzenet(null);
+              try {
+                const r = await api.get<{ sorok: CsoportSor[] }>(`/api/konyveles/csoportnaplo?gyulekezetId=${gyulekezetId}&ev=${ev}&tetel=${encodeURIComponent(csTetel)}&szuro=${encodeURIComponent(szuro)}`);
+                csoportNaploNyomtat({ gyulekezetNev, ev, tetel: csTetel, szuro, sorok: r.sorok, tabla });
+                if (!szuro.trim()) kesz((t) => t.fajta === "csoportnaplo" && t.tetelKod === csTetel);
+              } catch (e) {
+                setUzenet(e instanceof Error ? e.message : "Nem sikerült összeállítani a csoportnaplót");
+              }
+            }}
+          />
+        </Tetel>
+        <Tetel fajta="szamadas">
+          <Link className="btn btn-secondary btn-sm" to={`/konyveles?ful=szamadas&ev=${ev}`}>Számadás</Link>
+        </Tetel>
+        <Tetel fajta="koltsegvetes">
+          <Link className="btn btn-secondary btn-sm" to={`/konyveles?ful=koltsegvetes&ev=${ev}`}>Költségvetés</Link>
+        </Tetel>
+        <Tetel fajta="leltar">
+          <Link className="btn btn-secondary btn-sm" to="/leltar">Leltár</Link>
+        </Tetel>
+        <Tetel fajta="anyagraktar">
+          <Link className="btn btn-secondary btn-sm" to="/raktar?ful=nyomtatas">Raktár</Link>
+        </Tetel>
+        <Tetel fajta="bizottsag" />
+        <Link className="nyomt-link" to={`/teendok?nezet=evzaras&ev=${ev}`}>Évzárási teendőlista {ev}</Link>
+      </Szakasz>
 
-      <Kartya cim="Kiadási kísérőív (napi)" leiras="Egy számla egy napjának kiadásai, a kifizetések mellé csatolandó (20 sor oldalanként, évi folyamatos kiadási sorszámmal). Csak olyan nap választható, amelyen a számlán van kiadás.">
-        <div className="field" style={{ minWidth: 200 }}>
-          <label>Számla</label>
-          <select value={kiserSzamla} onChange={(e) => setKiserSzamla(e.target.value)}>
-            {adat.szamlak.map((sz) => (
-              <option key={sz.id} value={sz.id}>{sz.kod === "K" ? "Kassza" : `${sz.kod} – ${sz.nev}`}</option>
-            ))}
-          </select>
-        </div>
-        <div className="field" style={{ width: 180 }}>
-          <label>Nap</label>
-          <select value={kiserNap} onChange={(e) => setKiserNap(e.target.value)} disabled={kiserNapok.length === 0}>
-            {kiserNapok.length === 0 && <option value="">Nincs kiadás</option>}
-            {kiserNapok.map((n) => (
-              <option key={n} value={n}>{n}</option>
-            ))}
-          </select>
-        </div>
-        <NyomtatGomb
-          disabled={!kiserNap}
-          onClick={() => {
-            const sz = adat.szamlak.find((x) => x.id === kiserSzamla);
-            if (sz && kiserNap) kiseroivNap({ gyulekezetNev, fejlec, szamla: sz, nap: kiserNap, tetelek: adat.tetelek, szamlak: adat.szamlak, tabla });
-          }}
-        />
-      </Kartya>
-
-      <Kartya cim="Extras de cont (egyeztető kivonat)" leiras="A bankszámla tételeiből előtöltött egyeztető nyomtatvány (felek közti egyenleg-megerősítéshez). Az irány és az időszak választható.">
-        <div className="field" style={{ minWidth: 200 }}>
-          <label>Bankszámla</label>
-          <select value={extraSzamla} onChange={(e) => setExtraSzamla(e.target.value)} disabled={bankok.length === 0}>
+      <Szakasz cim="Szükség szerint">
+        <Tetel fajta="reszszamadas">
+          <Link className="btn btn-secondary btn-sm" to={`/konyveles?ful=szamadas&ev=${ev}`}>Számadás</Link>
+        </Tetel>
+        <Tetel fajta="egyezteto">
+          <select aria-label="Bankszámla" value={extraSzamla} onChange={(e) => setExtraSzamla(e.target.value)} disabled={bankok.length === 0}>
             {bankok.length === 0 && <option value="">Nincs bankszámla</option>}
-            {bankok.map((sz) => (
-              <option key={sz.id} value={sz.id}>{sz.kod} – {sz.nev}</option>
+            {bankok.map((s) => (
+              <option key={s.id} value={s.id}>{szamlaFelirat(s.id, s.nev)}</option>
             ))}
           </select>
-        </div>
-        <div className="field" style={{ width: 150 }}>
-          <label>Kezdete</label>
-          <input type="date" value={extraTol} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={(e) => e.target.value && setExtraTol(e.target.value)} />
-        </div>
-        <div className="field" style={{ width: 150 }}>
-          <label>Vége</label>
-          <input type="date" value={extraIg} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={(e) => e.target.value && setExtraIg(e.target.value)} />
-        </div>
-        <div className="field" style={{ width: 150 }}>
-          <label>Irány</label>
-          <select value={extraIrany} onChange={(e) => setExtraIrany(e.target.value as "BEVETEL" | "KIADAS" | "MIND")}>
+          <input type="date" aria-label="Kezdete" value={extraTol} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={(e) => e.target.value && setExtraTol(e.target.value)} />
+          <input type="date" aria-label="Vége" value={extraIg} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={(e) => e.target.value && setExtraIg(e.target.value)} />
+          <select aria-label="Irány" value={extraIrany} onChange={(e) => setExtraIrany(e.target.value as "BEVETEL" | "KIADAS" | "MIND")}>
             <option value="KIADAS">Kiadások</option>
             <option value="BEVETEL">Bevételek</option>
             <option value="MIND">Mind</option>
           </select>
-        </div>
-        <NyomtatGomb
-          disabled={!extraSzamla || extraTol > extraIg}
-          onClick={() => {
-            const sz = adat.szamlak.find((x) => x.id === extraSzamla);
-            if (sz) extrasDeCont({ gyulekezetNev, fejlec, szamla: sz, szamlak: adat.szamlak, tabla, tetelek: adat.tetelek, tol: extraTol, ig: extraIg, irany: extraIrany });
-          }}
-        />
-      </Kartya>
-
-      </div>
-
-      {uzenet && <Uzenet tone="hiba">{uzenet}</Uzenet>}
-
-      <Osszecsukhato cim="Mit kell kinyomtatni? · Pénzügyi vizsgálat (útmutató)" ikon={IconInfo} nyitva={utmutato} valt={() => setUtmutato(!utmutato)}>
-        <div className="stack">
-          <div>
-            <strong>Mit kell kinyomtatni?</strong>
-            <ul style={{ margin: "4px 0 0 18px" }}>
-              <li>A naponkénti kasszakönyvi lapot nem kell kinyomtatni, csak a havonkénti kasszakönyvet; hónap végén egy példányban ki kell nyomtatni, azzal zárjuk le a hónapot.</li>
-              <li>A kiadási kísérőívet a készpénzes és a banki kifizetések mellé is ki kell nyomtatni.</li>
-              <li>A banki iratgyűjtőbe a havi banki kivonatot (extras) kell kinyomtatni a záráshoz; a napi kivonatot nem.</li>
-              <li>A banknaplót csak év végén, éves változatban (január–december) kell kinyomtatni.</li>
-              <li>A csoportnaplót az év lezárása után kell kinyomtatni.</li>
-              <li>A Főkönyvet (Registru Jurnal) kötelező kinyomtatni, lehetőleg kétoldalasan; a lapokat lefűzzük, öt évenként vagy 200 lap után kemény laptáblába köttetjük.</li>
-              <li>Az iratok rendezésekor a 2024. január 1-től érvényes egyházközségi ügykörjegyzéket vegyük figyelembe (Iktató → Nyomtatás).</li>
-            </ul>
+          <Gomb
+            disabled={!extraSzamla || extraTol > extraIg}
+            onClick={() => {
+              const szamla = bankok.find((x) => x.id === extraSzamla);
+              if (szamla) extrasDeCont({ gyulekezetNev, fejlec, szamla, szamlak: adat.szamlak, tabla, tetelek: adat.tetelek, tol: extraTol, ig: extraIg, irany: extraIrany });
+            }}
+          />
+        </Tetel>
+        <div className="nyomt-tetel">
+          <div className="nyomt-tetel-fej">
+            <strong>Kassza- vagy banknapló</strong>
+            <span>Tetszőleges hónapra vagy az egész évre.</span>
           </div>
+          <div className="nyomt-mezok">
+            <select aria-label="Számla" value={naploSzamla} onChange={(e) => setNaploSzamla(e.target.value)}>
+              {adat.szamlak.map((s) => (
+                <option key={s.id} value={s.id}>{szamlaFelirat(s.id, s.nev)}</option>
+              ))}
+            </select>
+            <select aria-label="Időszak" value={naploHonap} onChange={(e) => setNaploHonap(e.target.value)}>
+              <option value="ev">Egész év</option>
+              {HONAPOK.map((h, i) => (
+                <option key={h} value={i + 1}>{h}</option>
+              ))}
+            </select>
+            <Gomb
+              disabled={!naploSzamla}
+              onClick={() => {
+                const szamla = adat.szamlak.find((x) => x.id === naploSzamla);
+                if (szamla) szamlaNaplo(gyulekezetNev, szamla, adat.tetelek, adat.szamlak, tabla, ev, naploHonap === "ev" ? null : Number(naploHonap));
+              }}
+            />
+          </div>
+        </div>
+        <Tetel fajta="kasszalap">
+          <input type="date" aria-label="Nap" value={nap} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={(e) => setNap(e.target.value)} />
+          <Gomb disabled={!kassza} onClick={() => kassza && kasszakonyvNap(gyulekezetNev, kassza, adat.tetelek, adat.szamlak, tabla, nap)} />
+        </Tetel>
+        <div className="nyomt-tetel">
+          <div className="nyomt-tetel-fej">
+            <strong>Utalvány, elszámolás</strong>
+          </div>
+          <div className="nyomt-mezok">
+            <Link className="btn btn-secondary btn-sm" to={`/konyveles?ful=utalvany&ev=${ev}`}>Utalvány</Link>
+            <Link className="btn btn-secondary btn-sm" to={`/konyveles?ful=elszamolas&ev=${ev}`}>Elszámolás</Link>
+          </div>
+        </div>
+      </Szakasz>
+
+      <Osszecsukhato cim="Források · pénzügyi vizsgálat" ikon={IconInfo} nyitva={forrasNyitva} valt={() => setForrasNyitva(!forrasNyitva)}>
+        <div className="stack">
+          <ul style={{ margin: "0 0 0 18px" }}>
+            {(["kifizetes", "honap", "ev", "szukseg"] as const).flatMap(rendSorok).map((r) => (
+              <li key={r.fajta}>
+                {r.cim}{r.hatarido ? ` (${r.hatarido})` : ""}: <span className="kv-halvany">{r.forras}</span>
+              </li>
+            ))}
+          </ul>
           <div>
             <strong>Pénzügyi vizsgálatkor bemutatandó iratok (pénzügyvitel)</strong>
             <ul style={{ margin: "4px 0 0 18px" }}>
-              <li>Az előző pénzügyi ellenőrzés jegyzőkönyve és a meghagyások teljesítéséről szóló jelentés.</li>
-              <li>Költségvetés és költségvetés-kiegészítés, számadás – a presbiteri határozattal, az esperesi hivatal iktatószámával, az esperes és a számvevő aláírásával.</li>
-              <li>A gazdasági bizottság félévenkénti pénzügyi ellenőrzésének jegyzőkönyvei.</li>
-              <li>Kasszakönyv havonként nyomtatva, a kiadási kísérőívek, esetenként a bevételi iratok lefűzve; segélyezésnél a presbiteri határozatok.</li>
-              <li>Nyugta- és számlatömbök, azok anyagraktárkönyvei (az EREK-ben csak az iratterjesztőből vásárolt sorszámozott nyugta használható).</li>
-              <li>Banki iratgyűjtők bankszámlánként, az éves banknapló a számlakivonatokkal; Naplóregiszter (Registru jurnal); csoportnaplók.</li>
-              <li>Gépkocsi-költségnél (ha nem az egyházközség tulajdona) ingyenes használati szerződés vagy kiszállási lap; pályázatok elszámolása, hitelek követése, egyesületek beszámolója.</li>
-              <li>Leltár: leltárkönyv, leltárívek, a leírásra javasolt tárgyak jegyzőkönyve, vagyon-leltárjelentés, leltárregiszter, alapeszközök nyilvántartási lapja, telekkönyvi kivonatok, bérleti szerződések (a bérjövedelem 10%-ának befizetése).</li>
+              <li>Előző ellenőrzés jegyzőkönyve, jelentés a meghagyások teljesítéséről.</li>
+              <li>Költségvetés, kiegészítés, számadás: presbiteri határozat, iktatószám, esperes és számvevő aláírása.</li>
+              <li>Gazdasági bizottság féléves jegyzőkönyvei.</li>
+              <li>Havi kasszakönyv, kísérőívek, bevételi iratok; segélyezésnél presbiteri határozat.</li>
+              <li>Nyugta- és számlatömbök, anyagraktárkönyveik (csak az EREK iratterjesztőjétől vett nyugta használható).</li>
+              <li>Banki iratgyűjtő számlánként (banknapló, kivonatok), Registru jurnal, csoportnaplók.</li>
+              <li>Gépkocsiköltséghez használati szerződés vagy kiszállási lap; pályázatok, hitelek, egyesületek beszámolói.</li>
+              <li>Leltárkönyv, leltárív, selejtezési jegyzőkönyv, leltárjelentés, leltárregiszter, telekkönyvek, bérleti szerződések.</li>
             </ul>
           </div>
         </div>
       </Osszecsukhato>
 
-      <p className="kv-urlap-megj">
-        A napi kiadási kísérőív a Könyv fülön, a kiadási sor végén is nyomtatható; a költségvetés és a számadás a saját fülén.
-      </p>
+      {/* alul, rögzítve: nem tolja el a lapot, és mindig látszik */}
+      <div className="nyomt-also">
+        {uzenet && <Uzenet tone="hiba">{uzenet}</Uzenet>}
+        <Visszajelzes muvelet={muvelet} />
+      </div>
     </div>
   );
 }

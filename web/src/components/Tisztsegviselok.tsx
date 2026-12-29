@@ -273,9 +273,7 @@ export function Tisztsegviselok({ gyulekezetId, canEdit, nyitott, onValt }: { gy
         <details style={muted}>
           <summary style={{ cursor: "pointer" }}>Törvényi előírások</summary>
           <p style={{ margin: "8px 0 0" }}>
-            A presbitereket 6 évre, a főgondnokot, gondnokot és pótpresbitereket 3 évre választják; a presbiterek fele 3 évenként cserélődik (42. §).
-            Tisztségre konfirmált, a választói névjegyzékben szereplő tag választható (17. §). A nőszövetség elnöke tanácskozási joggal vesz részt a
-            presbitériumban (48. §).
+            Presbiter 6 évre (fele 3 évente cserélődik), gondnok és pótpresbiter 3 évre; csak konfirmált, névjegyzékben szereplő tag (17., 42., 48. §).
           </p>
         </details>
       </TemaKartya>

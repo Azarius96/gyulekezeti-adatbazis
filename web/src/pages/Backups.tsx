@@ -96,17 +96,10 @@ export function Backups() {
       <div>
         <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Biztonsági mentések</h1>
         <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
-          A rendszer hetente automatikusan mentést készít a teljes adatbázisról. A régebbi mentések
-          idővel ritkulnak (30 napon túl hetente egy, 180 napon túl havonta egy marad meg), hogy sose
-          teljen túl a tárhely - a "Time Machine"-hez hasonlóan bármelyik megmaradt pillanatképre
-          vissza lehet állni.
+          Hetente automatikus mentés készül; bármelyik megmaradt mentésre vissza lehet állni. A régebbiek idővel ritkulnak.
         </p>
         <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
-          A "Letöltés" gombbal bármelyik mentés saját gépre menthető - érdemes rendszeresen letölteni
-          és félretenni egy másik meghajtóra/felhőbe is, hogy a szerver esetleges meghibásodása esetén
-          se csak a szerveren legyen meg az egyetlen másolat. A "Mentés feltöltése" gombbal egy korábban
-          letöltött (.dump) fájl bármikor visszatölthető ide, és utána a listából ugyanúgy
-          visszaállítható, mint bármelyik szerveren készült mentés.
+          Időnként töltsd le a mentést saját gépre is. A letöltött fájl a „Mentés feltöltése” gombbal visszatölthető.
         </p>
       </div>
 
@@ -235,8 +228,7 @@ function BackupRow({ backup, onChanged }: { backup: BackupMeta; onChanged: () =>
             Ez felülírja a jelenlegi teljes adatbázist ezzel a {formatDateTime(backup.createdAt)}-i állapottal.
           </strong>
           <span style={{ fontSize: "var(--font-size-sm)" }}>
-            A visszaállítás előtt automatikusan készül egy friss mentés a jelenlegi állapotról, tehát ez a
-            lépés is visszavonható. A megerősítéshez írja be: <strong>VISSZAÁLLÍTOM</strong>
+            Előtte friss mentés készül, így ez is visszavonható. A megerősítéshez írd be: <strong>VISSZAÁLLÍTOM</strong>
           </span>
           <div className="row" style={{ alignItems: "center" }}>
             <input
@@ -321,11 +313,7 @@ function GyulekezetenkentiMentes() {
       <div>
         <strong>Gyülekezetenkénti mentés</strong>
         <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0", fontSize: "var(--font-size-sm)" }}>
-          Egy adott gyülekezet teljes adatállománya (személyek, háztartások, egyházfenntartó,
-          anyakönyvi események, temető, ajándékok, könyvelés, iktató, raktár, munkanapló, leltár stb.;
-          a logó és a pecsét képe nem része) külön fájlba menthető és külön is visszaállítható -
-          anélkül, hogy bármelyik másik gyülekezetet érintené. Visszaállítás előtt itt is
-          automatikusan készül egy teljes adatbázis-mentés.
+          Egy gyülekezet minden adata (a logó és a pecsét képe nélkül) külön menthető és visszaállítható, a többit nem érinti.
         </p>
       </div>
 
@@ -367,12 +355,7 @@ function GyulekezetenkentiMentes() {
             más gyülekezet adatát nem érinti.
           </strong>
           <span style={{ fontSize: "var(--font-size-sm)" }}>
-            A mentés óta hozzáadott adatok, amik a fájlban nem szerepelnek, eltávolításra kerülnek (a
-            törölhető típusok a papírkosárba, nem véglegesen). A számozott iratok (iktatás, utalvány,
-            elszámolás, raktári bizonylat, selejtezés) sztornózva megmaradnak; a számlák, nyitóegyenlegek,
-            költségvetési és kézi számadási sorok érintetlenek maradnak. Amit a régebbi mentésfájl még nem
-            tartalmaz, ahhoz a visszaállítás nem nyúl. A mentés óta átköltözött tagok adatai, az azóta máshonnan
-            ideköltözött személyek és az ajándékok nem törlődnek. A megerősítéshez írja be:{" "}
+            A mentés óta felvitt adatok a papírkosárba kerülnek. A sztornózható iratok, a számlák, a nyitóegyenlegek, a költözések és az ajándékok megmaradnak. A megerősítéshez írd be:{" "}
             <strong>VISSZAÁLLÍTOM</strong>
           </span>
           <div className="row" style={{ alignItems: "center" }}>

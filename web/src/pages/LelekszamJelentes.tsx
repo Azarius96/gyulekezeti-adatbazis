@@ -67,8 +67,7 @@ export function LelekszamJelentes() {
         <div>
           <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Lélekszám statisztika</h1>
           <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
-            A gyülekezet lélekszámával kapcsolatos, a rendszer adataiból megbízhatóan számítható mutatók áttekintése.
-            Nem hivatalos, kitölthető/letölthető jelentés - csak tájékoztató statisztika.
+            Tájékoztató lélekszám-mutatók, nem hivatalos jelentés.
           </p>
         </div>
       </div>
@@ -122,9 +121,7 @@ export function LelekszamJelentes() {
           </div>
 
           <p style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)", margin: 0 }}>
-            Az előző évi és december végi lélekszám, valamint a beköltözés a jelenlegi állományból visszamenőleg
-            becsült érték, nem történeti pillanatfelvétel. Az elköltözés, felekezetváltás, nemzetiség és más
-            gyülekezetben viselt tagság nincs a rendszerben nyomon követve, ezért itt nem szerepel.
+            Az előző évi és év végi lélekszám, valamint a beköltözés becsült érték.
           </p>
         </div>
       )}

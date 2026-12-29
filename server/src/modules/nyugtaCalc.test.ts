@@ -48,8 +48,8 @@ test("több befizető egy nyugtán; külön nap külön sor", () => {
   const sorok = nyugtaSorok([t({}), t({ nev: "Próba Anna" }), t({ tipus: "SIRHELY", datum: "2026-12-20", ev: null }), t({ tipus: "AJANDEK", ev: null, leiras: "Karácsony" })]);
   assert.equal(sorok.length, 3);
   const jarulek = sorok.find((s) => s.tetelKod === "101.01")!;
-  assert.equal(jarulek.nev, "Próba Pál, Próba Anna");
-  assert.equal(jarulek.megjegyzes, "Próba Pál – egyházfenntartói járulék 2026; Próba Anna – egyházfenntartói járulék 2026");
+  assert.equal(jarulek.nev, "Próba Pál, Anna");
+  assert.equal(jarulek.megjegyzes, "egyházfenntartói járulék 2026");
   assert.equal(sorok.find((s) => s.tetelKod === "101.06")!.datum, "2026-12-20");
   assert.equal(sorok.find((s) => s.tetelKod === "102.01")!.megjegyzes, "ajándék önrész: Karácsony");
 });
@@ -61,8 +61,10 @@ test("a könyvben minden befizető neve a címével áll, egy címen lakók egy�
     t({ nev: "Minta Béla", cim: "Alsó utca 5" }),
     t({ nev: "Cím Nélkül" }),
   ]);
-  assert.equal(sor.nev, "Próba Pál, Próba Anna – Fő utca 3; Minta Béla – Alsó utca 5; Cím Nélkül");
+  assert.equal(sor.nev, "Próba Pál, Anna (Fő utca 3); Minta Béla (Alsó utca 5); Cím Nélkül");
   assert.equal(sor.bani, 20000);
+  // az előtagos név teljes marad
+  assert.equal(nyugtaSorok([t({ nev: "özv. Próba Éva" }), t({ nev: "Próba Pál" })])[0].nev, "özv. Próba Éva, Próba Pál");
 });
 
 test("a tételkódok a számadás bevételi kódjai", () => {

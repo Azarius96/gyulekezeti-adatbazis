@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { szamlaSorrend } from "../lib/atvezetesKod.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
@@ -110,7 +111,7 @@ export async function nyugtaRoutes(app: FastifyInstance) {
     return {
       kovetkezo,
       mai,
-      szamlak: szamlak.sort((a, b) => (a.kod === "K" ? -1 : b.kod === "K" ? 1 : a.kod.localeCompare(b.kod))),
+      szamlak: szamlak.sort((a, b) => szamlaSorrend(a.kod, b.kod)),
     };
   });
 

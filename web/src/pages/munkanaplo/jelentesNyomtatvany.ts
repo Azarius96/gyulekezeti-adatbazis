@@ -1,16 +1,17 @@
 /**
  * A LELKÉSZI JELENTÉS nyomtatványa a hivatalos munkafüzet „Jelentés” lapja szerint: ugyanaz a szöveg, számozás, sorrend és
- * aláírások, A4 álló lapokon, a munkafüzet oldaltöréseivel (fedlap; I.; II.; III. + IV.1-2.; IV.3-6. + V.; VI-X.).
+ * aláírások, A4 álló lapokon, a munkafüzet oldaltöréseivel (fedlap; I.; II.; III. + IV.1-2.; IV.3-6. + V.; VI-X.), Times New
+ * Roman 12 pontos szöveggel, középre zárt 14 pontos fejezetcímekkel; oldalszám jobbra lent, a fedlapon nincs.
  * Ha egy rész nem fér el egy lapon (hosszú szöveges mezők), a mérés alapján folytatódik a következőn.
  */
 import { nyomtatDokumentum } from "../../lib/nyomtatas";
 import { LAPOZAS_CSS, lapozottOldalak } from "../../lib/nyomtatasLapozas";
-import { datumRo, esc, lej } from "../../lib/gyulEv";
+import { esc, lej } from "../../lib/gyulEv";
 import type { Ertekek, Szarmaztatott } from "./common";
 import { szam } from "./common";
 
 export const JELENTES_CSS = `
-  .lap { font: 13.5px/1.3 "Times New Roman", serif; }
+  .lap { font: 12pt/1.3 "Times New Roman", serif; }
   .oldal { page-break-after: always; }
   .oldal:last-child { page-break-after: auto; }
   ${LAPOZAS_CSS}
@@ -18,8 +19,8 @@ export const JELENTES_CSS = `
   .lapozott > table > tbody > tr > td { padding: 0; }
   .b { padding: 0 0 .9mm; display: flow-root; }
   /* a VI-X. fejezet egy lapra fér, mint a munkafüzetben */
-  .b.suru { padding-bottom: .5mm; font-size: 12px; line-height: 1.22; }
-  .fc { font-weight: bold; font-size: 13px; margin: 1mm 0 1.2mm; white-space: pre-line; }
+  .b.suru { padding-bottom: .5mm; font-size: 11pt; line-height: 1.22; }
+  .fc { font-weight: bold; font-size: 14pt; text-align: center; margin: 2mm 0 2.5mm; white-space: pre-line; }
   .p { display: flex; gap: 1.5mm; }
   .p > .n { width: 7mm; flex: none; }
   .p > .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -31,18 +32,20 @@ export const JELENTES_CSS = `
   .lapozott table.r td { padding: 0 2.5mm .2mm 0; vertical-align: top; white-space: nowrap; overflow-wrap: normal; }
   .lapozott table.r td.j { text-align: right; min-width: 9mm; font-weight: bold; }
   .sorok { display: flex; flex-wrap: wrap; column-gap: 8mm; }
-  /* fedlap */
-  .fed { display: flex; flex-direction: column; height: 245mm; }
-  .fed .kozep { text-align: center; }
-  .fed .nagy { font-size: 30px; font-weight: bold; letter-spacing: 1px; margin-top: 42mm; text-align: center; }
-  .fed .cim { font-size: 19px; font-weight: bold; text-align: center; margin-top: 9mm; overflow-wrap: anywhere; }
-  .fed .ev { font-size: 17px; font-weight: bold; text-align: center; margin-top: 3mm; }
-  .fed .targy { margin-top: 26mm; }
-  .fed .alairok { display: flex; justify-content: space-between; margin-top: auto; text-align: center; }
-  .fed .alairok > div { width: 42%; border-top: 1px solid #000; padding-top: 1mm; overflow-wrap: anywhere; }
-  .fed .verzio { text-align: right; font-size: 10px; margin-top: 8mm; }
+  /* fedlap: a „Jelentés” lap 1–18. sora */
+  .fed { display: flex; flex-direction: column; height: 250mm; }
+  .fed .fejlec { text-align: right; font-size: 14pt; font-weight: bold; line-height: 2; }
+  .fed .iktato { margin-top: 5mm; line-height: 2.2; }
+  .fed .cimek { margin-top: 36mm; text-align: center; font-size: 14pt; font-weight: bold; line-height: 2.3; overflow-wrap: anywhere; }
+  .fed .targy { margin-top: 36mm; }
+  .fed .alairok { display: flex; justify-content: space-between; margin-top: 40mm; padding: 0 10mm 0 12mm; }
+  .fed .alairok > div { max-width: 45%; text-align: left; overflow-wrap: anywhere; }
+  .fed .tisztseg { font-size: 10pt; }
+  .fed .verzio { text-align: right; font-size: 8pt; margin-top: 10mm; }
   .esp { display: flex; justify-content: space-between; }
-  .miss { text-align: right; margin-top: 8mm; padding-right: 8mm; }
+  .miss { text-align: right; margin-top: 8mm; }
+  /* oldalszám jobbra lent, a fedlapon nincs */
+  .lapozott .oldalszam { font-size: 8pt; margin-left: auto; }
 `;
 
 const HONAPOK = ["január", "február", "március", "április", "május", "június", "július", "augusztus", "szeptember", "október", "november", "december"];
@@ -68,7 +71,12 @@ export function jelentesCsoportok({ evFelirat, ertekek: v, d }: JelentesBemenet)
   const penz = (k: string) => (typeof v[k] === "number" && v[k] !== 0 ? lej(v[k] as number) : "");
   const lejben = (k: string) => (penz(k) ? `${penz(k)} lej.` : "");
   const V = (s: string) => `<span class="v">${s}</span>`;
-  const datum = (k: string, ures: string) => (v[k] ? datumRo(String(v[k])) : ures);
+  // vizitációk: „2025. május 3” (a munkafüzet ÉV & „. hónap ” & NAP alakja)
+  const datum = (k: string, ures: string) => {
+    if (!v[k]) return ures;
+    const [ev, ho, nap] = String(v[k]).split("-").map(Number);
+    return `${ev}. ${HONAPOK[ho - 1]} ${nap}`;
+  };
 
   const b = (html: string) => `<div class="b">${html}</div>`;
   const fejezet = (cim: string) => b(`<div class="fc">${cim}</div>`);
@@ -89,12 +97,11 @@ export function jelentesCsoportok({ evFelirat, ertekek: v, d }: JelentesBemenet)
     return `<p>Tárgyalta ${ki} a ${mikor} tartott gyűlésén ${vagy(szamK, "_____")}. szám alatt.</p>`;
   };
   const fedlap = `<div class="fed">
-    <div>Erdélyi Református Egyházkerület<br>${t("egyhazmegye")} Református Egyházmegye<br>Egyházközségi iktatószám: ${vagy("iktatoszam", "___________")}<div class="esp"><span>Egyházmegyei iktatószám: _________</span><span>Esperes</span></div></div>
-    <div class="nagy">LELKÉSZI JELENTÉS</div>
-    <div class="cim">${esc(`${nevelo} ${nev} REFORMÁTUS EGYHÁZKÖZSÉG`.toLocaleUpperCase("hu-HU"))}</div>
-    <div class="ev">${esc(evFelirat)}. ÉVI ÉLETÉRŐL</div>
+    <div class="fejlec">Erdélyi Református Egyházkerület<br>${t("egyhazmegye")} Református Egyházmegye</div>
+    <div class="iktato">Egyházközségi iktatószám: ${vagy("iktatoszam", "___________")}<div class="esp"><span>Egyházmegyei iktatószám: _________</span><span>Esperes</span></div></div>
+    <div class="cimek">LELKÉSZI JELENTÉS<br>${esc(`${nevelo} ${nev} REFORMÁTUS EGYHÁZKÖZSÉG`.toLocaleUpperCase("hu-HU"))}<br>${esc(evFelirat)}. ÉVI ÉLETÉRŐL</div>
     <div class="targy">${targyalta("a presbitérium", "presbiteriDatum", "presbiteriHatarozat")}${targyalta("az egyházközségi közgyűlés", "kozgyulesDatum", "kozgyulesHatarozat")}</div>
-    <div class="alairok"><div data-alair="lelkesz" data-pecset data-nev="${t("lelkipasztor").replace(/"/g, "&quot;")}">${t("lelkipasztor")}<br>Lelkipásztor</div><div>${t("gondnokNev")}<br>${vagy("gondnokCim", "Gondnok")}</div></div>
+    <div class="alairok"><div data-alair="lelkesz" data-pecset data-nev="${t("lelkipasztor").replace(/"/g, "&quot;")}">${t("lelkipasztor")}<br><span class="tisztseg">Lelkipásztor</span></div><div>${t("gondnokNev")}<br><span class="tisztseg">${vagy("gondnokCim", "Gondnok")}</span></div></div>
     <div class="verzio">v 1.0b</div>
   </div>`;
 
@@ -312,10 +319,10 @@ export function jelentesCsoportok({ evFelirat, ertekek: v, d }: JelentesBemenet)
 export function jelentesOldalak(b: JelentesBemenet): string {
   const { fedlap, csoportok } = jelentesCsoportok(b);
   const szelessegMm = 180;
-  const magassagMm = 270;
-  const lab = `<div class="laplab-sor"><span></span><span>§OLDAL§</span><span></span></div>`;
+  const magassagMm = 276;
+  const lab = `<div class="laplab-sor"><span></span><span class="oldalszam">§OLDAL§</span></div>`;
   const lapok = [
-    `<div class="oldal lapozott" style="min-height:${magassagMm - 2}mm"><div class="lapresz">${fedlap}</div><div class="lapresz laplab">${lab}</div></div>`,
+    `<div class="oldal lapozott" style="min-height:${magassagMm - 2}mm"><div class="lapresz">${fedlap}</div></div>`,
     ...csoportok.map((blokkok) =>
       lapozottOldalak({
         css: JELENTES_CSS,
@@ -328,11 +335,12 @@ export function jelentesOldalak(b: JelentesBemenet): string {
       }),
     ),
   ].join("");
-  let n = 0;
+  // a fedlap az 1. oldal (szám nélkül)
+  let n = 1;
   return lapok.replace(/§OLDAL§/g, () => String(++n));
 }
 
-export const JELENTES_OLDAL = "size: A4 portrait; margin: 12mm 15mm;";
+export const JELENTES_OLDAL = "size: A4 portrait; margin: 9mm 13mm 10mm 17mm;";
 
 export function jelentesNyomtat(b: JelentesBemenet, fajlNev: string) {
   nyomtatDokumentum({ cim: fajlNev, css: JELENTES_CSS, torzs: jelentesOldalak(b), oldal: JELENTES_OLDAL });

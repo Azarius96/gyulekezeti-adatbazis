@@ -1,0 +1,35 @@
+/* A munkanapló lelkészi statisztikája: tömör, lenyitható sorok, egyszínű sávok. */
+.stat-resz { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; }
+.stat-cim { font-family: var(--font-display); font-size: calc(16px * var(--fs, 1)); font-weight: 800; }
+.stat-megj { color: var(--color-text-muted); font-size: calc(13.5px * var(--fs, 1)); line-height: 1.45; margin: 0; }
+.stat-nagy { font-family: var(--font-display); font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.stat-sorok { display: flex; flex-direction: column; }
+.stat-sor { border-top: 1px solid var(--color-border); }
+.stat-sor:first-child { border-top: 0; }
+.stat-sor-fej { display: grid; grid-template-columns: minmax(0, 14em) minmax(0, 1fr) auto 13em; align-items: center; gap: 4px 12px; min-height: 38px; padding: 4px 2px; font-variant-numeric: tabular-nums; }
+summary.stat-sor-fej { cursor: pointer; list-style: none; }
+summary.stat-sor-fej::-webkit-details-marker { display: none; }
+summary.stat-sor-fej:hover, .stat-sor[open] > summary.stat-sor-fej { background: var(--color-surface); }
+.stat-nev { font-weight: 600; overflow-wrap: anywhere; }
+summary .stat-nev::before { content: "▸"; display: inline-block; width: 1.1em; color: var(--color-text-muted); }
+details[open] > summary .stat-nev::before { content: "▾"; }
+.stat-sav { height: 8px; border-radius: 4px; background: var(--color-surface-alt); overflow: hidden; }
+.stat-sav > i { display: block; height: 100%; border-radius: 4px; background: var(--color-primary); }
+.stat-sav--nincs { background: none; }
+.stat-db { min-width: 3.5em; text-align: right; font-weight: 700; white-space: nowrap; }
+.stat-mikor { color: var(--color-text-muted); font-size: calc(13.5px * var(--fs, 1)); text-align: right; }
+.stat-alkalmak { list-style: none; margin: 0; padding: 2px 0 10px 1.3em; font-size: calc(14px * var(--fs, 1)); font-variant-numeric: tabular-nums; }
+.stat-alkalmak li { display: flex; flex-wrap: wrap; gap: 0 12px; padding: 2px 0; }
+.stat-alkalmak li span:first-child { min-width: 6em; }
+.stat-chipek { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.stat-chipek li { border: 1px solid var(--color-border); border-radius: 8px; padding: 2px 9px; font-size: calc(14px * var(--fs, 1)); }
+.stat-chipek small { color: var(--color-text-muted); margin-left: 5px; }
+.stat-resz.stat-idoszak { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 8px 14px; }
+.stat-idoszak .field { margin: 0; min-width: 160px; }
+@media (max-width: 700px) {
+  .stat-resz { padding: 10px; }
+  .stat-sor-fej { grid-template-columns: minmax(0, 1fr) auto; min-height: 44px; }
+  .stat-sav { grid-column: 1 / -1; grid-row: 2; }
+  .stat-sav--nincs { display: none; }
+  .stat-mikor { grid-column: 1 / -1; text-align: left; padding-left: 1.1em; }
+}

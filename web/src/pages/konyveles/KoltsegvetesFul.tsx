@@ -11,9 +11,14 @@ import { IconPrinter } from "../../components/icons";
 interface KvAdat {
   ev: number;
   verziok: Record<number, Record<string, number>>;
-  /** Módosításnál a három oszlop (előző / módosítás / végleges) a szerver számításában; az „előző" a mentett állapotból jön. */
-  oszlopok?: Record<number, { elozo: Record<string, number>; modositas: Record<string, number>; vegleges: Record<string, number> }>;
   jovahagyasok: Record<string, Jovahagyas>;
+}
+
+interface Javaslat {
+  sorok: Record<string, number>;
+  teny: Record<string, number>;
+  tol: string;
+  ig: string;
 }
 
 const VERZIOK: FulDef<string>[] = [
@@ -24,16 +29,23 @@ const VERZIOK: FulDef<string>[] = [
 ];
 
 const szoveg = (v: number | undefined) => (v ? String(v).replace(".", ",") : "");
+const mezok = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, szoveg(v)]));
 /** Üres mező = 0; érvénytelen beírásnál NaN (a mentés ilyenkor megáll, nem lesz belőle csendben 0). */
 const szam = (s: string) => (s.trim() === "" ? 0 : parsePenz(s));
 
-/** Az évi költségvetés (kezdő) és a három módosítás; a módosítás a kezdő költségvetéshez hozzáadódó különbözet. */
+/**
+ * Az évi költségvetés (kezdő) és a három módosítás; a módosítás a kezdő költségvetéshez hozzáadódó különbözet.
+ * A még üres változat a könyvelésből előre kitöltve nyílik meg; a javaslat csak a Mentés gombra kerül be.
+ */
 export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerkeszthet }: { gyulekezetId: string; gyulekezetNev: string; ev: number; tabla: Tabla; szerkeszthet: boolean }) {
   const [adat, setAdat] = useState<KvAdat | null>(null);
   const [verzio, setVerzio] = useState(0);
   const [ertek, setErtek] = useState<Record<string, string>>({});
   const [uzenet, setUzenet] = useState<{ szoveg: string; hiba: boolean } | null>(null);
   const [valtozott, setValtozott] = useState(false);
+  /** A mezőkben lévő, még nem mentett javaslat (null: a mentett állapot látszik). */
+  const [javasolt, setJavasolt] = useState(false);
+  const [javaslat, setJavaslat] = useState<Javaslat | null>(null);
   const fejlec = useFejlec(gyulekezetId);
   /** Az egyházmegye részére fenntartott tételek: ide az egyházközség nem tervezhet (a szerver is elutasítja). */
   const tiltott = useMemo(() => new Set(fejlec?.tiltott ?? []), [fejlec]);
@@ -48,9 +60,51 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
   useEffect(() => {
     if (!verziok) return;
     const forras = verziok[verzio] ?? {};
-    setErtek(Object.fromEntries(Object.entries(forras).map(([k, v]) => [k, szoveg(v)])));
+    setErtek(mezok(forras));
     setValtozott(false);
+    setJavasolt(false);
+    setJavaslat(null);
+    let elavult = false;
+    const jov = adat?.jovahagyasok[`KV${verzio}`];
+    // csak az üres, még jóvá nem hagyott változat töltődik ki; a módosítás akkor, ha az előző változat már mentve van
+    const toltheto = Object.keys(forras).length === 0 && !jov?.gyulesDatuma && !jov?.hatarozatSzam && (verzio === 0 || Object.keys(verziok[verzio - 1] ?? {}).length > 0);
+    api
+      .get<Javaslat>(`/api/konyveles/koltsegvetes/javaslat?gyulekezetId=${gyulekezetId}&ev=${ev}&verzio=${verzio}`)
+      .then((j) => {
+        if (elavult) return;
+        setJavaslat(j);
+        if (toltheto && szerkeszthet && Object.keys(j.sorok).length > 0) {
+          setErtek(mezok(j.sorok));
+          setValtozott(true);
+          setJavasolt(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      elavult = true;
+    };
   }, [verziok, verzio]);
+
+  /** A javaslat újra a mezőkbe (a beírtak helyére); mentés csak a Mentés gombra. */
+  function javaslatVissza() {
+    if (!javaslat) return;
+    if (Object.keys(javaslat.sorok).length === 0) return setUzenet({ szoveg: verzio === 0 ? "Nincs könyvelt adat a javaslathoz" : "Egyik tétel sem lépi túl a tervet", hiba: false });
+    setErtek(mezok(javaslat.sorok));
+    setValtozott(true);
+    setJavasolt(true);
+    setUzenet(null);
+  }
+
+  /** Egy sor alapja a javaslathoz: a tény, módosításnál a terv és a végleges összeg is. */
+  function alap(kod: string): string | null {
+    const teny = javaslat?.teny[kod] ?? 0;
+    if (verzio === 0) return teny ? `tény: ${penz(teny)}` : null;
+    let terv = 0;
+    for (let v = 0; v < verzio; v++) terv += adat?.verziok[v]?.[kod] ?? 0;
+    const m = szam(ertek[kod] ?? "");
+    if (!terv && !teny && !m) return null;
+    return `terv: ${penz(terv)} · tény: ${penz(teny)}${m && Number.isFinite(m) ? ` · végleges: ${penz(terv + m)}` : ""}`;
+  }
 
   const szamolt = useMemo(() => {
     const t: Record<string, number> = {};
@@ -61,8 +115,9 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
 
   /** Módosításnál: az előző költségvetés és a (mentetlen beírással együtt számolt) végleges költségvetés sorai. */
   const modOszlopok = useMemo(() => {
-    if (verzio === 0 || !adat?.oszlopok?.[verzio]) return null;
-    const elozo = adat.oszlopok[verzio].elozo;
+    if (verzio === 0 || !adat) return null;
+    const elozo: Record<string, number> = {};
+    for (let v = 0; v < verzio; v++) for (const [k, x] of Object.entries(adat.verziok[v] ?? {})) elozo[k] = Math.round(((elozo[k] ?? 0) + x) * 100) / 100;
     const jo = (v: string) => (Number.isFinite(szam(v)) ? szam(v) : 0);
     const kulcsok = new Set([...Object.keys(elozo), ...Object.keys(ertek)]);
     const veg: Record<string, number> = {};
@@ -90,6 +145,7 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
       await api.put("/api/konyveles/koltsegvetes", { gyulekezetId, ev, verzio, sorok });
       setAdat((a) => (a ? { ...a, verziok: { ...a.verziok, [verzio]: sorok } } : a));
       setValtozott(false);
+      setJavasolt(false);
       setUzenet({ szoveg: "Mentve", hiba: false });
     } catch (e) {
       setUzenet({ szoveg: e instanceof Error ? e.message : "A mentés nem sikerült", hiba: true });
@@ -142,15 +198,24 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
     <div className="stack" onKeyDown={mezoBillentyu}>
       <TabSav fulek={VERZIOK} ful={String(verzio)} setFul={(v) => { setVerzio(Number(v)); setUzenet(null); }} kicsi cimke="Költségvetés változata" />
       <Uzenet tone="info">
-        {verzio === 0
-          ? "A presbitérium által elfogadott éves költségvetés. A számadás ezzel veti össze a tényleges bevételeket és kiadásokat."
-          : "A módosításnál csak a kezdő költségvetéshez képesti változást kell megadni (emelésnél pozitív, csökkentésnél negatív összeg)."}
+        {javasolt
+          ? verzio === 0
+            ? `Előre kitöltve az utolsó 12 hónap (${javaslat?.tol.replaceAll("-", ".")}–${javaslat?.ig.replaceAll("-", ".")}) alapján, 100 lejre felfelé kerekítve. Írd át, ahol kell, majd Mentés.`
+            : "Előre kitöltve: azok a tételek emelkednek, amelyek túllépik a tervet. Írd át, ahol kell, majd Mentés."
+          : verzio === 0
+            ? "A presbitérium által elfogadott éves költségvetés."
+            : Object.keys(adat?.verziok[verzio - 1] ?? {}).length === 0
+              ? "Előbb mentsd el az előző változatot."
+              : javaslat && Object.keys(javaslat.sorok).length === 0 && Object.keys(adat?.verziok[verzio] ?? {}).length === 0
+                ? "Egyik tétel sem lépi túl a tervet – nem kell módosítás."
+                : "Csak a változást kell megadni (emelés: pozitív, csökkentés: negatív)."}
       </Uzenet>
+      {(modOszlopok?.vegleges[113] ?? (verzio === 0 ? szamolt[113] : 0) ?? 0) < 0 && <Uzenet tone="hiba">A tervezett kiadás több, mint a bevétel és a pénzmaradvány együtt.</Uzenet>}
       {!adat && !uzenet && <PageLoader compact />}
 
       {adat && (
       <TablaKartya szoveg="Költségvetési sorok">
-        <table className="kv-tabla">
+        <table className="kv-tabla kv-tabla--urlap">
           <thead>
             <tr>
               <th>Sor</th>
@@ -172,6 +237,7 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
                     {s.sor === 2 ? "Készpénz (kassza)" : s.sor === 3 ? "Bank" : s.hu}
                     {s.egyhazmegyei && " *"}
                     <div className="kv-halvany">{s.ro}</div>
+                    {s.tipus === "tetel" && alap(s.kod) && <div className="kv-halvany">{alap(s.kod)}</div>}
                     {fenntartott && <div className="kv-halvany">Egyházmegye részére fenntartott tétel, egyházközség ide nem tervezhet.</div>}
                   </td>
                   <td className="r" style={{ width: 150 }}>
@@ -223,7 +289,12 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
             {ev - 1}. évi összegek átvétele
           </button>
         )}
-        {valtozott && <Pill tone="figyelem">Mentetlen módosítás</Pill>}
+        {szerkeszthet && javaslat && !javasolt && (
+          <button type="button" className="btn btn-secondary" onClick={javaslatVissza}>
+            Javaslat kitöltése
+          </button>
+        )}
+        {valtozott && <Pill tone="figyelem">{javasolt ? "Javaslat – még nincs mentve" : "Mentetlen módosítás"}</Pill>}
         {uzenet && <Uzenet tone={uzenet.hiba ? "hiba" : "ok"}>{uzenet.szoveg}</Uzenet>}
       </div>
 

@@ -71,6 +71,19 @@ function megnevezes(tipus: NyugtaTetelTipus, leiras: string | null): string {
   }
 }
 
+/** "Kis Pál", "Kis Éva" -> "Kis Pál, Éva". Az előtagos nevek (özv., id., ifj., dr.) teljesen maradnak. */
+function csaladNevek(nevek: string[]): string {
+  const csaladok = new Map<string, string[]>();
+  for (const nev of nevek) {
+    const [elso, ...tobbi] = nev.trim().split(/\s+/);
+    const kozos = tobbi.length > 0 && !/^(özv|ozv|id|ifj|dr)\.?$/i.test(elso);
+    const kulcs = kozos ? elso : nev;
+    const eddig = csaladok.get(kulcs);
+    csaladok.set(kulcs, eddig ? [...eddig, kozos ? tobbi.join(" ") : nev] : [nev]);
+  }
+  return [...csaladok.values()].map((c) => c.join(", ")).join(", ");
+}
+
 /** Egy nyugta befizetéseiből a könyvelési sorok: tételkódonként és naponként egy sor, összeadott összeggel. */
 export function nyugtaSorok(tetelek: KonyvelendoTetel[]): NyugtaSor[] {
   const csoportok = new Map<string, KonyvelendoTetel[]>();
@@ -82,8 +95,7 @@ export function nyugtaSorok(tetelek: KonyvelendoTetel[]): NyugtaSor[] {
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([kulcs, lista]) => {
       const [tetelKod, datum] = kulcs.split("|");
-      const nevek = [...new Set(lista.map((t) => t.nev).filter(Boolean))];
-      // minden befizető a címével; az egy címen lakók egy cím alatt: "Kis Pál, Kis Éva – Fő utca 3; Nagy Béla – Alsó 5"
+      // minden befizető a címével; az egy címen lakók egy cím alatt, a közös vezetéknév egyszer: "Kis Pál, Éva (Fő utca 3); Nagy Béla (Alsó 5)"
       const cimSzerint = new Map<string, string[]>();
       for (const t of lista) {
         if (!t.nev) continue;
@@ -91,19 +103,16 @@ export function nyugtaSorok(tetelek: KonyvelendoTetel[]): NyugtaSor[] {
         const ottLakok = cimSzerint.get(cim) ?? [];
         if (!ottLakok.includes(t.nev)) cimSzerint.set(cim, [...ottLakok, t.nev]);
       }
-      const nevCimmel = [...cimSzerint].map(([cim, ott]) => (cim ? `${ott.join(", ")} – ${cim}` : ott.join(", "))).join("; ");
-      // befizetőnként és megnevezésenként összevonva, az évekkel felsorolva
-      const reszek = new Map<string, { nev: string; cim: string; evek: Set<number> }>();
+      const nevCimmel = [...cimSzerint].map(([cim, ott]) => (cim ? `${csaladNevek(ott)} (${cim})` : csaladNevek(ott))).join("; ");
+      // a megnevezés nevek nélkül (azok a névnél állnak), fajtánként egyszer, az évekkel
+      const reszek = new Map<string, Set<number>>();
       for (const t of lista) {
-        const cim = megnevezes(t.tipus, t.leiras);
-        const k = `${t.nev}|${cim}`;
-        const r = reszek.get(k) ?? { nev: t.nev, cim, evek: new Set<number>() };
-        if (t.tipus === "JARULEK" && t.ev !== null) r.evek.add(t.ev);
-        reszek.set(k, r);
+        const m = megnevezes(t.tipus, t.leiras);
+        const evek = reszek.get(m) ?? new Set<number>();
+        if (t.tipus === "JARULEK" && t.ev !== null) evek.add(t.ev);
+        reszek.set(m, evek);
       }
-      const megjegyzes = [...reszek.values()]
-        .map((r) => `${nevek.length > 1 && r.nev ? `${r.nev} – ` : ""}${r.cim}${r.evek.size ? ` ${[...r.evek].sort((a, b) => a - b).join(", ")}` : ""}`)
-        .join("; ");
+      const megjegyzes = [...reszek].map(([m, evek]) => (evek.size ? `${m} ${[...evek].sort((a, b) => a - b).join(", ")}` : m)).join("; ");
       return { tetelKod, datum, bani: lista.reduce((s, t) => s + t.bani, 0), nev: rovidit(nevCimmel, 2000), megjegyzes: rovidit(megjegyzes, 2000) };
     });
 }

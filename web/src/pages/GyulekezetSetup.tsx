@@ -66,9 +66,7 @@ export function GyulekezetSetup() {
       <div className="stack" style={{ maxWidth: 760 }}>
         <h1 style={{ fontSize: "var(--font-size-xl)" }}>Üdvözöljük! Hozza létre a gyülekezetét</h1>
         <p style={{ color: "var(--color-text-muted)" }}>
-          Első belépéskor még nincs gyülekezet hozzárendelve a fiókjához. Adja meg a gyülekezet nevét, települését és címét magyarul és románul — utána
-          beállíthatja az egyházfenntartó díjat és a sírhelymegváltás díját is, majd hozzáadhatja a gondnokot,
-          presbitereket és nőszövetségi tagokat a Háztartások oldalon.
+          Add meg a gyülekezet nevét és címét magyarul és románul; a díjak és a tisztségviselők utána állíthatók be.
         </p>
         <form onSubmit={handleCreate} className="card stack">
           <AlapadatMezok ertek={alap} onChange={setAlap} />

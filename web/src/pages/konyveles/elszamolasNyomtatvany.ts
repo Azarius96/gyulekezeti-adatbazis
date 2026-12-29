@@ -1,5 +1,5 @@
 import { nyomtatDokumentum } from "../../lib/nyomtatas";
-import { datumRo, esc, lej } from "../../lib/gyulEv";
+import { datumRo, esc } from "../../lib/gyulEv";
 
 /**
  * Az elszámolás (Decont de cheltuieli / Elszámolás) nyomtatványa az Elszamolas_2027.xlsx "Elszamolas" lapja szerint (A4 álló):
@@ -36,29 +36,32 @@ export interface ElszamolasAdat {
 
 const LAP_SOR = 20;
 
+/** Az Excel „#,##0.00" formátuma: az ezres tagolás a négyjegyű számoknál is megjelenik. */
+const lej = (v: number) => v.toLocaleString("hu-HU", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: true });
+
 const CSS = `
-  .lap { font: 11px/1.3 "Times New Roman", serif; }
+  .lap { font: 10pt/1.25 Arial, Helvetica, sans-serif; }
   .oldal { page-break-after: always; }
   .oldal:last-child { page-break-after: auto; }
-  .egyseg { text-align: center; font-weight: bold; font-size: 13px; border-bottom: 1px solid #000; padding-bottom: 1px; }
-  .kicsi { font-size: 9px; color: #333; }
+  .egyseg { text-align: center; font-weight: bold; font-size: 12pt; }
+  .kicsi { font-size: 9pt; }
   .kozep { text-align: center; }
-  h1 { font-size: 17px; text-align: center; margin: 3mm 0 0; letter-spacing: 1px; }
-  h2 { font-size: 15px; text-align: center; margin: 0 0 2mm; letter-spacing: 1px; }
-  .adatok { display: flex; gap: 8mm; margin: 3mm 0 4mm; }
-  .adatok > div { flex: 1; }
-  .adatok .kv { display: flex; justify-content: space-between; gap: 6px; border-bottom: 1px dotted #666; padding: 1mm 0; }
-  .adatok .kv b { font-weight: bold; }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { border: 1px solid #000; padding: 0.8mm 1.5mm; vertical-align: middle; box-sizing: border-box; }
-  th { text-align: center; font-size: 9.5px; font-weight: bold; background: #f2f2f2; }
-  td { height: 6.2mm; font-size: 10.5px; }
+  h1, h2 { font-size: 12pt; font-weight: bold; text-align: center; margin: 1.5mm 0 0; }
+  .adatok { display: grid; grid-template-columns: 40% 46% 14%; row-gap: 1.2mm; margin: 3mm 0 5mm; align-items: baseline; }
+  .adatok .f { font-size: 9pt; text-align: right; padding-right: 2mm; }
+  .adatok .o { text-align: right; font-size: 11pt; }
+  .adatok .n { font-weight: bold; font-size: 11pt; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th, td { border: 1px solid #000; padding: 0.8mm 1mm; vertical-align: middle; box-sizing: border-box; overflow-wrap: anywhere; }
+  th { text-align: center; font-size: 9pt; font-weight: normal; }
+  td { height: 6.2mm; font-size: 10pt; }
   td.r { text-align: right; white-space: nowrap; }
   td.c { text-align: center; }
-  tr.ossz td { font-weight: bold; background: #f2f2f2; }
-  .alairas { display: flex; justify-content: space-between; margin-top: 8mm; }
+  /* mint az Excelben: az üres sorok keret nélküliek */
+  tr.ures td { border: 0; }
+  .alairas { display: flex; justify-content: space-between; margin-top: 8mm; font-size: 9pt; line-height: 1.8; }
   .alairas div { width: 46%; }
-  .atvetel { margin-top: 10mm; font-size: 11.5px; line-height: 1.8; }
+  .atvetel { margin-top: 12mm; font-size: 9pt; line-height: 1.8; }
   .sztorno { text-align: center; font-size: 20px; font-weight: bold; color: #b00; transform: rotate(-6deg); margin: 2mm; }
 `;
 
@@ -98,7 +101,7 @@ export function elszamolasNyomtat(gyulekezetNev: string, e: ElszamolasAdat) {
     const athozat = i === 0 ? null : eddig;
     eddig = Math.round((eddig + sorok.reduce((o, s) => o + s.osszeg, 0)) * 100) / 100;
     const utolso = i === db - 1;
-    const sorHtml = (s: ElszamolasTetelAdat | null, sz: number) => `<tr>
+    const sorHtml = (s: ElszamolasTetelAdat | null, sz: number) => `<tr${s ? "" : ' class="ures"'}>
       <td class="c">${s ? sz : ""}</td>
       <td class="c">${s ? esc(s.iratSzam) : ""}</td>
       <td class="c">${s ? esc(s.irat) : ""}</td>
@@ -107,43 +110,38 @@ export function elszamolasNyomtat(gyulekezetNev: string, e: ElszamolasAdat) {
       <td>${s ? esc(s.magyarazat) : ""}</td>
       <td class="r">${s ? lej(s.osszeg) : ""}</td>
     </tr>`;
-    const kiegeszito = (felirat: string, ertek: number) => `<tr class="ossz"><td colspan="6" style="text-align:right">${felirat}</td><td class="r">${lej(ertek)}</td></tr>`;
+    const kiegeszito = (felirat: string, ertek: number) => `<tr><td></td><td></td><td></td><td></td><td></td><td>${felirat}</td><td class="r">${lej(ertek)}</td></tr>`;
     const sorokHtml = [
       ...(athozat === null ? [] : [kiegeszito("Áthozat az előző lapról / Report de la pagina anterioară", athozat)]),
       ...sorok.map((t, k) => sorHtml(t, elozoDb + k + 1)),
-      // a hivatalos lap 20 soros: a hiányzó sorok üresen maradnak (a sok sort kitöltő, hosszú szövegű sorok a helyükön)
-      ...Array.from({ length: Math.max(0, Math.floor((LAP_SOR * 6.2 - sorok.reduce((o, t) => o + sorMagassag(t), 0)) / 6.2 + 1e-9)) }, () => sorHtml(null, 0)),
+      // a hivatalos lapon az összesítő az utolsó tétel alatti sorban áll
       utolso ? kiegeszito("Total - Összesen", eddig) : kiegeszito("Átvitel a következő lapra / Report pe pagina următoare", eddig),
+      // a 20 soros táblázat hiányzó sorai üresen (keret nélkül) maradnak, hogy az aláírások a helyükön legyenek
+      ...Array.from({ length: Math.max(0, Math.floor((LAP_SOR * 6.2 - sorok.reduce((o, t) => o + sorMagassag(t), 0)) / 6.2 + 1e-9)) }, () => sorHtml(null, 0)),
     ].join("");
     lapok.push(`<div class="oldal">
       <div class="egyseg">${esc(gyulekezetNev)}</div>
-      <div class="kicsi kozep">Unitate - Egység</div>
+      <div class="kicsi">Unitate - Egység</div>
       <h1>DECONT DE CHELTUIELI</h1>
       <h2>ELSZÁMOLÁS</h2>
-      <div class="kozep" style="font-size:13px;font-weight:bold">${nrDatum}</div>
+      <div class="kozep" style="font-size:12pt;font-weight:bold">${nrDatum}</div>
       <div class="kicsi kozep">(nr./data - sz./dátum)${db > 1 ? ` · ${i + 1}/${db}. oldal` : ""}</div>
       ${e.sztorno ? `<div class="sztorno">SZTORNÓ / ANULAT${e.sztornoOk ? ` – ${esc(e.sztornoOk)}` : ""}</div>` : ""}
       <div class="adatok">
-        <div>
-          <div class="kicsi">Nume - Név</div>
-          <div class="kv"><b>${esc(e.nev)}</b></div>
-          <div class="kv"><span>${esc(e.jelleg)}&nbsp;</span></div>
-        </div>
-        <div>
-          <div class="kv"><span>Avans primit (RON) - kapott előleg:</span><b>${lej(e.elolegOsszeg)}</b></div>
-          <div class="kv"><span>Total cheltuieli (RON) - összköltség:</span><b>${lej(e.osszkoltseg)}</b></div>
-          <div class="kv"><span>${kif ? "Diferența (de plată) - Különbözet, kifizetni:" : "Diferența (de incasare) - Különbözet, visszafizetni:"}</span><b>${lej(e.kulonbozet)}</b></div>
-        </div>
+        <span class="kicsi">Nume - Név</span><span class="f">Avans primit (RON) - kapott előleg:</span><span class="o">${lej(e.elolegOsszeg)}</span>
+        <span class="n">${esc(e.nev)}</span><span class="f">Total cheltuieli (RON) - összköltség:</span><span class="o">${lej(e.osszkoltseg)}</span>
+        <span>${esc(e.jelleg)}</span><span class="f">${kif ? "Diferența (de plată) - Különbözet, kifizetni:" : "Diferența (de incasare) - Különbözet, visszafizetni:"}</span><span class="o">${lej(e.kulonbozet)}</span>
       </div>
       <table>
+        <colgroup><col style="width:4%"><col style="width:16%"><col style="width:11%"><col style="width:12%"><col style="width:17.5%"><col style="width:25.5%"><col style="width:14%"></colgroup>
         <thead><tr>
-          <th style="width:6%">Nr.<br/>Sz.</th>
-          <th style="width:10%">Act nr<br/>Irat sz.</th>
-          <th style="width:9%">Act<br/>Irat</th>
-          <th style="width:13%">Data<br/>Dátum</th>
-          <th style="width:19%">Emitent<br/>Kiállító cég</th>
+          <th>Nr.<br/>Sz.</th>
+          <th>Act nr<br/>Irat sz.</th>
+          <th>Act<br/>Irat</th>
+          <th>Data<br/>Dátum</th>
+          <th>Emitent<br/>Kiállító cég</th>
           <th>Explicația - Magyarázat</th>
-          <th style="width:13%">Suma - Összeg<br/>(RON)</th>
+          <th>Suma - Összeg<br/>(RON)</th>
         </tr></thead>
         <tbody>${sorokHtml}</tbody>
       </table>
@@ -156,13 +154,13 @@ export function elszamolasNyomtat(gyulekezetNev: string, e: ElszamolasAdat) {
             <div class="atvetel">
               ${
                 kif
-                  ? `Diferența de plată <b>${lej(e.kulonbozet)}</b> lei am primit azi<br/><b>${lej(e.kulonbozet)}</b> lej, mint az elszámolás különbözetét, a mai nap megkaptam ______________________ <span style="float:right">${datumRo(e.datum)}</span>`
-                  : `Diferența de <b>${lej(e.kulonbozet)}</b> lei s-a incasat cu chit nr din data<br/><b>${lej(e.kulonbozet)}</b> lej, mint az elszámolás különbözetét, visszafizettem (nyugtaszám, dátum) ______________________`
+                  ? `Diferența de plată <b>${lej(e.kulonbozet)}</b> lei am primit azi<br/><b>${lej(e.kulonbozet)}</b> leit, mint az elszámolás különbözetét, a mai nap megkaptam ______________________ <span style="float:right">${datumRo(e.datum)}</span>`
+                  : `Diferența de <b>${lej(e.kulonbozet)}</b> lei s-a incasat cu chit nr din data<br/><b>${lej(e.kulonbozet)}</b> leit, mint az elszámolás különbözetét, visszafizettem (nyugtaszám, dátum) ______________________`
               }
             </div>`
           : ""
       }
     </div>`);
   }
-  nyomtatDokumentum({ cim: `Elszámolás ${e.sorszam}-${e.ev}`, css: CSS, torzs: lapok.join(""), oldal: "size: A4 portrait; margin: 12mm 12mm;" });
+  nyomtatDokumentum({ cim: `Elszámolás ${e.sorszam}-${e.ev}`, css: CSS, torzs: lapok.join(""), oldal: "size: A4 portrait; margin: 14mm 10mm 14mm 16mm;" });
 }

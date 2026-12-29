@@ -8,7 +8,7 @@ export function UgykorFul({ adat }: { adat: Ugykorok | null }) {
   const iktathato = new Set(adat.iratgyujtok.map((g) => g.szam));
   const resz = (szint: "B" | "A", cim: string) => (
     <TablaKartya szoveg={cim}>
-      <table className="kv-tabla">
+      <table className="kv-tabla kv-tabla--tordelt">
         <thead>
           <tr>
             <th colSpan={4} style={{ color: "var(--color-text)" }}>{cim}</th>
@@ -16,8 +16,8 @@ export function UgykorFul({ adat }: { adat: Ugykorok | null }) {
           <tr>
             <th>Szám</th>
             <th>Ügykör megnevezése</th>
-            <th>Megőrzés</th>
-            <th>Iktatáskor választható</th>
+            <th>Őrzés</th>
+            <th><span className="csak-szeles">Iktatandó</span></th>
           </tr>
         </thead>
         <tbody>
@@ -28,7 +28,7 @@ export function UgykorFul({ adat }: { adat: Ugykorok | null }) {
                 <td style={{ paddingLeft: u.szam.includes("/") ? 28 : 10, fontWeight: u.szam.includes("/") ? 400 : 600 }}>{u.szam}</td>
                 <td>{u.nev}</td>
                 <td>{u.megorzes === "EA" ? "É.Á." : u.megorzes === "FA" ? "F.Á." : ""}</td>
-                <td>{szint === "B" && iktathato.has(u.szam) ? <Pill tone="ok">✓ iktatandó</Pill> : ""}</td>
+                <td>{szint === "B" && iktathato.has(u.szam) ? <Pill tone="ok">✓<span className="csak-szeles"> iktatandó</span></Pill> : ""}</td>
               </tr>
             ))}
         </tbody>
@@ -38,9 +38,9 @@ export function UgykorFul({ adat }: { adat: Ugykorok | null }) {
   return (
     <div className="stack">
       <Uzenet tone="info">
-        Az iktatóban csak a „✓ iktatandó” jelű ügykörökhöz tartozó iratokat iktatjuk; a többit iktatószám nélkül fűzzük le a megfelelő iratgyűjtőbe.
+        Csak a „✓ iktatandó” ügykörök iratait iktatjuk; a többit szám nélkül fűzzük le.
         <br />
-        F.Á. – folyamatosan állandó (folyamatosan vezetjük, amíg az irattartó megtelik); É.Á. – évente állandó (évente lezárjuk az iratmennyiségtől függetlenül).
+        F.Á.: amíg az irattartó megtelik; É.Á.: évente lezárjuk.
       </Uzenet>
       {resz("B", "B. szálas iratok (iratgyűjtők)")}
       {resz("A", "A. kötetes anyag")}

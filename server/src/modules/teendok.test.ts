@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { evTeendoi, surgosTeendok } from "./teendok.js";
+import { EVZARAS_CSOPORTOK, evzarasLista, type EvzarasAdatok } from "./evzaras.js";
 
 const kesz = (teendoId: string, ev: number) => ({ teendoId, ev, teljesitve: new Date(ev, 4, 1) });
 const surgos = (teendoId: string, most: Date, teljesitesek: ReturnType<typeof kesz>[] = []) =>
@@ -60,4 +61,35 @@ test("a harang alatt teendőnként egy sor, az elmaradt alkalmak felsorolásáva
   assert.equal(s.allapot, "hamarosan");
   assert.deepEqual(s.elmaradt.map((e) => e.id), ["nyugdijjarulek:1", "nyugdijjarulek:2"]);
   assert.equal(surgosTeendok([], new Date(2027, 2, 20)).filter((t) => t.teendoId === "nyugdijjarulek").length, 1);
+});
+
+const alapAdat: EvzarasAdatok = {
+  lezarult: true, vanBank: true, vanDeviza: false, atertekelve: false, atmenetiElteres: null, nyitoElteres: [],
+  koltsegvetesKesz: false, koltsegvetesHatarozat: false, szamadasHatarozat: false, szamadasEsperesiSzam: false, jarulekMegallapitva: false,
+};
+
+test("évzárás: ami nem vonatkozik a gyülekezetre, kimarad; a határidők a lezárt évhez igazodnak", () => {
+  const lista = evzarasLista(2026, alapAdat, new Set());
+  const t = (id: string) => lista.find((x) => x.id === id);
+  assert.equal(t("atertekeles"), undefined);
+  assert.equal(t("atmeneti"), undefined);
+  assert.equal(t("koltsegvetes")?.hatarido, "2026-11-30");
+  assert.equal(t("koltsegvetes")?.link, "/konyveles?ful=koltsegvetes&ev=2027");
+  assert.equal(t("szabadsag")?.hatarido, "2027-03-31");
+  assert.equal(new Set(lista.map((x) => x.id)).size, lista.length);
+  // a csoportok a megadott sorrendben, egyben jönnek
+  const sorrend = [...new Set(lista.map((x) => x.csoport))];
+  assert.deepEqual(sorrend, EVZARAS_CSOPORTOK.map((c) => c.id).filter((c) => sorrend.includes(c)));
+});
+
+test("évzárás: amit a program lát, és amit kézzel pipáltak ki", () => {
+  const lista = evzarasLista(2026, { ...alapAdat, szamadasHatarozat: true, atmenetiElteres: 10, nyitoElteres: ["A"] }, new Set(["evzaras:tartozasok", "lelkeszi-evi-jelentes"]));
+  const t = (id: string) => lista.find((x) => x.id === id)!;
+  assert.equal(t("szamadas-hatarozat").latja, true);
+  assert.equal(t("atmeneti").latja, false);
+  assert.match(t("atmeneti").reszlet!, /10,00 lej/);
+  assert.equal(t("nyito").reszlet, "eltér: A");
+  assert.equal(t("tartozasok").pipalva, true);
+  // az általános teendőlistával közös pipa
+  assert.equal(t("lelkeszi-jelentes").pipalva, true);
 });

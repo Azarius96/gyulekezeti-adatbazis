@@ -290,11 +290,11 @@ function EditForm({ person, onSaved, onCancel }: { person: PersonDetailType; onS
       <SzerkesztoSzekcio cim="Lakcím" leiras="Hol lakik; elköltözés rögzítése" szin="turkiz" ikon={IconMapPin}>
       <div className="stack" style={{ gap: 8 }}>
         <div className="row">
-          <div className="field" style={{ flex: 1, minWidth: 160 }}>
+          <div className="field" style={{ flex: 1, minWidth: "min(160px, 100%)" }}>
             <label>Település</label>
             <input value={telepules} onChange={(e) => setTelepules(e.target.value)} />
           </div>
-          <div className="field" style={{ flex: 2, minWidth: 200 }}>
+          <div className="field" style={{ flex: 2, minWidth: "min(200px, 100%)" }}>
             <label>Utca</label>
             <input value={utca} onChange={(e) => setUtca(e.target.value)} />
           </div>
@@ -1154,8 +1154,7 @@ function RestoreFromCemeteryButton({ personId, burialId, onDone }: { personId: s
         </button>
       </div>
       <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-        Megjegyzés: a házastárs özvegy státuszát és a lezárt házasságot ez nem állítja vissza automatikusan - azt
-        szükség esetén a Család résznél kell rendezni.
+        A házastárs özvegy állapotát és a házasságot ez nem állítja vissza: azt a Család résznél rendezd.
       </span>
       {error && <p style={{ color: "var(--color-danger)", margin: 0 }}>{error}</p>}
     </div>

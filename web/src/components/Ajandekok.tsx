@@ -427,7 +427,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
     <div className="stack" style={{ gap: "var(--space-3)" }}>
       <SzerkesztoSzekcio cim="Alkalom" leiras="Az ajándékozási alkalom adatai: név, dátum, önrész" szin="kek" ikon={IconGift}>
         <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
-          <div className="field" style={{ minWidth: 220 }}>
+          <div className="field" style={{ minWidth: "min(220px, 100%)" }}>
             <label>Alkalom</label>
             <select value={alkalomId} onChange={(e) => setAlkalomId(e.target.value)} disabled={!alkalmak || alkalmak.length === 0}>
               {alkalmak?.length === 0 && <option value="">Még nincs alkalom</option>}
@@ -470,7 +470,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
           <div className="ajandek-sor">
             <strong>{urlap.id ? "Alkalom szerkesztése" : "Új alkalom"}</strong>
             <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap", marginTop: 8 }}>
-              <div className="field" style={{ minWidth: 220 }}>
+              <div className="field" style={{ minWidth: "min(220px, 100%)" }}>
                 <label>Alkalom neve</label>
                 <input value={urlap.nev} placeholder="pl. Karácsony 2026" onChange={(e) => setUrlap({ ...urlap, nev: e.target.value })} autoFocus />
               </div>
@@ -536,7 +536,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
             </div>
           </div>
           <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-            Alapból a 15 évnél fiatalabb, még nem konfirmált gyerekek jelennek meg. Az életkor mindig a mérvadó évet megelőző év december 31-én számít ({Number(ev) - 1}. 12. 31.),
+            Alapból a 15 év alatti, nem konfirmált gyerekek látszanak; az életkor az előző év dec. 31-i ({Number(ev) - 1}. 12. 31.),
             nem az alkalom napján; a konfirmáltság az alkalom napján ({huDatum(alkalom.datum)}) érvényes állapot. A születési dátum nélküli személyek itt nem jelennek meg.
           </span>
 

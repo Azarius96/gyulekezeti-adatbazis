@@ -31,7 +31,7 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, cikkek }: { gyul
       </Uzenet>
       <div className="kv-nyomtat-racs">
       <Kartya cim="Anyagraktárkönyv" leiras="Egy anyag teljes mozgásnaplója időrendben (S.sz, Kelte, Irat száma, Magyarázat, mennyiség és érték: bevétel, kiadás, egyenleg), 30 sor/lap, áthozat és átvitel sorral.">
-        <div className="field" style={{ minWidth: 320 }}>
+        <div className="field" style={{ minWidth: "min(320px, 100%)" }}>
           <label>Anyag</label>
           <select value={cikkId} onChange={(e) => setCikkId(e.target.value)}>
             <option value="">— válassz —</option>
@@ -68,7 +68,7 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, cikkek }: { gyul
         />
       </Kartya>
 
-      <Kartya cim="Vagyonleltári jelentés" leiras="Tárgycsoportonként: előző évi egyenleg (a), az év bevétele (b), kiadása / törlése (c) és az egyenleg (a+b-c) lejben. A tárgycsoportot az anyagnál lehet megadni a Készlet fülön.">
+      <Kartya cim="Vagyonleltári jelentés" leiras="Az anyagraktári készletek sora a vagyonleltári jelentésbe való átíráshoz: előző évi egyenleg (a), bevétel (b), kiadás (c), egyenleg (a+b-c). Ha több tárgycsoport van (Készlet fül), azok külön sorban is látszanak.">
         <div className="field" style={{ width: 170 }}>
           <label>Állapot napja ({ev}. év)</label>
           <input type="date" value={vagyonDatum} min={`${ev}-01-01`} max={`${ev}-12-31`} onChange={(e) => setVagyonDatum(e.target.value)} />
@@ -78,7 +78,7 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, cikkek }: { gyul
           onClick={() =>
             futtat(async () => {
               const v = await api.get<VagyonleltarAdat>(`/api/raktar/vagyonleltar?gyulekezetId=${gyulekezetId}&ev=${ev}&datum=${vagyonDatum}`);
-              vagyonleltarNyomtat(gyulekezetNev, v);
+              vagyonleltarNyomtat(v);
               return true;
             })
           }

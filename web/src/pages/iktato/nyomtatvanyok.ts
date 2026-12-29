@@ -4,27 +4,34 @@ import { HONAPOK } from "../konyveles/common";
 import { beadvanySzoveg, datumRovid, irattariJel, type Iratgyujto, type IktatoTetel, type Ugykor } from "./common";
 
 /**
- * Az iktató nyomtatványai az Iktato.xlsx lapjai és az egyházkerületi iratkezelési rend (14. Egyházi adminisztráció, VII. pont)
- * szerint: Nyomtatható iktató (IKTATOTT IRATOK), Irattári leltár (iratgyűjtőnként), Iktatópecsét (érkezett irat) és a kimenő
- * irat fejléce. A feliratok magyarul és románul is szerepelnek.
+ * Az iktató nyomtatványai az Iktato.xlsx lapjai szerint (az Excel a mérvadó: oszlopok, sorrend, feliratok, lábléc, margók):
+ * Nyomtathato_iktato (IKTATOTT IRATOK), Irattari_leltar (iratgyűjtőnként) és Ugykorjegyzek_2024tol. Az iktatópecsét és a kimenő
+ * irat fejléce nincs az Excelben: ezek az egyházkerületi iratkezelési rend (14. Egyházi adminisztráció, VII. pont) mintái.
  */
 
 const esc = (s: string | null | undefined) => (s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 const CSS = `
-  .lap { font: 11px/1.3 "Arial Narrow", "Liberation Sans Narrow", Arial, sans-serif; }
-  .gy { font-size: 15px; font-weight: bold; text-align: center; margin: 0; }
-  .cim { font-size: 12px; text-align: center; margin: 2px 0 0; }
-  .ev { font-size: 13px; font-weight: bold; text-align: center; margin: 2px 0 10px; }
+  .lap { font: 11pt/1.2 "Arial Narrow", "Liberation Sans Narrow", Arial, sans-serif; }
+  .gy { font-size: 14pt; font-weight: bold; text-align: center; margin: 0; }
+  .cim { font-size: 11pt; text-align: center; margin: 2px 0 0; }
+  .ev { font-size: 12pt; font-weight: bold; text-align: center; margin: 2px 0 14pt; }
   table { width: 100%; border-collapse: collapse; }
   thead { display: table-header-group; }
   tr { page-break-inside: avoid; }
-  th { border: 1px solid #000; padding: 2px 4px; font-weight: normal; font-size: 10px; text-align: left; }
-  td { padding: 2px 4px; vertical-align: top; font-size: 11px; border-bottom: 1px solid #ddd; }
-  td.c, th.c { text-align: center; white-space: nowrap; }
-  td.sz { font-weight: bold; text-align: right; white-space: nowrap; }
-  .ro { display: block; font-size: 8px; color: #444; }
+  th { border: 1px solid #000; padding: 2px 3px; font-weight: normal; font-size: 10pt; text-align: left; vertical-align: middle; }
+  td { padding: 2px 3px; vertical-align: top; font-size: 11pt; border: 1px solid #bfbfbf; }
+  th.c { text-align: center; }
+  td.c { text-align: center; white-space: nowrap; }
+  td.j { text-align: right; }
   .sztorno td { text-decoration: line-through; color: #555; }
+  .ro { display: block; font-size: 8px; color: #444; }
+  .fejjobb { text-align: right; font-size: 11pt; margin: 0 0 4px; }
+  .ugy { font: 11pt/1.2 "Times New Roman", serif; }
+  .ugy td, .ugy th { border-color: #000; font-size: 11pt; vertical-align: top; }
+  .ugy th { font-weight: bold; }
+  .ugy .ugycim { font-size: 11pt; font-weight: bold; text-align: center; margin: 0 0 10mm; }
+  .ugy p { margin: 3px 0; }
   .lezaras { margin-top: 28px; font-size: 12px; }
   .alairas { display: flex; justify-content: space-around; margin-top: 40px; text-align: center; }
   .alairas div { width: 34%; border-top: 1px solid #000; padding-top: 3px; }
@@ -41,25 +48,34 @@ const CSS = `
   .racs { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm 6mm; }
   .kimeno { font-family: "Times New Roman", serif; font-size: 12px; line-height: 1.7; max-width: 130mm; }
   .kimeno .fejlec { text-align: center; font-weight: bold; font-size: 14px; border-bottom: 1px solid #000; padding-bottom: 3px; margin-bottom: 6px; }
-  .jobbfelirat { text-align: right; font-size: 11px; font-style: italic; margin: 0; }
   ${LAPOZAS_CSS}
 `;
 
 const A4_ALLO = "size: A4 portrait; margin: 12mm 10mm;";
+// az Excel lapbeállításai (margók) lapfajtánként
+const A4_IKTATO = "size: A4 portrait; margin: 19mm 6.35mm 8mm;";
+const A4_LELTAR = "size: A4 portrait; margin: 15mm 8mm 8mm 18mm;";
+const A4_UGYKOR = "size: A4 portrait; margin: 12mm 6mm 14mm 14mm;";
 
-function nyomtat(cim: string, torzs: string) {
-  nyomtatDokumentum({ cim, css: CSS, torzs, oldal: A4_ALLO });
+// az Irattári leltár lapja az Excelben Times New Roman betűs, a fejsor felülre igazított
+const LELTAR_CSS = `${CSS}
+  .lap { font-family: "Times New Roman", serif; }
+  th { vertical-align: top; }
+`;
+
+function nyomtat(cim: string, torzs: string, oldal = A4_ALLO, css = CSS) {
+  nyomtatDokumentum({ cim, css, torzs, oldal });
 }
 
-/** A4 álló, a fenti margókkal nyomtatható terület. */
-const LAP = { css: CSS, szelessegMm: 190, magassagMm: 273 };
+/** A lapozott nyomtatványok nyomtatható területe (A4 mínusz a fenti margók). */
+const LAP_IKTATO = { css: CSS, szelessegMm: 197, magassagMm: 269 };
+const LAP_LELTAR = { css: LELTAR_CSS, szelessegMm: 184, magassagMm: 273 };
 
-/** A lapok lábléce (az Excel nyomtatványai szerint): „Készítette:” és az oldalszám. */
-const lablec = (oldal: number) =>
-  `<div class="laplab-sor"><span>Készítette: <span data-alair="keszito" data-vonalban>______________________</span> <span class="ro" style="display:inline">/ Întocmit de</span></span><span>${oldal}. oldal</span></div>`;
+/** Lábléc az Excel szerint: balra „Készítette:”, jobbra az oldalszám. */
+const lablec = (oldalFelirat: string) => (oldal: number) =>
+  `<div class="laplab-sor"><span>Készítette: <span data-alair="keszito" data-vonalban></span></span><span>${oldal}. ${oldalFelirat}</span></div>`;
 
 /** 2023. május 3. (a pecséten a hosszú dátum, ahogy a mintában). */
-const datumSzamos = (iso: string) => iso.replace(/-/g, ".");
 const datumHosszu = (iso: string) => {
   const [e, h, n] = iso.split("-");
   return `${e}. ${HONAPOK[Number(h) - 1]} ${Number(n)}.`;
@@ -79,40 +95,38 @@ export function nyomtathatoIktato(gyulekezetNev: string, ev: number, tetelek: Ik
       elozoSzam = t.szam;
       const targy = t.sztorno ? `SZTORNÓ – ${esc(t.sztornoOk)}` : esc(t.targy);
       return `<tr class="${t.sztorno ? "sztorno" : ""}">
-        <td class="sz">${szamSzoveg}</td>
-        <td class="c">${datumRovid(t.datum)}</td>
-        <td class="c">${esc(beadvanySzoveg(t))}</td>
-        <td>${esc(t.cim)}${t.irany === "KULDOTT" ? ' <span class="ro">kimenő / expediat</span>' : ""}</td>
-        <td>${targy}${t.megjegyzes ? ` <em>(${esc(t.megjegyzes)})</em>` : ""}${t.hivatkozas ? ` <em>– lásd: ${esc(t.hivatkozas)}</em>` : ""}</td>
-        <td class="c">${t.mellekletekSzama ?? ""}</td>
-        <td class="c">${t.elintezesDatuma ? datumSzamos(t.elintezesDatuma) : ""}</td>
-        <td class="c">${esc(irattariJel(t))}</td>
+        <td class="j">${szamSzoveg}</td>
+        <td>${datumRovid(t.datum)}</td>
+        <td>${esc(beadvanySzoveg(t))}</td>
+        <td>${esc(t.cim)}</td>
+        <td>${targy}</td>
+        <td class="j">${esc(irattariJel(t))}</td>
       </tr>`;
     });
   nyomtat(
     `Iktató ${ev}`,
     lapozottOldalak({
-      ...LAP,
+      ...LAP_IKTATO,
       fej: `<p class="gy">${esc(gyulekezetNev)}</p>
-        <p class="cim">IKTATOTT IRATOK <span class="ro" style="display:inline"> / DOCUMENTE ÎNREGISTRATE</span></p>
+        <p class="cim">IKTATOTT IRATOK</p>
         <p class="ev">${ev}</p>`,
+      // oszlopszélességek az Excel arányában (A 5, B 9,3, C 13,3, D 27,4, E 41,4, F 8,1)
       thead: `<thead><tr>
-          <th class="c" style="width:6%">Ikt.<br/>sz.<span class="ro">Nr. înreg.</span></th>
-          <th class="c" style="width:8%">Dátum<span class="ro">Data</span></th>
-          <th class="c" style="width:12%">Beadvány<br/>száma és kelte<span class="ro">Nr. și data adresei</span></th>
-          <th style="width:19%">Cím<span class="ro">Expeditor / destinatar</span></th>
-          <th>Tárgykivonat<span class="ro">Rezumat</span></th>
-          <th class="c" style="width:7%">Mell.<span class="ro">Anexe</span></th>
-          <th class="c" style="width:10%">Elintézés<span class="ro">Data soluț.</span></th>
-          <th class="c" style="width:8%">Irattári<br/>jele<span class="ro">Indicativ</span></th>
+          <th style="width:4.8%">Ikt.<br/>sz.</th>
+          <th style="width:8.9%">Dátum</th>
+          <th style="width:12.7%">Beadvány<br/>száma és kelte</th>
+          <th style="width:26.2%">Cím</th>
+          <th style="width:39.6%">Tárgykivonat</th>
+          <th class="c" style="width:7.8%">Irattári<br/>jele</th>
         </tr></thead>`,
-      sorok: tbody.length ? tbody : ['<tr><td colspan="8" style="padding:12px">Nincs iktatott irat.</td></tr>'],
+      sorok: tbody.length ? tbody : ['<tr><td colspan="6" style="padding:12px">Nincs iktatott irat.</td></tr>'],
       zaro: lezaro
-        ? `<div class="lezaras">Lezárva ${ev}. december 31-én. <span class="ro" style="display:inline">/ Încheiat la 31 decembrie ${ev}.</span>
-            <div class="alairas"><div data-alair="lelkesz" data-pecset>Lelkipásztor<span class="ro">Preot</span></div><div>Főgondnok (gondnok)<span class="ro">Curator</span></div></div></div>`
+        ? `<div class="lezaras">Lezárva ${ev}. december 31-én.
+            <div class="alairas"><div data-alair="lelkesz" data-pecset>Lelkipásztor</div><div>Főgondnok (gondnok)</div></div></div>`
         : undefined,
-      lablec,
+      lablec: lablec("oldal"),
     }),
+    A4_IKTATO,
   );
 }
 
@@ -124,32 +138,31 @@ function leltarOldal(gyulekezetNev: string, ev: number, gy: Iratgyujto, tetelek:
   const sorok = tetelek.filter((t) => t.iratgyujto === gy.kulcs).sort((a, b) => (a.gyujtoSorszam ?? 0) - (b.gyujtoSorszam ?? 0));
   const tbody = sorok.map(
     (t) => `<tr class="${t.sztorno ? "sztorno" : ""}">
-        <td class="c">${t.gyujtoSorszam ?? ""}</td>
-        <td class="c">${t.szam}</td>
-        <td class="c">${t.datum.replace(/-/g, "/")}</td>
+        <td class="j">${t.gyujtoSorszam ?? ""}</td>
+        <td class="j">${t.szam}</td>
+        <td>${datumRovid(t.datum)}</td>
         <td>${esc(t.cim)}</td>
         <td>${t.sztorno ? `SZTORNÓ – ${esc(t.sztornoOk)}` : esc(t.targy)}</td>
-        <td class="c">${t.mellekletekSzama ?? ""}</td>
-        <td class="c">${esc(t.lapTartomany)}</td>
+        <td class="j">${esc(t.lapTartomany)}</td>
       </tr>`,
   );
   return lapozottOldalak({
-    ...LAP,
-    fej: `<p class="jobbfelirat">Levéltári leltár</p>
-      <p class="gy" style="font-family:'Times New Roman',serif;font-size:14px">${esc(gyulekezetNev)}</p>
-      <p class="cim" style="font-family:'Times New Roman',serif">${esc(gy.nev)}</p>
-      <p class="ev" style="font-family:'Times New Roman',serif">${esc(gy.szam)} - ${ev}. számú iratgyűjtő <span class="ro" style="display:inline">/ IRATTÁRI LELTÁR – INVENTAR ARHIVĂ</span></p>`,
+    ...LAP_LELTAR,
+    fej: `<p class="fejjobb">Levéltári leltár</p>
+      <p class="gy" style="font-size:12pt">${esc(gyulekezetNev)}</p>
+      <p class="cim">${esc(gy.nev)}</p>
+      <p class="ev" style="font-size:11pt">${esc(gy.szam)} - ${ev}. számú iratgyűjtő</p>`,
+    // oszlopszélességek az Excel arányában (A 4,3, B 4,3, C 9,7, D 23,7, E 42,7, F 6,9)
     thead: `<thead><tr>
-        <th class="c" style="width:6%">S.<br/>sz.<span class="ro">Nr. crt.</span></th>
-        <th class="c" style="width:7%">Ikt.<br/>sz.<span class="ro">Nr. înreg.</span></th>
-        <th class="c" style="width:12%">Dátum<span class="ro">Data</span></th>
-        <th style="width:24%">Küldő /<br/>Címzett<span class="ro">Expeditor / destinatar</span></th>
-        <th>Tárgy<span class="ro">Obiect</span></th>
-        <th class="c" style="width:7%">Mell.<span class="ro">Anexe</span></th>
-        <th class="c" style="width:9%">Lap<br/>szám<span class="ro">Nr. file</span></th>
+        <th style="width:4.7%">S.<br/>sz.</th>
+        <th style="width:4.7%">Ikt.<br/>sz.</th>
+        <th style="width:10.6%">Dátum</th>
+        <th style="width:25.9%">Küldő<br/>Címzett</th>
+        <th style="width:46.6%">Tárgy</th>
+        <th style="width:7.5%">Lap<br/>szám</th>
       </tr></thead>`,
-    sorok: tbody.length ? tbody : ['<tr><td colspan="7" style="padding:12px">Ebbe az iratgyűjtőbe ebben az évben nem került irat.</td></tr>'],
-    lablec,
+    sorok: tbody.length ? tbody : ['<tr><td colspan="6" style="padding:12px">Ebbe az iratgyűjtőbe ebben az évben nem került irat.</td></tr>'],
+    lablec: lablec("Oldal"),
   });
 }
 
@@ -157,7 +170,7 @@ function leltarOldal(gyulekezetNev: string, ev: number, gy: Iratgyujto, tetelek:
 export function irattariLeltar(gyulekezetNev: string, ev: number, tetelek: IktatoTetel[], gyujtok: Iratgyujto[], kulcs: string | "mind") {
   const lista = kulcs === "mind" ? gyujtok.filter((g) => tetelek.some((t) => t.iratgyujto === g.kulcs)) : gyujtok.filter((g) => g.kulcs === kulcs);
   if (lista.length === 0) return false;
-  nyomtat(`Irattári leltár ${ev}`, lista.map((g) => leltarOldal(gyulekezetNev, ev, g, tetelek)).join(""));
+  nyomtat(`Irattári leltár ${ev}`, lista.map((g) => leltarOldal(gyulekezetNev, ev, g, tetelek)).join(""), A4_LELTAR, LELTAR_CSS);
   return true;
 }
 
@@ -211,21 +224,36 @@ export function uresPecsetIv(gyulekezetNev: string) {
 // Egyházközségi ügykörjegyzék 2024-től (Ugykorjegyzek_2024tol lap)
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** A hivatalos ügykörjegyzék: B. szálas iratok (megőrzési idővel: É.Á. / F.Á.), majd az A. kötetes anyag. */
-export function ugykorjegyzek(gyulekezetNev: string, ugykorok: Ugykor[]) {
+/** A hivatalos ügykörjegyzék az Excel lapja szerint: B. szálas iratok (megőrzési idővel), majd az A. kötetes anyag. */
+export function ugykorjegyzek(ugykorok: Ugykor[]) {
   const szakasz = (szint: "B" | "A", cim: string) => {
     const sorok = ugykorok.filter((u) => u.szint === szint);
     if (sorok.length === 0) return "";
-    return `<div class="oldal">
-      <p class="gy">${esc(gyulekezetNev)}</p>
-      <p class="ev">${esc(cim)}</p>
-      <table><thead><tr><th class="c" style="width:48px">Szám</th><th>Ügykör megnevezése</th><th class="c" style="width:44px">É.Á.</th><th class="c" style="width:44px">F.Á.</th></tr></thead>
-      <tbody>${sorok.map((u) => `<tr><td class="sz">${esc(u.szam)}</td><td>${esc(u.nev)}</td><td class="c">${u.megorzes === "EA" ? "x" : ""}</td><td class="c">${u.megorzes === "FA" ? "x" : ""}</td></tr>`).join("")}</tbody></table>
-      ${szint === "B" ? `<p style="font-size:9px;margin-top:8px">É.Á. = évente állandó (évente lezárjuk) · F.Á. = folyamatosan állandó</p>` : ""}
+    // az Excelben a főszám és az alszám (pl. „6/1.”) külön oszlopban áll
+    const tbody = sorok
+      .map((u) => {
+        const al = u.szam.includes("/");
+        const pont = szint === "A" ? "." : "";
+        const megorzes = u.megorzes === "EA" ? "É.Á." : u.megorzes === "FA" ? "F.Á." : "";
+        return `<tr><td>${al ? "" : esc(u.szam) + pont}</td><td>${al ? esc(u.szam) + "." : ""}</td><td>${esc(u.nev)}</td><td>${megorzes}</td></tr>`;
+      })
+      .join("");
+    return `<div class="oldal ugy">
+      <p class="ugycim">${esc(cim)}</p>
+      <table><thead><tr><th colspan="2" style="width:13.6%">Szám</th><th style="width:79.6%">Ügykör megnevezése</th><th style="width:6.8%"></th></tr></thead>
+      <tbody>${tbody}</tbody></table>
+      ${
+        szint === "B"
+          ? `<div style="margin-top:12px"><p><strong>Megjegyzés:</strong></p>
+        <p><strong>F.Á. – folyamatosan állandó (folyamatosan vezetjük, amíg az irattartó megtelik)</strong></p>
+        <p><strong>É.Á. – évente állandó (évente lezárjuk az iratmennyiségtől függetlenül)</strong></p></div>`
+          : ""
+      }
     </div>`;
   };
   nyomtat(
     "Egyházközségi ügykörjegyzék 2024-től",
     szakasz("B", "Egyházközségi ügykörjegyzék 2024-től - B. szálas iratok") + szakasz("A", "Egyházközségi ügykörjegyzék 2024-től - A. kötetes anyag"),
+    A4_UGYKOR,
   );
 }

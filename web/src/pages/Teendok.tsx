@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
 import { canEditGyulekezet } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { IconHistory, IconChevronDown, IconChevronRight } from "../components/icons";
 import { TeendoKovetkezo } from "../components/TeendoKovetkezo";
+import { EvzarasLista } from "./konyveles/EvzarasLista";
+import { EVZARAS_ELSO_EV, evzarasIdeje } from "./konyveles/useEvzaras";
 import { teendoDatum as formatDate, type TeendoAllapot as Allapot, type TeendoGyulekezetGroup, type TeendoStatus } from "../lib/teendok";
 
 const allapotLabel: Record<Allapot, string> = {
@@ -46,7 +48,17 @@ export function Teendok() {
   const [groups, setGroups] = useState<TeendoGyulekezetGroup[]>([]);
   const [error, setError] = useState<string | null>(null);
   const idei = new Date().getFullYear();
+  const [params, setParams] = useSearchParams();
   const [ev, setEv] = useState(idei);
+  // novembertől márciusig az évzárás nyílik meg elsőnek
+  const nezet = params.get("nezet") ?? (evzarasIdeje() ? "evzaras" : "mind");
+  const evzarasNezet = nezet === "evzaras";
+  // az utolsó év, amelyet már zárni lehet (novembertől az idei)
+  const utolsoZarando = Math.max(EVZARAS_ELSO_EV, new Date().getMonth() >= 10 ? idei : idei - 1);
+  const evParam = Number(params.get("ev"));
+  const zarandoEv = evParam >= EVZARAS_ELSO_EV && evParam <= idei ? evParam : utolsoZarando;
+  const zarandoEvek = [...new Set([...Array.from({ length: utolsoZarando + 1 - EVZARAS_ELSO_EV }, (_, i) => EVZARAS_ELSO_EV + i), zarandoEv])].sort();
+  const allit = (valtozas: Record<string, string>) => setParams({ nezet, ...valtozas }, { replace: true });
   const evek = Array.from({ length: idei + 2 - ELSO_EV }, (_, i) => ELSO_EV + i);
 
   function load() {
@@ -64,23 +76,54 @@ export function Teendok() {
     <div className="stack">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
         <div>
-          <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Törvényben előírt teendők</h1>
-          <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
-            A Romániai Református Egyház törvénytára alapján esedékes egyházközségi kötelezettségek. Az ismétlődő teendők minden évben újra megjelennek.
-          </p>
+          <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>{evzarasNezet ? `Évzárás ${zarandoEv}` : "Törvényben előírt teendők"}</h1>
+          {!evzarasNezet && (
+            <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
+              A törvénytár szerinti egyházközségi teendők; az ismétlődők évente újra megjelennek.
+            </p>
+          )}
         </div>
-        <div className="row" style={{ gap: 6 }}>
-          {evek.map((e) => (
-            <button key={e} className={`btn btn-sm ${e === ev ? "" : "btn-secondary"}`} aria-pressed={e === ev} onClick={() => setEv(e)}>
-              {e}
-            </button>
-          ))}
+        <div className="row" style={{ gap: 14 }}>
+          <div className="row" style={{ gap: 6 }}>
+            {([["evzaras", "Évzárás"], ["mind", "Törvényi teendők"]] as const).map(([id, felirat]) => (
+              <button key={id} className={`btn btn-sm ${(id === "evzaras") === evzarasNezet ? "" : "btn-secondary"}`} aria-pressed={(id === "evzaras") === evzarasNezet} onClick={() => setParams({ nezet: id }, { replace: true })}>
+                {felirat}
+              </button>
+            ))}
+          </div>
+          {(!evzarasNezet || zarandoEvek.length > 1) && (
+            <div className="row" style={{ gap: 6 }}>
+              {(evzarasNezet ? zarandoEvek : evek).map((e) => {
+                const valasztott = e === (evzarasNezet ? zarandoEv : ev);
+                return (
+                  <button key={e} className={`btn btn-sm ${valasztott ? "" : "btn-secondary"}`} aria-pressed={valasztott} onClick={() => (evzarasNezet ? allit({ ev: String(e) }) : setEv(e))}>
+                    {e}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
 
-      {groups.map((g) => (
+      {evzarasNezet &&
+        groups.map((g) => (
+          <div key={g.gyulekezetId} className="stack">
+            {groups.length > 1 && <h2 style={{ fontSize: "var(--font-size-lg)", margin: "8px 0 0" }}>{g.gyulekezetNev}</h2>}
+            {groups.length > 1 ? (
+              <details>
+                <summary>Évzárási lista megnyitása</summary>
+                <EvzarasLista gyulekezetId={g.gyulekezetId} ev={zarandoEv} />
+              </details>
+            ) : (
+              <EvzarasLista gyulekezetId={g.gyulekezetId} ev={zarandoEv} />
+            )}
+          </div>
+        ))}
+
+      {!evzarasNezet && groups.map((g) => (
         <div key={g.gyulekezetId} className="stack">
           {groups.length > 1 && <h2 style={{ fontSize: "var(--font-size-lg)", margin: "8px 0 0" }}>{g.gyulekezetNev}</h2>}
           {honapokSzerint(g.teendok).map(([honap, lista]) => (

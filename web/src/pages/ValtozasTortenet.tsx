@@ -280,7 +280,7 @@ export function ValtozasTortenet() {
       <div>
         <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Változás-történet</h1>
         <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
-          Minden rögzített módosítás - kin, mit, ki és mikor változtatott. A lista a kiválasztott gyülekezet változásait mutatja (a bal oldali gyülekezet-választó szerint), gyülekezetenként csoportosítva.
+          Ki, mit és mikor változtatott a kiválasztott gyülekezetben.
         </p>
         {personIdFilter && (
           <p style={{ margin: "6px 0 0" }}>

@@ -93,8 +93,7 @@ export function ValasztokNevjegyzeke() {
           <div>
             <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Választók névjegyzéke</h1>
             <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
-              A rendszer a 18 év feletti, az előző évi egyházfenntartói járulékát befizető tagokból állítja össze a
-              listát. A konfirmációt nem vizsgálja - ellenőrizze, majd a lenti mezők kitöltése után nyomtassa ki.
+              A 18 év feletti, tavaly egyházfenntartót fizető tagok. A konfirmációt ellenőrizd, töltsd ki a mezőket, majd nyomtasd.
             </p>
           </div>
         </div>
@@ -149,8 +148,7 @@ export function ValasztokNevjegyzeke() {
             </div>
           </div>
           <p style={{ margin: 0, color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-            Az esperesi hivatal adatait (iktatószám, hitelesítés helye és dátuma) a nyomtatott íven üresen hagyjuk -
-            azokat az esperesi hivatal tölti ki, amikor a felterjesztett példányt hitelesíti.
+            Az iktatószámot és a hitelesítést az esperesi hivatal tölti ki, ezért üresen marad.
           </p>
           <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => window.print()}>
             Nyomtatás / PDF mentés

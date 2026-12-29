@@ -6,7 +6,8 @@ import { requireAuth } from "../auth/plugin.js";
 import { canAccessGyulekezet, canEditGyulekezet } from "../auth/scope.js";
 import { CSOPORTOK, OSSZEGEK, SOR_KOD_SZERINT, SZAMADAS_SOROK, ismertTetelKod, tetelIrany } from "../lib/szamadasTabla.js";
 import { baniba, ervenyesKonyvelesiNap, ervenyesNap, hibakKeres, szamadasSzamit, szamlaEgyenleg, type Tetel } from "./konyvelesCalc.js";
-import { ATVEZETES_KODOK, atvezetesKod, atvezetesNev } from "../lib/atvezetesKod.js";
+import { kezdoJavaslat, modositasJavaslat, tenyKodonkent, type Osszegek } from "./koltsegvetesJavaslat.js";
+import { atvezetesKod, atvezetesNev, BANK_BETUK, KASSZA_KOD, szamlaSorrend } from "../lib/atvezetesKod.js";
 import { FENNTARTOTT_KUSZOB, FENNTARTOTT_UZENET, egyhazmegyeTipus, keruletFejlec, tetelTiltott, tiltottTetelek } from "../lib/fenntartottTetel.js";
 import { atertekeles, jokerEgyezik, kiadasSzamok, modositasOszlopok } from "../lib/konyvelesSeged.js";
 import { suggestSigners } from "./valasztok.routes.js";
@@ -24,13 +25,12 @@ import { nyugtaIratTipus } from "../lib/iratTipus.js";
  */
 
 const isoDay = /^\d{4}-\d{2}-\d{2}$/;
-const BANK_BETUK = "ABCDEFGHIJKLMNOPQRST".split("");
 
 const nap = (d: Date) => d.toISOString().slice(0, 10);
 const napDatum = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const lej = (bani: number) => bani / 100;
 
-async function hozzaferes(req: FastifyRequest, reply: FastifyReply, gyulekezetId: string, szerkeszt: boolean): Promise<boolean> {
+export async function hozzaferes(req: FastifyRequest, reply: FastifyReply, gyulekezetId: string, szerkeszt: boolean): Promise<boolean> {
   const user = req.currentUser!;
   if (!(await canAccessGyulekezet(user, gyulekezetId))) {
     reply.code(403).send({ error: "Nincs jogosultság" });
@@ -133,7 +133,7 @@ async function evAdatai(gyulekezetId: string, ev: number) {
   const { kezdo, szarmaztatott } = await nyitoEgyenlegek(gyulekezetId, ev, mind.map((s) => s.id));
   // A kikapcsolt számla csak akkor marad ki, ha abban az évben semmi nincs rajta (egyébként a számadás egyenlege eltérne a pénzállománytól)
   const szamlak = mind.filter((s) => s.aktiv || (kezdo[s.id] ?? 0) !== 0 || tetelek.some((t) => t.szamlaId === s.id));
-  const sorted = [...szamlak].sort((a, b) => (a.kod === "K" ? -1 : b.kod === "K" ? 1 : a.kod.localeCompare(b.kod)));
+  const sorted = [...szamlak].sort((a, b) => szamlaSorrend(a.kod, b.kod));
   return { szamlak: sorted, tetelek, kezdo, szarmaztatott };
 }
 
@@ -187,7 +187,7 @@ const nullaz = (s: string | null | undefined) => (s === undefined || s === null 
 export const konyvelesKulcs = (gyulekezetId: string, ev: number) => `konyveles:${gyulekezetId}:${ev}`;
 
 /** A számla szerinti tanácsadó zár a tranzakción belül (több szerverpéldány esetén is véd; a sorrend mindig számlaazonosító szerinti). */
-async function szamlaZar(tx: { $queryRaw: (q: TemplateStringsArray, ...v: unknown[]) => Promise<unknown> }, szamlaId: string, ev: number) {
+export async function szamlaZar(tx: { $queryRaw: (q: TemplateStringsArray, ...v: unknown[]) => Promise<unknown> }, szamlaId: string, ev: number) {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`konyveles:${szamlaId}:${ev}`}))::text`;
 }
 
@@ -195,9 +195,39 @@ async function szamlaZar(tx: { $queryRaw: (q: TemplateStringsArray, ...v: unknow
  * A számla (év szerinti) legnagyobb sorszáma a papírkosárba tett tételekkel együtt (TORLOTTEKKEL, ld. lib/prisma.ts): így egy
  * visszaállított tétel sorszáma sosem ütközik egy közben felvett újéval.
  */
-async function utolsoSor(tx: { konyvelesiTetel: { aggregate: (a: never) => Promise<{ _max: { sor: number | null } }> } }, where: { gyulekezetId: string; ev: number; szamlaId: string }): Promise<number> {
+export async function utolsoSor(tx: { konyvelesiTetel: { aggregate: (a: never) => Promise<{ _max: { sor: number | null } }> } }, where: { gyulekezetId: string; ev: number; szamlaId: string }): Promise<number> {
   const r = await tx.konyvelesiTetel.aggregate({ where: { ...where, ...TORLOTTEKKEL }, _max: { sor: true } } as never);
   return r._max.sor ?? 0;
+}
+
+/**
+ * Az átvezetés két oldala (kiadás a forrásszámlán, bevétel a célszámlán) egy tranzakcióban. A hívó ellenőrzi a számlákat, és
+ * az évi kulcson (konyvelesKulcs) sorba állítva hívja. Visszaadja: [kiadási oldal, bevételi oldal].
+ */
+export async function atvezetesLetrehoz(
+  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  d: {
+    gyulekezetId: string; honnan: { id: string; nev: string; tipus: string }; hova: { id: string; nev: string; tipus: string };
+    datum: string; bani: number; iratszam?: string | null; iratTipus?: string | null; megjegyzes?: string | null;
+  },
+) {
+  const { honnan, hova } = d;
+  const ev = Number(d.datum.slice(0, 4));
+  const magyarazat =
+    honnan.tipus === "KASSZA"
+      ? `Készpénzletétel a(z) ${hova.nev} számlára`
+      : hova.tipus === "KASSZA"
+        ? `Készpénzfelvétel a(z) ${honnan.nev} számláról`
+        : `Átutalva a(z) ${honnan.nev} számláról a(z) ${hova.nev} számlára`;
+  const sorok: Record<string, number> = {};
+  for (const sz of [honnan, hova].sort((x, y) => x.id.localeCompare(y.id))) {
+    await szamlaZar(tx, sz.id, ev);
+    sorok[sz.id] = (await utolsoSor(tx, { gyulekezetId: d.gyulekezetId, ev, szamlaId: sz.id })) + 1;
+  }
+  const kozos = { gyulekezetId: d.gyulekezetId, ev, datum: napDatum(d.datum), osszeg: (d.bani / 100).toFixed(2), parosId: randomUUID(), iratszam: nullaz(d.iratszam), iratTipus: nullaz(d.iratTipus), megjegyzes: nullaz(d.megjegyzes), magyarazat, nev: null };
+  const a = await tx.konyvelesiTetel.create({ data: { ...kozos, szamlaId: honnan.id, partnerSzamlaId: hova.id, irany: "KIADAS", sor: sorok[honnan.id] } });
+  const b = await tx.konyvelesiTetel.create({ data: { ...kozos, szamlaId: hova.id, partnerSzamlaId: honnan.id, irany: "BEVETEL", sor: sorok[hova.id] } });
+  return [a, b] as const;
 }
 
 /** Átvezetésnél az összeg legalább 1 bani (a 0,004 lej kerekítve 0,00 lenne); a tételeknél az Excelhez hasonlóan bármely összeg megadható. */
@@ -217,8 +247,6 @@ export async function konyvelesRoutes(app: FastifyInstance) {
     sorok: SZAMADAS_SOROK,
     csoportok: CSOPORTOK,
     osszegek: OSSZEGEK,
-    // Az átvezetések tételszámai (Hibak C198:E1137): [kód, irány (B/K), honnan, hova] - a nyomtatványok "Költségv. sz." oszlopához
-    atvezetesKodok: ATVEZETES_KODOK.map((s) => [s.kod, s.irany === "BEVETEL" ? "B" : "K", s.honnan, s.hova]),
     // Az egyházmegye részére fenntartott tételek küszöbei (az egyházmegye típusának ennél nagyobbnak kell lennie)
     fenntartott: FENNTARTOTT_KUSZOB,
     fenntartottUzenet: FENNTARTOTT_UZENET,
@@ -276,7 +304,7 @@ export async function konyvelesRoutes(app: FastifyInstance) {
     const { kezdo, szarmaztatott } = await nyitoEgyenlegek(gyulekezetId, ev, szamlak.map((s) => s.id));
     return {
       szamlak: szamlak
-        .sort((a, b) => (a.kod === "K" ? -1 : b.kod === "K" ? 1 : a.kod.localeCompare(b.kod)))
+        .sort((a, b) => szamlaSorrend(a.kod, b.kod))
         .map((s) => ({ ...s, kezdoEgyenleg: lej(kezdo[s.id] ?? 0), kezdoSzarmaztatott: szarmaztatott[s.id] ?? true })),
     };
   });
@@ -292,8 +320,8 @@ export async function konyvelesRoutes(app: FastifyInstance) {
     return sorbanAllit(`konyveles-szamla:${d.gyulekezetId}`, async () => {
       for (let kiserlet = 0; kiserlet < 3; kiserlet++) {
         const foglalt = new Set((await prisma.penzSzamla.findMany({ where: { gyulekezetId: d.gyulekezetId }, select: { kod: true } })).map((s) => s.kod));
-        const kod = BANK_BETUK.find((b) => !foglalt.has(b));
-        if (!kod) return reply.code(409).send({ error: "Legfeljebb 20 bankszámla vehető fel" });
+        const kod = BANK_BETUK.find((b) => b !== KASSZA_KOD && !foglalt.has(b));
+        if (!kod) return reply.code(409).send({ error: `Legfeljebb ${BANK_BETUK.length - 1} bankszámla vehető fel` });
         try {
           return await prisma.penzSzamla.create({
             data: { gyulekezetId: d.gyulekezetId, tipus: "BANK", kod, nev: d.nev, bankNev: nullaz(d.bankNev), iban: nullaz(d.iban), valuta: d.valuta.toUpperCase() },
@@ -647,27 +675,9 @@ export async function konyvelesRoutes(app: FastifyInstance) {
     if (szamlak.some((s) => !s.aktiv)) return reply.code(400).send({ error: "A számla ki van kapcsolva: arra nem lehet új tételt könyvelni" });
     const honnan = szamlak.find((s) => s.id === d.honnanId)!;
     const hova = szamlak.find((s) => s.id === d.hovaId)!;
-    const ev = Number(d.datum.slice(0, 4));
-    const parosId = randomUUID();
-    const osszeg = (baniba(d.osszeg) / 100).toFixed(2);
-    const magyarazat =
-      honnan.tipus === "KASSZA"
-        ? `Készpénzletétel a(z) ${hova.nev} számlára`
-        : hova.tipus === "KASSZA"
-          ? `Készpénzfelvétel a(z) ${honnan.nev} számláról`
-          : `Átutalva a(z) ${honnan.nev} számláról a(z) ${hova.nev} számlára`;
     // mindkét számla sorszáma az évi kulcson áll sorba, a számlazárak pedig számlaazonosító szerinti rendben (nincs holtpont)
-    const ki = await sorbanAllit(konyvelesKulcs(d.gyulekezetId, ev), () => prisma.$transaction(async (tx) => {
-      const sorok: Record<string, number> = {};
-      for (const sz of [honnan, hova].sort((x, y) => x.id.localeCompare(y.id))) {
-        await szamlaZar(tx, sz.id, ev);
-        sorok[sz.id] = (await utolsoSor(tx, { gyulekezetId: d.gyulekezetId, ev, szamlaId: sz.id })) + 1;
-      }
-      const kozos = { gyulekezetId: d.gyulekezetId, ev, datum: napDatum(d.datum), osszeg, parosId, iratszam: nullaz(d.iratszam), iratTipus: nullaz(d.iratTipus), megjegyzes: nullaz(d.megjegyzes), magyarazat, nev: null };
-      const a = await tx.konyvelesiTetel.create({ data: { ...kozos, szamlaId: honnan.id, partnerSzamlaId: hova.id, irany: "KIADAS", sor: sorok[honnan.id] } });
-      const b = await tx.konyvelesiTetel.create({ data: { ...kozos, szamlaId: hova.id, partnerSzamlaId: honnan.id, irany: "BEVETEL", sor: sorok[hova.id] } });
-      return [a, b];
-    }, SOROS_TRANZAKCIO));
+    const adat = { gyulekezetId: d.gyulekezetId, honnan, hova, datum: d.datum, bani: baniba(d.osszeg), iratszam: d.iratszam, iratTipus: d.iratTipus, megjegyzes: d.megjegyzes };
+    const ki = await sorbanAllit(konyvelesKulcs(d.gyulekezetId, Number(d.datum.slice(0, 4))), () => prisma.$transaction((tx) => atvezetesLetrehoz(tx, adat), SOROS_TRANZAKCIO));
     return { tetelek: ki.map(tetelDto) };
   });
 
@@ -711,6 +721,65 @@ export async function konyvelesRoutes(app: FastifyInstance) {
       oszlopok[v] = { elozo: lejTabla(o.elozo), modositas: lejTabla(o.modositas), vegleges: lejTabla(o.vegleges) };
     }
     return { ev, verziok, oszlopok, jovahagyasok };
+  });
+
+  /**
+   * Előre kitöltött költségvetés (0) vagy módosítás (1-3) a könyvelt tételekből. Csak olvas: a javaslat akkor kerül be,
+   * ha a lelkész a felületen menti.
+   */
+  app.get("/api/konyveles/koltsegvetes/javaslat", async (req, reply) => {
+    const parsed = gyulEv.extend({ verzio: z.coerce.number().int().min(0).max(3) }).safeParse(req.query);
+    if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+    const { gyulekezetId, ev, verzio } = parsed.data;
+    if (!(await hozzaferes(req, reply, gyulekezetId, false))) return;
+
+    const ma = new Date().toISOString().slice(0, 10);
+    const { ismert, tipus } = await gyulekezetTipus(gyulekezetId);
+    const tiltott = new Set(ismert ? tiltottTetelek(tipus) : []);
+    const szamlak = await prisma.penzSzamla.findMany({ where: { gyulekezetId } });
+    const { kezdo } = await nyitoEgyenlegek(gyulekezetId, ev, szamlak.map((s) => s.id));
+    const nyito = (fajta: "KASSZA" | "BANK") => szamlak.filter((s) => s.tipus === fajta).reduce((o, s) => o + (kezdo[s.id] ?? 0), 0);
+    const tetelek = async (tol: string, ig: string) =>
+      (await prisma.konyvelesiTetel.findMany({ where: { gyulekezetId, datum: { gte: napDatum(tol), lte: napDatum(ig) } } })).map(calcTetel);
+    const terv = async (terEv: number, eddig: number) => {
+      const o: Osszegek = {};
+      for (const s of await prisma.koltsegvetesSor.findMany({ where: { gyulekezetId, ev: terEv, verzio: { lt: eddig } } })) {
+        o[s.tetelKod] = (o[s.tetelKod] ?? 0) + baniba(s.osszeg.toString());
+      }
+      return o;
+    };
+    const lejben = (o: Osszegek) => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, lej(x)]));
+
+    if (verzio === 0) {
+      // az utolsó 12 hónap, de legkésőbb az előző év végéig
+      const ig = ma < `${ev - 1}-12-31` ? ma : `${ev - 1}-12-31`;
+      const d = napDatum(ig);
+      d.setUTCFullYear(d.getUTCFullYear() - 1);
+      d.setUTCDate(d.getUTCDate() + 1);
+      const tol = d.toISOString().slice(0, 10);
+      const elso = await prisma.konyvelesiTetel.findFirst({ where: { gyulekezetId }, orderBy: { datum: "asc" } });
+      d.setUTCDate(d.getUTCDate() + 31);
+      const teny = tenyKodonkent(await tetelek(tol, ig), tol, ig);
+      const elozoTerv = await terv(ev - 1, 4);
+      const sorok = kezdoJavaslat({ teny, elozoTerv, teljesIdoszak: !!elso && elso.datum <= d, nyitoKassza: nyito("KASSZA"), nyitoBank: nyito("BANK"), tiltott });
+      return { sorok: lejben(sorok), teny: lejben(teny), tol, ig };
+    }
+
+    const tol = `${ev}-01-01`;
+    const ig = ma < `${ev}-12-31` ? ma : `${ev}-12-31`;
+    const elozo = await terv(ev, verzio);
+    // kezdő költségvetés nélkül nincs mihez képest módosítani; a még el nem kezdett évnek nincs ténye
+    if (Object.keys(elozo).length === 0 || ig < tol) return { sorok: {}, teny: {}, tol, ig };
+    const teny = tenyKodonkent(await tetelek(tol, ig), tol, ig);
+    let hatralevo: Osszegek = {};
+    if (ig < `${ev}-12-31`) {
+      const innen = napDatum(`${ev - 1}${ig.slice(4)}`);
+      innen.setUTCDate(innen.getUTCDate() + 1);
+      const [h1, h2] = [innen.toISOString().slice(0, 10), `${ev - 1}-12-31`];
+      hatralevo = tenyKodonkent(await tetelek(h1, h2), h1, h2);
+    }
+    const sorok = modositasJavaslat({ terv: elozo, teny, hatralevo, nyitoKassza: nyito("KASSZA"), nyitoBank: nyito("BANK"), tiltott });
+    return { sorok: lejben(sorok), teny: lejben(teny), tol, ig };
   });
 
   /** Egy költségvetési verzió (0 = kezdő, 1-3 = módosítás) összes tételének felülírása; a 0 összeg törli a sort. */
@@ -871,7 +940,7 @@ export async function konyvelesRoutes(app: FastifyInstance) {
       if (na !== nb) return na < nb ? -1 : 1;
       const ka = kodSzerint.get(a.szamlaId) ?? "";
       const kb = kodSzerint.get(b.szamlaId) ?? "";
-      if (ka !== kb) return ka === "K" ? -1 : kb === "K" ? 1 : ka.localeCompare(kb);
+      if (ka !== kb) return szamlaSorrend(ka, kb);
       return a.sor - b.sor;
     });
     const sorok = [];

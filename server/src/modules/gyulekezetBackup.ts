@@ -115,6 +115,12 @@ const TABLES: TableConfig[] = [
   // a lelkészi jelentés évi adatlapja: törlés nincs, a mentés óta felvett év érintetlen marad
   { key: "lelkesziAdatlapok", delegate: "lelkesziAdatlap", softDelete: false, ujSor: "marad", egyedi: ["gyulekezetId", "ev"], scopeWhere: (id) => ({ gyulekezetId: id }) },
 
+  // mit nyomtattak már ki: törlés helyett megmarad, ami a mentés óta került be
+  { key: "nyomtatasNaplo", delegate: "nyomtatasNaplo", softDelete: false, ujSor: "marad", egyedi: ["gyulekezetId", "fajta", "kulcs"], scopeWhere: (id) => ({ gyulekezetId: id }) },
+
+  // a banki kivonatból lekönyvelt sorok (a kétszeri könyvelés ellen)
+  { key: "bankKivonatSorok", delegate: "bankKivonatSor", softDelete: false, ujSor: "marad", egyedi: ["gyulekezetId", "kulcs"], scopeWhere: (id) => ({ gyulekezetId: id }) },
+
   // ---------- Vagyonleltár ----------
   { key: "leltarTargyak", delegate: "leltarTargy", softDelete: true, egyedi: ["gyulekezetId", "leltariSzam"], szamozott: true, scopeWhere: (id) => ({ gyulekezetId: id, ...TORLOTTEKKEL }) },
   { key: "leltarSelejtezesek", delegate: "leltarSelejtezes", softDelete: false, ujSor: "sztorno", szulo: { key: "leltarTargyak", mezo: "targyId" }, hivatkozik: [["leltarTargyak", "targyId"]], scopeWhere: (id) => ({ gyulekezetId: id }) },

@@ -34,7 +34,7 @@ export function SzolgalatFul({ gyulekezetNev, listak, ...p }: Props<Szolgalat>) 
   return (
     <ReszFul
       cim="Szolgálati alkalmak"
-      leiras="Minden lelkipásztori szolgálat, a vendég- vagy beszolgálóé is. A dátum és a jelleg kötelező, a többi oszlopot is ki kell tölteni; a jelentésbe a jelleg, a napszak és a résztvevők száma kerül."
+      leiras="Minden szolgálat, a vendégé is. A dátum és a jelleg kötelező."
       vegpont="istentisztelet"
       mezok={mezok}
       oszlopok={[
@@ -68,7 +68,7 @@ export function KatekezisFul({ gyulekezetNev, listak, ...p }: Props<Katekezis>) 
   return (
     <ReszFul
       cim="Katekézis"
-      leiras="Vallásóra (csoportonként), konfirmációi felkészítő, gyermekistentisztelet, vasárnapi iskola… A jelentésbe a jelleg és a résztvevők száma kerül."
+      leiras="Vallásóra, konfirmációi felkészítő, gyermekistentisztelet, vasárnapi iskola."
       vegpont="katekezis"
       mezok={mezok}
       oszlopok={[

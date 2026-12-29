@@ -121,10 +121,7 @@ export function Import() {
       <div className="card stack">
         <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Személyek / háztartások</h2>
         <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
-          Töltse le a sablont, töltse ki (egy sor = egy személy), majd töltse fel. A cím alapján a rendszer
-          automatikusan összeállítja a háztartásokat. Ha egy név és születési év pontosan megegyezik egy már
-          meglévő személlyel, azt a rendszer kihagyja (nem hoz létre duplikátumot); ha csak a név hasonló, új
-          személyt hoz létre, de figyelmezteti, hogy ellenőrizze.
+          Töltsd le a sablont (egy sor = egy személy), töltsd ki, majd töltsd fel. A háztartások a címből állnak össze; a pontos egyezést (név, születési év) kihagyja, a hasonló névre figyelmeztet.
         </p>
         <div className="row">
           <button className="btn btn-secondary" onClick={() => downloadTemplate("persons")}>
@@ -141,9 +138,7 @@ export function Import() {
       <div className="card stack">
         <h2 style={{ fontSize: "var(--font-size-lg)", margin: 0 }}>Temető / elhunytak</h2>
         <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
-          Ha a névre és születési évre egyértelműen ráillik egy meglévő személy, azt a rendszer automatikusan
-          elhunytra állítja (nem hoz létre új rekordot). Ha nincs ilyen egyező személy, új elhunyt rekordot hoz
-          létre.
+          A névvel és születési évvel egyező személyt elhunytra állítja, egyébként új elhunytat vesz fel.
         </p>
         <div className="row">
           <button className="btn btn-secondary" onClick={() => downloadTemplate("cemetery")}>

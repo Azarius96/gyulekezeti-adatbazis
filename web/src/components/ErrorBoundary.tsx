@@ -33,8 +33,7 @@ class Boundary extends Component<Props, State> {
       <div className="card stack" style={{ gap: 10 }}>
         <strong>Az oldal tartalmát most nem sikerült megjeleníteni.</strong>
         <span style={{ color: "var(--color-text-muted)" }}>
-          Valószínűleg az alkalmazás frissült, és a böngésző még a régi verziót használja. Az adataid nem vesztek el, a
-          szerveren érintetlenül megvannak.
+          Valószínűleg frissült az alkalmazás. Az adataid megvannak.
         </span>
         <div>
           <button className="btn" onClick={() => window.location.reload()}>

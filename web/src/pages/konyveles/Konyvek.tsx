@@ -2,12 +2,15 @@ import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } fr
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { usePaymentSession } from "../../context/PaymentSessionContext";
-import {
+import { szamlaNevRovid,
   HONAPOK, iratNev, iratValasztek, NYUGTA_TIPUS, nyugtaIratTipus, atvezetes, datumHu, elojeles, elsoNegativNap, kerek, parsePenz, penz, szamlaTetelei, tetelCsoportok, tetelNev, useFejlec,
   type EvAdat, type Szamla, type Tabla, type Tetel,
   devizaLej,
 } from "./common";
 import { kiseroivNap } from "./nyomtatvanyok";
+import { kiseroivJelek, type Teendo } from "./nyomtatasiRend";
+import { megjelol, teendok, tetelekValtoztak, useNyomtatasAllapot, useNyomtatasMuvelet } from "./useNyomtatas";
+import { KiseroivSor, Visszajelzes } from "./NyomtatasEmlekezteto";
 import { KONYVELESI_SZABALYOK, TETEL_SUGO } from "./szabalyok";
 import { BillentyuSugo } from "../../components/gyors/BillentyuSugo";
 import { DatumMezo } from "../../components/gyors/DatumMezo";
@@ -157,6 +160,24 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
   const [arfolyam, setArfolyam] = useState("");
   const [sugoNyitva, setSugoNyitva] = useState(false);
   const fejlec = useFejlec(gyulekezetId);
+  // Kiadási kísérőív: ami még nincs kinyomtatva, a rögzítés helyén azonnal felajánljuk (a most felvitt napot elöl)
+  const nyomtatas = useNyomtatasAllapot(gyulekezetId, ev);
+  const nyomtatasMuvelet = useNyomtatasMuvelet(gyulekezetId);
+  const [frissNapok, setFrissNapok] = useState<ReadonlySet<string>>(() => new Set());
+  const ismertTetelek = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const ismert = ismertTetelek.current;
+    ismertTetelek.current = new Set(adat.tetelek.map((t) => t.id));
+    if (!ismert) return;
+    const uj = adat.tetelek.filter((t) => !ismert.has(t.id) && t.irany === "KIADAS" && t.tetelKod !== null);
+    if (uj.length) setFrissNapok(new Set(uj.map((t) => `${t.datum}|${t.szamlaId}`)));
+    tetelekValtoztak();
+  }, [adat]);
+  const kiserVar = useMemo(() => {
+    if (!szerkeszthet || !nyomtatas?.szerkeszthet) return [];
+    const friss = (t: Teendo) => Number(frissNapok.has(`${t.nap}|${t.szamlaId}`));
+    return teendok(adat, nyomtatas).kiseroivek.reverse().sort((a, b) => friss(b) - friss(a));
+  }, [adat, nyomtatas, frissNapok, szerkeszthet]);
   // befizetésből keletkezett sor javítása / törlése után az oldalak újraolvassák az adatokat
   const { frissit: nyugtaFrissit } = usePaymentSession();
   // Nyugtaszámozás (a befizetésekkel közös számláló): a következő javasolt szám, null = még nincs beállítva
@@ -267,7 +288,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
     cs.flatMap((g) => g.tetelek.map((s) => ({ ertek: s.kod, felirat: `${s.kod} – ${s.hu}${s.egyhazmegyei ? " *" : ""}`, keres: s.ro, csoport: g.cim })));
   const szamlaNev = (id: string | null) => {
     const s = adat.szamlak.find((x) => x.id === id);
-    return s ? `${s.kod} – ${s.nev}` : "?";
+    return s ? `${s.kod} – ${szamlaNevRovid(s.nev)}` : "?";
   };
 
   if (!szamla) return <p style={{ color: "var(--color-text-muted)" }}>Nincs számla.</p>;
@@ -546,7 +567,25 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
     mezo?.focus({ preventScroll: true });
     }, 0);
   };
-  const szamlaFulek: FulDef<string>[] = adat.szamlak.map((s) => ({ id: s.id, cim: s.kod === "K" ? "Kassza" : `${s.kod} – ${s.nev}` }));
+  const szamlaFulek: FulDef<string>[] = adat.szamlak.map((s) => ({ id: s.id, cim: s.kod === "K" ? "Kassza" : `${s.kod} – ${szamlaNevRovid(s.nev)}` }));
+
+  const nyomtatasSav = (kiserVar.length > 0 || nyomtatasMuvelet.utolso || nyomtatasMuvelet.hiba) && (
+    <>
+      <KiseroivSor
+        teendok={kiserVar}
+        szamlak={adat.szamlak}
+        ev={ev}
+        nyomtat={(t) => void nyomtatasMuvelet.nyomtat(t, { gyulekezetId, gyulekezetNev, fejlec, adat, tabla })}
+      />
+      <Visszajelzes muvelet={nyomtatasMuvelet} />
+    </>
+  );
+  /** Egy sor nyomtató gombja: a nap kísérőíve, és meg is jegyezzük. */
+  const kiseroivSorbol = (t: Tetel) => {
+    if (kiseroivNap({ gyulekezetNev, fejlec, szamla, nap: t.datum, tetelek: adat.tetelek, szamlak: adat.szamlak, tabla }) && szerkeszthet) {
+      void megjelol(gyulekezetId, kiseroivJelek(adat.tetelek, szamla.id, t.datum));
+    }
+  };
 
   /** Az évi kiadási sorszám (a kiadási kísérőíven is ez szerepel) – az összeg alatt, kis betűvel. */
   const kiadasiSorszam = (t: (typeof megjelenitett)[number]["t"]) =>
@@ -639,8 +678,11 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
         </div>
       )}
 
+      {!urlapLatszik && !racsNyitva && nyomtatasSav}
+
       {racsNyitva && (
         <TetelRacs
+          ertesites={nyomtatasSav}
           gyulekezetId={gyulekezetId}
           ev={ev}
           szamla={szamla}
@@ -798,7 +840,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
                 <select value={nyugtaSzamla} onChange={(e) => setNyugtaSzamla(e.target.value)}>
                   {adat.szamlak.filter((s) => s.valuta === "RON").map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.kod === "K" ? "Kassza" : `${s.kod} – ${s.nev}`}
+                      {s.kod === "K" ? "Kassza" : `${s.kod} – ${szamlaNevRovid(s.nev)}`}
                     </option>
                   ))}
                 </select>
@@ -830,6 +872,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
               {siker.figyelem && <div style={{ color: "var(--color-danger)", fontWeight: 600, marginTop: 4 }}>{siker.figyelem}</div>}
             </Uzenet>
           )}
+          {urlapLatszik && !racsNyitva && nyomtatasSav}
           <UrlapLab>
             <button className="btn" type="submit" disabled={mentes}>
               {urlap.id ? "Módosítás mentése" : urlap.irany === "BEVETEL" ? "Bevétel felvitele" : "Kiadás felvitele"}
@@ -875,7 +918,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
               {szamla.tipus === "KASSZA" ? <IconWallet style={{ width: 24, height: 24 }} /> : <IconLedger style={{ width: 24, height: 24 }} />}
             </span>
             <div style={{ minWidth: 0 }}>
-              <strong className="kv-fej-cim">{szamla.kod === "K" ? "Kassza (készpénz)" : `${szamla.kod} – ${szamla.nev}`}</strong>
+              <strong className="kv-fej-cim">{szamla.kod === "K" ? "Kassza (készpénz)" : `${szamla.kod} – ${szamlaNevRovid(szamla.nev)}`}</strong>
               {szamla.iban && <div className="kv-fej-leiras">{szamla.bankNev ? `${szamla.bankNev} · ` : ""}{szamla.iban}</div>}
               {valutas && (
                 <div className="kv-fej-leiras">
@@ -1052,7 +1095,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
                 <td className="kv-lg">
                   <div className="kv-muveletek">
                     {t.irany === "KIADAS" && !atvezetes(t) && (
-                      <IkonGomb ikon={IconPrinter} cim="Kiadási kísérőív nyomtatása (a nap kiadásai ezen a számlán)" onClick={() => kiseroivNap({ gyulekezetNev, fejlec, szamla, nap: t.datum, tetelek: adat.tetelek, szamlak: adat.szamlak, tabla })} />
+                      <IkonGomb ikon={IconPrinter} cim="Kiadási kísérőív nyomtatása (a nap kiadásai ezen a számlán)" onClick={() => kiseroivSorbol(t)} />
                     )}
                     {szerkeszthet && (
                       <>
@@ -1162,7 +1205,7 @@ function AtvezetesUrlap({ gyulekezetId, ev, szamlak, alapSzamlaId, kesz }: { gyu
   const [iratszam, setIratszam] = useState("");
   const [megjegyzes, setMegjegyzes] = useState("");
   const [hiba, setHiba] = useState<string | null>(null);
-  const nev = (s: Szamla) => (s.kod === "K" ? "Kassza" : `${s.kod} – ${s.nev}`);
+  const nev = (s: Szamla) => (s.kod === "K" ? "Kassza" : `${s.kod} – ${szamlaNevRovid(s.nev)}`);
 
   async function ment(e: React.FormEvent) {
     e.preventDefault();

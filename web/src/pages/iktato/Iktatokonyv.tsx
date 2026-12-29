@@ -277,7 +277,7 @@ export function Iktatokonyv({ gyulekezetId, gyulekezetNev, ev, adat, iratgyujtok
         <StatKartya cim="Sztornózott" ertek={tetelek.filter((t) => t.sztorno).length} ikon={IconX} szin="muted" alcim="a számuk megmarad" />
       </StatRacs>
       <p className="kv-urlap-megj">
-        Évente újrakezdődő számozás (1-től); a válasz az előző irat számát kapja; a dátumok növekvő sorrendben vihetők fel; tétel nem törölhető, csak sztornózható.
+        Évente 1-től számoz; a válasz a megválaszolt irat számát kapja; törölni nem lehet, csak sztornózni.
       </p>
 
       {adat.szamozasHibak.length > 0 && (

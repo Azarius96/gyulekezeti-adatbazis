@@ -1353,3 +1353,43 @@ model LeltarSelejtezes {
   @@index([targyId])
   @@index([gyulekezetId, hatarozatDatuma])
 }
+
+// ---------- Nyomtatási napló ----------
+
+// Mit nyomtattak már ki (kísérőív, havi / évi könyvek). Nincs kapcsolata más modellel: csak megjegyzés, hogy a felület tudja,
+// mi vár még nyomtatásra. `kulcs`: tétel-azonosító vagy időszak; `allapot`: a kinyomtatott tartalom ujjlenyomata.
+model NyomtatasNaplo {
+  id           String   @id @default(cuid())
+  gyulekezetId String
+  fajta        String
+  kulcs        String
+  allapot      String?
+  nyomtatva    DateTime @default(now())
+  userId       String?
+
+  @@unique([gyulekezetId, fajta, kulcs])
+}
+
+// ---------- Banki kivonat ----------
+
+// A feltöltött kivonatból lekönyvelt sorok: a kétszeri könyvelés ellen (`kulcs` = számla, nap, irány, összeg, banki hivatkozás),
+// és ebből tanulja a felület, hogy egy partnert melyik tételre szoktak könyvelni. Nincs kapcsolata más modellel: a `tetelId`
+// könyvsor törlése után a kivonatsor újra könyvelhető.
+model BankKivonatSor {
+  id           String   @id @default(cuid())
+  gyulekezetId String
+  kulcs        String
+  iban         String
+  datum        DateTime @db.Date
+  irany        String
+  // a kivonat pénznemében
+  osszeg       Decimal  @db.Decimal(16, 2)
+  ref          String
+  partnerKulcs String?
+  tetelId      String
+  createdAt    DateTime @default(now())
+
+  @@unique([gyulekezetId, kulcs])
+  @@index([gyulekezetId, partnerKulcs])
+  @@index([tetelId])
+}

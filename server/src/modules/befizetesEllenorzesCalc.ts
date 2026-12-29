@@ -65,7 +65,9 @@ export interface MeglevoTetel {
   befizetesbol: boolean;
 }
 
-const nevKulcs = (s: string | null) => nevSzavak((s ?? "").split(",")[0]).sort().join(" ");
+/** Az első név, a mellé írt cím nélkül ("Kis Pál (Fő utca 3)" -> "Kis Pál"). */
+const elsoNev = (s: string | null) => (s ?? "").split(/[,;(–]/)[0];
+const nevKulcs = (s: string | null) => nevSzavak(elsoNev(s)).sort().join(" ");
 const tipusKulcs = (s: string | null) => {
   const t = (s ?? "").trim().toLowerCase();
   return t === "nyugta" ? "ch" : t;
@@ -81,5 +83,5 @@ export function keziUgyanaz(uj: KeziTetel, m: MeglevoTetel): boolean {
     return tipusKulcs(uj.iratTipus) === tipusKulcs(m.iratTipus) && (uj.datum === m.datum || nevAzonos || !nev || !mNev);
   }
   if (nevAzonos && uj.datum === m.datum) return true;
-  return uj.irany === "BEVETEL" && m.befizetesbol && !!nev && nevEgyezik(uj.nev, (m.nev ?? "").split(",")[0]) && napKulonbseg(uj.datum, m.datum) <= 3;
+  return uj.irany === "BEVETEL" && m.befizetesbol && !!nev && nevEgyezik(uj.nev, elsoNev(m.nev)) && napKulonbseg(uj.datum, m.datum) <= 3;
 }

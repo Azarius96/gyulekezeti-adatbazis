@@ -395,9 +395,7 @@ function PaymentEditor({ user, onChanged }: { user: UserRow; onChanged: () => vo
     <div className="card stack" style={{ background: "var(--color-bg)" }}>
       <strong>Fizetési határidő</strong>
       <p style={{ margin: 0, color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-        Ha be van állítva "érvényes eddig" dátum, a lejárat előtt 1 hónappal a felhasználó piros
-        figyelmeztetést lát a fejlécen; a lejárat után nem tud bejelentkezni, amíg új kifizetés
-        nem kerül rögzítésre. Üresen hagyva nincs korlátozás.
+        Lejárat előtt 1 hónappal figyelmeztet, utána nem lehet belépni. Üresen nincs korlát.
       </p>
       <div className="row" style={{ alignItems: "flex-end" }}>
         <div className="field" style={{ marginBottom: 0 }}>
@@ -558,10 +556,7 @@ function RoleEditor({
       </div>
       {error && <p style={{ color: "var(--color-danger)", margin: 0 }}>{error}</p>}
       <p style={{ margin: 0, color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-        Ha egy lelkész több gyülekezetet is vezet, adjon hozzá több "Lelkész" szerepkört, mindegyikhez másik
-        gyülekezettel. Az esperes szerepkör az egész egyházmegyéhez ad hozzáférést (olvasásra), nem egyetlen
-        gyülekezethez. A püspök szerepkör az egész egyházkerülethez ad hozzáférést, de csak statisztikai
-        nézettel (személyes adatok és módosítás nélkül).
+        Több gyülekezethez több „Lelkész” szerepkör kell. Az esperes az egyházmegyét olvassa, a püspök az egyházkerület statisztikáit.
       </p>
     </div>
   );
@@ -621,8 +616,7 @@ function NewUserForm({
   return (
     <form onSubmit={handleSubmit} className="card stack">
       <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
-        Egy felhasználónak később több szerepköre és több gyülekezete is lehet — ezt itt egy alapszerepkörrel hozza
-        létre, a további szerepköröket a felhasználó adatlapján bővítheti.
+        Egy alapszerepkörrel jön létre; továbbiak az adatlapján adhatók hozzá.
       </p>
       <div className="row">
         <div className="field" style={{ flex: 1 }}>

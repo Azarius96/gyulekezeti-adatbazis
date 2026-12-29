@@ -126,7 +126,7 @@ export function AlapadatMezok({ ertek, onChange }: { ertek: AlapadatErtekek; onC
         <span>
           Vegyes vallású családok következtetése román hangzású nevekből
           <span style={{ display: "block", color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>
-            Ahol nincs rögzítve a vallás, a család vegyesnek számít, ha a magyar nevek mellett román hangzású név is szerepel. A családnál kézzel bármikor felülírható.
+            Rögzített vallás nélkül a román nevű taggal is bíró család számít vegyesnek; kézzel átírható.
           </span>
         </span>
       </label>

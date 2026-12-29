@@ -28,7 +28,7 @@ export function HibakFul({ gyulekezetId, ev, frissit }: { gyulekezetId: string; 
   if (hibak.length === 0)
     return (
       <div className="card" style={{ borderColor: "rgba(52, 199, 89, 0.55)" }}>
-        <UresAllapot ikon={IconCheck} szin="green" cim="Nincs hiba" leiras="Minden átvezetésnek megvan a párja, egyetlen számla sem megy negatívba, és a számadási egyenleg egyezik a kassza és a bankszámlák egyenlegével." />
+        <UresAllapot ikon={IconCheck} szin="green" cim="Nincs hiba" leiras="Az átvezetések párban vannak, nincs negatív számla, és az egyenlegek egyeznek." />
       </div>
     );
   const hibaDb = hibak.filter((h) => h.szint === "hiba").length;

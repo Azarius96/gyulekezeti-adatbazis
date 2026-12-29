@@ -141,7 +141,7 @@ export function AdatlapFul({ gyulekezetId, ev, szerkeszthet }: { gyulekezetId: s
 
   return (
     <div className="stack">
-      <SzakaszFej cim={`Adatlap ${ev}`} leiras="A lelkészi jelentés kitöltendő adatai. A zöld jelű értékek automatikusak (munkanaplóból, nyilvántartásból, könyvelésből vagy az előző évből); amit beírsz, az kézi érték, és a program nem írja felül.">
+      <SzakaszFej cim={`Adatlap ${ev}`} leiras="A zöld értékek automatikusak; amit beírsz, azt a program nem írja felül.">
         {szerkeszthet && <button type="button" className="btn btn-secondary" onClick={rogzit} disabled={mentes || db > 0}>Automatikus értékek rögzítése</button>}
       </SzakaszFej>
       {adat.figyelmeztetesek.map((f) => <Uzenet key={f} tone="figyelem">{f}</Uzenet>)}

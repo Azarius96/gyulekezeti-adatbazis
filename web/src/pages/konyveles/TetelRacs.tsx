@@ -1,11 +1,11 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../lib/api";
 import { DatumMezo } from "../../components/gyors/DatumMezo";
 import { Kombo, javaslatLista } from "../../components/gyors/Kombo";
 import { ListaValaszto } from "../../components/gyors/ListaValaszto";
 import { IconPlus, IconTrash } from "../../components/icons";
 import { Uzenet } from "../../components/ui/Modul";
-import { iratValasztek, NYUGTA_TIPUS, nyugtaIratTipus, parsePenz, penz, szamUtana, type Szamla } from "./common";
+import { szamlaNevRovid, iratValasztek, NYUGTA_TIPUS, nyugtaIratTipus, parsePenz, penz, szamUtana, type Szamla } from "./common";
 
 type Irany = "BEVETEL" | "KIADAS";
 interface Sor {
@@ -41,12 +41,14 @@ interface Props {
   kovetkezo: string | null;
   mentve: () => void;
   bezar: () => void;
+  /** A lábléc fölötti értesítés (pl. nyomtatandó kiadási kísérőív). */
+  ertesites?: ReactNode;
 }
 
 let sorszamlalo = Date.now();
 
 /** Táblázatos rögzítő (a Kartotéka mintájára): több bevétel és kiadás egyszerre, soronként egy irat. */
-export function TetelRacs({ gyulekezetId, ev, szamla, alapDatum, kezdoIrany, valasztek, javaslatok, kovetkezo, mentve, bezar }: Props) {
+export function TetelRacs({ gyulekezetId, ev, szamla, alapDatum, kezdoIrany, valasztek, javaslatok, kovetkezo, mentve, bezar, ertesites }: Props) {
   const bank = szamla.tipus === "BANK";
   const alapTipus = (irany: Irany) => (bank ? "extras" : irany === "BEVETEL" ? NYUGTA_TIPUS : "BF");
   const ujSor = (irany: Irany, elozo?: Sor): Sor => ({
@@ -222,7 +224,7 @@ export function TetelRacs({ gyulekezetId, ev, szamla, alapDatum, kezdoIrany, val
         }}
       >
         <header className="kv-racs-fej">
-          <h2>Tételek rögzítése – {szamla.kod === "K" ? "Kassza" : `${szamla.kod} – ${szamla.nev}`}</h2>
+          <h2>Tételek rögzítése – {szamla.kod === "K" ? "Kassza" : `${szamla.kod} – ${szamlaNevRovid(szamla.nev)}`}</h2>
           <div className="kv-racs-valto">
             {(["BEVETEL", "KIADAS"] as const).map((i) => (
               <button key={i} type="button" aria-pressed={irany === i} className={`kv-racs-ful kv-racs-ful--${i === "BEVETEL" ? "bev" : "kia"}`} onClick={() => setIrany(i)}>
@@ -320,8 +322,9 @@ export function TetelRacs({ gyulekezetId, ev, szamla, alapDatum, kezdoIrany, val
         <footer className="kv-racs-lab">
           {hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
           {kesz && <Uzenet tone="ok">{kesz}</Uzenet>}
+          {ertesites}
           {sorok.BEVETEL.some((s) => s.tetelKod === "101.01" && kitoltott(s)) && (
-            <Uzenet tone="figyelem">Egyházfenntartói járulékot a Befizetéseknél érdemes rögzíteni: ott a tag tartozása is rendeződik, és a tétel magától bekerül a könyvelésbe.</Uzenet>
+            <Uzenet tone="figyelem">A járulékot a személynél érdemes beírni: a tartozása is rendeződik, és magától könyvelődik.</Uzenet>
           )}
           <div className="kv-racs-lab-sor">
             <span className="kv-halvany">Enter: új sor · Tab: következő mező · Ctrl/⌘ + Enter: mentés · Esc: bezárás (a beírt sorok megmaradnak)</span>

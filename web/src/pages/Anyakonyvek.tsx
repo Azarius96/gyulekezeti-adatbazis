@@ -454,9 +454,7 @@ function Koltozesek({ gyulekezetId, showGyulekezetNev }: { gyulekezetId: string;
         <span className="badge">{items.length === 0 ? "Nincs bejegyzés" : `${items.length} bejegyzés összesen`}</span>
       </div>
       <p style={{ color: "var(--color-text-muted)", margin: 0, fontSize: "var(--font-size-sm)" }}>
-        Új bejegyzés a személy saját adatlapjáról indítható ("Elköltözés / átiratkozás / kiiratkozás" gomb). Aki elköltözött,
-        átiratkozott másik egyházhoz vagy kiiratkozott, itt található - nem a papírkosárban -, és nem szerepel a statisztikában,
-        sem a tartozók között. A bejegyzés törlése visszaállítja őket aktív tagnak.
+        Új bejegyzés a személy adatlapján indítható. Az itt szereplők nincsenek a statisztikában és a tartozók között; a törlés visszateszi őket a tagok közé.
       </p>
       {error && <p style={{ color: "var(--color-danger)" }}>{error}</p>}
       {loading && <PageLoader compact />}
@@ -512,7 +510,7 @@ function KoltozesRow({
   return (
     <div className="stack" style={{ gap: 6, padding: "12px 16px", borderRadius: "var(--radius-sm)", background: "var(--color-surface-alt)" }}>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-        <span style={{ minWidth: 0, flex: 1 }}>
+        <span style={{ minWidth: 0, flex: "1 1 240px" }}>
           <Link to={`/szemelyek/${item.personId}`} style={{ fontWeight: 700 }}>
             {szemelyNev(item.person)}
           </Link>

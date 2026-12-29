@@ -118,6 +118,43 @@ export function leltarVagyonleltar(targyak: LeltarAdat[], evKezdet: string, datu
   });
 }
 
+/** A vagyonleltári jelentés sorai (a Leltár-munkafüzet lapjai szerint). */
+export type JelentesFaj = "FOLD" | "ALAPESZKOZ" | "CSEKELY" | "KONYV" | "KEGYSZER" | "KARPOTLASI" | "BIZOMANYI";
+
+export const JELENTES_FAJOK: JelentesFaj[] = ["FOLD", "ALAPESZKOZ", "CSEKELY", "KONYV", "KEGYSZER", "KARPOTLASI", "BIZOMANYI"];
+
+/**
+ * Melyik sorba tartozik a tárgy. Az alkalmazásban három csoport van, a jelentés ennél részletesebb: az Excelből betöltött
+ * tételeknél az azonosító őrzi a forráslapot (…-lt-T-…: telkek, A: alapeszközök, G: kegyszerek, K: könyvek, R: kárpótlási
+ * jegyek, B: bizományi), a kézzel felvetteknél a csoport és (ingatlannál) a megnevezés dönt.
+ */
+export function jelentesFaj(t: Pick<LeltarAdat, "id" | "csoport" | "megnevezes">): JelentesFaj {
+  if (t.csoport === "KIS_ERTEKU") return "CSEKELY";
+  const lap = /^xl-.+-lt-([TAGKCRB])-\d+$/.exec(t.id)?.[1];
+  if (lap === "G") return "KEGYSZER";
+  if (lap === "K") return "KONYV";
+  if (lap === "R") return "KARPOTLASI";
+  if (lap === "B") return "BIZOMANYI";
+  if (lap === "T") return "FOLD";
+  if (lap === "A") return "ALAPESZKOZ";
+  if (t.csoport === "INGATLAN" && /(föld|telek|erdő|temető|udvar|kert|szántó|legelő|kaszáló|szőlő)/i.test(t.megnevezes)) return "FOLD";
+  return "ALAPESZKOZ";
+}
+
+/** A vagyonleltári jelentés leltári sorai: a három csoport összege helyett jelentés-soronként. */
+export function leltarJelentesSorok(targyak: LeltarAdat[], evKezdet: string, datumig: string): Record<JelentesFaj, LeltarVagyonSor> {
+  const ki = {} as Record<JelentesFaj, LeltarVagyonSor>;
+  for (const faj of JELENTES_FAJOK) {
+    const resz = leltarVagyonleltar(targyak.filter((t) => jelentesFaj(t) === faj), evKezdet, datumig);
+    ki[faj] = resz.reduce((o, s) => ({
+      targycsoport: faj,
+      elozoEgyenlegBani: o.elozoEgyenlegBani + s.elozoEgyenlegBani, bevetelBani: o.bevetelBani + s.bevetelBani,
+      kiadasBani: o.kiadasBani + s.kiadasBani, egyenlegBani: o.egyenlegBani + s.egyenlegBani,
+    }), { targycsoport: faj, elozoEgyenlegBani: 0, bevetelBani: 0, kiadasBani: 0, egyenlegBani: 0 });
+  }
+  return ki;
+}
+
 /** CSV-cella: idézőjelezés, és a táblázatkezelőben képletnek értelmezhető kezdet (=, +, -, @) hatástalanítása. */
 function csvSzoveg(v: string | null): string {
   let s = v ?? "";

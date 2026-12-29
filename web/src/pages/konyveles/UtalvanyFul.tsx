@@ -242,7 +242,7 @@ export function UtalvanyFul({ gyulekezetId, gyulekezetNev, ev, szerkeszthet }: {
 
       <SzakaszFej
         cim={`${c.sok} ${ev}`}
-        leiras="Évente és típusonként újrakezdődő számozás; a dátum az évbe essen, az összeg legfeljebb 999 999 lej. A kifelejtett utalvány bármikor, a dátumától függetlenül pótolható (a sorszámot a felvitel sorrendje adja). Nem törölhető, csak sztornózható."
+        leiras="Évente és típusonként számoz. Utólag pótolható, törölni nem lehet, csak sztornózni."
       >
         <KisStat cim="Összesen (sztornó nélkül)" ertek={`${lej(osszesen)} lej`} />
         <KisStat cim="Következő sorszám" ertek={adat?.kovetkezo[tipus] ?? 1} nagy />

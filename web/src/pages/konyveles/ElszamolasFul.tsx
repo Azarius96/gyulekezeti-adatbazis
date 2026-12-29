@@ -253,7 +253,7 @@ export function ElszamolasFul({ gyulekezetId, gyulekezetNev, ev, szerkeszthet }:
     <div className="stack">
       <SzakaszFej
         cim={`Elszámolások ${ev}`}
-        leiras="Egy elszámolás = egy személy (név) kapott előlege és az általa bemutatott iratok. A különbözetet a rendszer számolja (kifizetni, ha a költség több az előlegnél; különben visszafizetni). A kifelejtett irat utólag, a dátumától függetlenül pótolható; az elszámolás nem törölhető, csak sztornózható."
+        leiras="Egy személy előlege és iratai; a különbözetet a program számolja. Utólag pótolható, törölni nem lehet, csak sztornózni."
       >
         <KisStat cim="Következő sorszám" ertek={`${adat?.kovetkezo ?? 1}/${ev}`} nagy />
       </SzakaszFej>

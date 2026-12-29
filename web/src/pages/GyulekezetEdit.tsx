@@ -594,9 +594,7 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
         }
       >
         <p style={{ color: "var(--color-text-muted)", margin: 0 }}>
-          Korsávok és a hozzájuk tartozó éves összeg (0 lej = mentesség), évjáratonként csoportosítva - minden
-          évjárat attól az évtől érvényes, amíg egy újabbat fel nem vesz. Amelyik korra egy évjáratban nincs sáv
-          megadva, azt a rendszer mentesnek tekinti.
+          Korsávonként az éves összeg (0 = mentes). Egy évjárat a következőig érvényes; a hiányzó kor mentes.
         </p>
         {beallitasokHiba && <p style={{ margin: 0, color: "var(--color-danger)" }}>A díjszabás nem tölthető be.</p>}
         {!beallitasokHiba && duesConfigs.length === 0 && <p style={{ margin: 0 }}>Még nincs beállítva díjszabás.</p>}

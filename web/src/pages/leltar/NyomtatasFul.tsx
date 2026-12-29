@@ -4,7 +4,7 @@ import { datumRo, hibaSzoveg, Kartya, NyomtatGomb } from "../../lib/gyulEv";
 import { Uzenet } from "../../components/ui/Modul";
 import { hatarozatok, KIS_ERTEK_HATAR, type LeltarValasz } from "./common";
 import {
-  alapeszkozLapok, leltarKonyv, leltarSzamRegiszter, leltariv, selejtezesiJegyzokonyv, vagyonleltarJelentes,
+  alapeszkozLapok, leltarKonyv, leltarSzamRegiszter, leltariv, registruInventar, selejtezesiJegyzokonyv, toroltFelvettLista, vagyonleltarJelentes,
   type LeltarivAdat, type VagyonleltarAdat,
 } from "./nyomtatvanyok";
 import { maiNap } from "../../lib/datum";
@@ -22,6 +22,7 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, adat }: { gyulek
   const [hiba, setHiba] = useState<string | null>(null);
   const [eszkozId, setEszkozId] = useState("");
   const [hasznalatiEv, setHasznalatiEv] = useState("");
+  const [fajta, setFajta] = useState<"torolt" | "felvett">("torolt");
   // alapeszköz: a kis értékhatár feletti, még meglévő tárgy
   const alapeszkozok = adat.targyak.filter((t) => t.csoport !== "KIS_ERTEKU" && t.egysegErtek >= KIS_ERTEK_HATAR && t.maradek > 0).sort((a, b) => a.leltariSzam - b.leltariSzam);
   const lista = hatarozatok(adat.targyak);
@@ -41,7 +42,7 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, adat }: { gyulek
   return (
     <div className="stack">
       <div className="kv-nyomtat-racs">
-        <Kartya cim="Leltárív / Lista de inventariere" leiras="Az évi leltározás íve a választott napon meglévő tárgyakról (az addig selejtezettek nélkül), tárgycsoportonként, bizottsági aláírásokkal.">
+        <Kartya cim="Leltárív / Lista de inventariere" leiras="Az évi leltározás íve a választott napon meglévő tárgyakról (az addig selejtezettek nélkül), tárgycsoportonként külön, átvitellel és bizottsági aláírássorokkal (fekvő lap, mint az Excelben).">
           <div className="field">
             <label>Leltározás napja</label>
             <input type="date" value={datum} onChange={(e) => e.target.value && setDatum(e.target.value)} />
@@ -49,12 +50,31 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, adat }: { gyulek
           <NyomtatGomb onClick={() => lekerEsNyomtat<LeltarivAdat>(`/api/leltar/leltariv?gyulekezetId=${gyulekezetId}&datum=${datum}`, (a) => leltariv(gyulekezetNev, a))} disabled={ures} />
         </Kartya>
 
-        <Kartya cim="Vagyonleltári jelentés" leiras={`Tárgycsoportonként: előző évi egyenleg, bevétel, kiadás, egyenleg (az anyagraktári készletekkel). A(z) ${ev}. évre, ${datumRo(evbenVan ? datum : alapDatum(ev))} állapot szerint.`}>
+        <Kartya cim="Vagyonleltári jelentés" leiras={`Az Excel jelentése: leltári értékek soronként, anyagraktár, pénztár és bank, tartozások, kinnlevőségek, összvagyon, a bizottság és az esperesi hivatal aláírássoraival. A(z) ${ev}. évre, ${datumRo(evbenVan ? datum : alapDatum(ev))} állapot szerint.`}>
           <NyomtatGomb
             onClick={() =>
               lekerEsNyomtat<VagyonleltarAdat>(`/api/leltar/vagyonleltar?gyulekezetId=${gyulekezetId}&ev=${ev}&datum=${evbenVan ? datum : alapDatum(ev)}`, (a) => vagyonleltarJelentes(gyulekezetNev, a))
             }
           />
+        </Kartya>
+
+        <Kartya cim="Registru inventar" leiras="Összesítő a leltározott elemekről, a pénztár és a bankszámlák egyenlegével, követelésekkel és adósságokkal (a fenti vagyonleltári napra).">
+          <NyomtatGomb
+            onClick={() =>
+              lekerEsNyomtat<VagyonleltarAdat>(`/api/leltar/vagyonleltar?gyulekezetId=${gyulekezetId}&ev=${ev}&datum=${evbenVan ? datum : alapDatum(ev)}`, (a) => registruInventar(gyulekezetNev, a))
+            }
+          />
+        </Kartya>
+
+        <Kartya cim="Törölt / felvett tárgyak listája" leiras={`A(z) ${ev}. évben a leltárból törölt (selejtezett), illetve a leltárba felvett tárgyak, bizottsági aláírássorokkal.`}>
+          <div className="field" style={{ minWidth: "min(220px, 100%)" }}>
+            <label>Lista</label>
+            <select value={fajta} onChange={(e) => setFajta(e.target.value as "torolt" | "felvett")}>
+              <option value="torolt">Leltárból törölt tárgyak</option>
+              <option value="felvett">Leltárba felvett tárgyak</option>
+            </select>
+          </div>
+          <NyomtatGomb onClick={() => toroltFelvettLista(gyulekezetNev, adat.targyak, fajta, `${ev}-01-01`, `${ev}-12-31`)} disabled={ures} />
         </Kartya>
 
         <Kartya cim="Leltárkönyv" leiras="Minden leltári tárgy tárgycsoportonként, a selejtezések határozatával; számozott lapok, hitelesítő záradék.">
@@ -66,7 +86,7 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, adat }: { gyulek
         </Kartya>
 
         <Kartya cim="Alapeszköz nyilvántartási lap (Fişa mijlocului fix)" leiras={`Tárgyanként egy lap a ${KIS_ERTEK_HATAR} lej vagy annál nagyobb egységértékű tárgyakról; a pénzügyi vizsgálatkor be kell mutatni.`}>
-          <div className="field" style={{ minWidth: 220 }}>
+          <div className="field" style={{ minWidth: "min(220px, 100%)" }}>
             <label>Tárgy</label>
             <select value={eszkozId} onChange={(e) => setEszkozId(e.target.value)}>
               <option value="">Minden alapeszköz ({alapeszkozok.length} lap)</option>
@@ -89,7 +109,7 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, adat }: { gyulek
         </Kartya>
 
         <Kartya cim="Selejtezési jegyzőkönyv" leiras="Egy presbiteri határozathoz tartozó selejtezett tárgyak, aláírássorokkal.">
-          <div className="field" style={{ minWidth: 220 }}>
+          <div className="field" style={{ minWidth: "min(220px, 100%)" }}>
             <label>Határozat</label>
             <select value={hatarozatKulcs} onChange={(e) => setHatarozatKulcs(e.target.value)}>
               <option value="">— válassz —</option>
