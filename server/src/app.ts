@@ -46,11 +46,15 @@ import { publicRoutes } from "./modules/public.routes.js";
 import { nyomtatasRoutes } from "./modules/nyomtatas.routes.js";
 import { withRequestContext } from "./lib/requestContext.js";
 import { altalanosHibakezelo } from "./lib/hibakezelo.js";
+import { megbizhatoProxy, proxyKliensIp } from "./lib/kliensIp.js";
 
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS ?? "http://localhost:5173").split(",");
 
 export async function buildApp() {
-  const app = Fastify({ logger: true, trustProxy: true });
+  // A trustProxy SOHA ne legyen `true`: akkor a kliens az X-Forwarded-For fejléccel maga választaná
+  // meg a saját IP-címét, és kikerülné a rate limitet (ld. lib/kliensIp.ts).
+  const app = Fastify({ logger: true, trustProxy: megbizhatoProxy });
+  const proxyTitok = process.env.PROXY_SECRET;
 
   // Váratlan hibánál a kliens csak általános üzenetet kap (részletek csak a szerver naplójában, ld. lib/hibakezelo.ts)
   app.setErrorHandler(altalanosHibakezelo);
@@ -60,6 +64,11 @@ export async function buildApp() {
   // kell lennie, mielőtt bármelyik más (pl. auth) hook lefutna.
   app.addHook("onRequest", (_req, _reply, done) => {
     withRequestContext(done);
+  });
+  // A rate limit hookja előtt kell lefutnia.
+  app.addHook("onRequest", (req, _reply, done) => {
+    proxyKliensIp(req.raw.headers, proxyTitok);
+    done();
   });
 
   await app.register(helmet, {
