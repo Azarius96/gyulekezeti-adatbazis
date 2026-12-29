@@ -171,8 +171,8 @@ const tetelAlap = {
   tetelKod: z.string().min(1).nullish(),
   iratszam: z.string().trim().max(60).nullish(),
   iratTipus: z.string().trim().max(40).nullish(),
-  nev: z.string().trim().max(200).nullish(),
-  megjegyzes: z.string().trim().max(500).nullish(),
+  nev: z.string().trim().max(2000).nullish(),
+  megjegyzes: z.string().trim().max(2000).nullish(),
   magyarazat: z.string().trim().max(300).nullish(),
 };
 
@@ -632,7 +632,7 @@ export async function konyvelesRoutes(app: FastifyInstance) {
         osszeg: z.number().positive().max(1_000_000_000),
         iratszam: z.string().trim().max(60).nullish(),
         iratTipus: z.string().trim().max(40).nullish(),
-        megjegyzes: z.string().trim().max(500).nullish(),
+        megjegyzes: z.string().trim().max(2000).nullish(),
       })
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });

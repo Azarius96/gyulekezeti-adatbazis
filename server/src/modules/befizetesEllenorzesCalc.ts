@@ -1,9 +1,8 @@
 /**
  * KETTŐS KÖNYVELÉS ELLENI VÉDELEM - tiszta (adatbázis nélküli) szabályok.
- * Elv: a befizetés a személynél mindig rögzül (semmi nem akadályozza a felhasználót); a könyvelésbe viszont csak akkor kerül,
- * ha biztosan nincs még benne. Kétes esetben nem könyvelünk, hanem egy kattintásos kérdés marad.
+ * A befizetési űrlapon beírt összeg mindig a könyvbe kerül (kivéve, ha a beírt nyugtaszámmal már benne van);
+ * a Könyvelésben kézzel felvitt tételnél a `keziUgyanaz` jelzi a lehetséges kettőzést.
  */
-import type { NyugtaTetelTipus } from "./nyugtaCalc.js";
 
 export interface Ellenorzes {
   /** FEDEZETT: biztosan szerepel már a könyvben. ELLENORZENDO: lehet, hogy szerepel - a felhasználó dönt. */
@@ -42,53 +41,7 @@ export interface KonyvSor {
   maradekBani: number;
 }
 
-export interface Vizsgalando {
-  tipus: NyugtaTetelTipus;
-  bani: number;
-  datum: string;
-  ma: string;
-  ev: number | null;
-  nev: string;
-  /** A háztartás többi tagja (a könyvben gyakran a családfő neve áll). */
-  rokonok: string[];
-  konyvSorok: KonyvSor[];
-  /** A személynél már rögzített ugyanilyen befizetés napja (ha van). */
-  korabbi: string | null;
-  /** A könyvelés első éve a gyülekezetben (null: még üres a könyv). */
-  elsoEv: number | null;
-}
-
-const lej = (bani: number) => (bani / 100).toLocaleString("hu-HU");
 const napKulonbseg = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
-const sorLeiras = (s: KonyvSor) => `${s.iratszam ? `${s.iratszam}. szám, ` : ""}${s.datum}, ${lej(s.osszegBani)} lej${s.nev ? `, ${s.nev.split(",")[0]}` : ""}`;
-
-/** A járulék / tartozás egész évre, a többi (ismétlődő) befizetés csak a közeli napokra vethető össze a könyvvel. */
-const KOZELI_NAPOK = 14;
-
-export function ellenorzes(v: Vizsgalando): Ellenorzes | null {
-  const eves = v.tipus === "JARULEK" || v.tipus === "NYITO";
-  const sorok = v.konyvSorok
-    .filter((s) => s.maradekBani > 0 && (eves || napKulonbseg(s.datum, v.datum) <= KOZELI_NAPOK))
-    .sort((a, b) => napKulonbseg(a.datum, v.datum) - napKulonbseg(b.datum, v.datum));
-
-  const pontos = sorok.find((s) => s.maradekBani === v.bani && nevEgyezik(s.nev, v.nev));
-  if (pontos) {
-    // az adomány jogosan ismétlődhet, ezért ott kérdezünk
-    return { allapot: v.tipus === "ADOMANY" ? "ELLENORZENDO" : "FEDEZETT", fedezoId: pontos.id, ok: `Már szerepel a könyvben: ${sorLeiras(pontos)}` };
-  }
-  if (v.korabbi) return { allapot: "ELLENORZENDO", fedezoId: null, ok: `Ugyanez már rögzítve van ennél a személynél (${v.korabbi})` };
-  if (eves) {
-    const reszben = sorok.find((s) => s.maradekBani > v.bani && nevEgyezik(s.nev, v.nev));
-    if (reszben) return { allapot: "ELLENORZENDO", fedezoId: reszben.id, ok: `Lehet, hogy egy nagyobb tétel része: ${sorLeiras(reszben)}` };
-    const rokon = sorok.find((s) => s.maradekBani === v.bani && v.rokonok.some((r) => nevEgyezik(s.nev, r)));
-    if (rokon) return { allapot: "ELLENORZENDO", fedezoId: rokon.id, ok: `Lehet, hogy a családtag neve alatt már be van írva: ${sorLeiras(rokon)}` };
-  }
-  if (v.tipus === "JARULEK" && v.ev !== null && v.elsoEv !== null && v.ev < v.elsoEv) {
-    return { allapot: "ELLENORZENDO", fedezoId: null, ok: `${v.ev}. évi járulék: a könyvelés ${v.elsoEv}-től indul. Csak akkor könyveld, ha a pénz most érkezett` };
-  }
-  if (v.datum < v.ma) return { allapot: "ELLENORZENDO", fedezoId: null, ok: `Korábbi dátumú befizetés (${v.datum}): könyveld, ha még nincs a könyvben` };
-  return null;
-}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Fordított irány: a Könyvelésben kézzel felvitt tétel

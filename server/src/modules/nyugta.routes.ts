@@ -93,8 +93,23 @@ export async function nyugtaRoutes(app: FastifyInstance) {
     // a javasolt szám: elfogyott tömb után a következő tömb első lapja, a már használtakat átugorva
     let kovetkezo = sz ? (await tombSzerintiSzam(prisma, gyulekezetId, sz.kovetkezo)).szam : null;
     for (let i = 0; kovetkezo && i < 200 && (await hasznaltSzam(prisma as unknown as Tx, gyulekezetId, kovetkezo, null)); i++) kovetkezo = kovetkezoSzam(kovetkezo);
+    // a mai készpénzes nyugták végösszege: az űrlap mutatja, mennyi van már az adott számon
+    const ma = bukarestiNap(new Date());
+    const nyugtak = await prisma.nyugta.findMany({
+      where: { gyulekezetId, konyvelendo: true, szam: { not: null }, createdAt: { gte: new Date(Date.now() - 36 * 3_600_000) } },
+      orderBy: { createdAt: "asc" },
+    });
+    const maiak = nyugtak.filter((n) => bukarestiNap(n.createdAt) === ma);
+    const tetelek = maiak.length ? await prisma.nyugtaTetel.findMany({ where: { nyugtaId: { in: maiak.map((n) => n.id) } }, select: { nyugtaId: true, osszeg: true, nev: true } }) : [];
+    const mai = maiak.flatMap((n) => {
+      const sajat = tetelek.filter((t) => t.nyugtaId === n.id);
+      return sajat.length
+        ? [{ szam: n.szam!, osszesen: sajat.reduce((a, t) => a + baniba(t.osszeg.toString()), 0) / 100, nevek: [...new Set(sajat.map((t) => t.nev))] }]
+        : [];
+    });
     return {
       kovetkezo,
+      mai,
       szamlak: szamlak.sort((a, b) => (a.kod === "K" ? -1 : b.kod === "K" ? 1 : a.kod.localeCompare(b.kod))),
     };
   });

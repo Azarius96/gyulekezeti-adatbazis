@@ -559,11 +559,17 @@ export async function personRoutes(app: FastifyInstance) {
       });
     }
     // A szülő neve (ha nincs az adatbázisban): üres = törlés; egyébként megpróbálja összekapcsolni a névhez illő személlyel
+    // (utána a születési dátum / nem javítása is elindítja a rokoni kapcsolatok felismerését a háztartásban)
     for (const [kulcs, mezo, nem] of [["szuloApaNeve", "szuloApaNeve", "FERFI"], ["szuloAnyaNeve", "szuloAnyaNeve", "NO"]] as const) {
       const v = data[kulcs];
       if (v === undefined) continue;
       if (!v?.trim()) await prisma.person.update({ where: { id }, data: { [mezo]: null } });
       else await szulokNevbolKapcsol(id, nem === "FERFI" ? { apa: v } : { anya: v });
+    }
+    if (data.szuletesiDatum !== undefined || data.nem !== undefined) {
+      for (const t of await prisma.householdMember.findMany({ where: { personId: id, vege: null }, select: { householdId: true } })) {
+        await kapcsolatokHaztartasbol(t.householdId);
+      }
     }
 
     return person;

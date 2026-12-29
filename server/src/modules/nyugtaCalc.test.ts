@@ -54,6 +54,17 @@ test("több befizető egy nyugtán; külön nap külön sor", () => {
   assert.equal(sorok.find((s) => s.tetelKod === "102.01")!.megjegyzes, "ajándék önrész: Karácsony");
 });
 
+test("a könyvben minden befizető neve a címével áll, egy címen lakók együtt", () => {
+  const [sor] = nyugtaSorok([
+    t({ cim: "Fő utca 3" }),
+    t({ nev: "Próba Anna", cim: "Fő utca 3" }),
+    t({ nev: "Minta Béla", cim: "Alsó utca 5" }),
+    t({ nev: "Cím Nélkül" }),
+  ]);
+  assert.equal(sor.nev, "Próba Pál, Próba Anna – Fő utca 3; Minta Béla – Alsó utca 5; Cím Nélkül");
+  assert.equal(sor.bani, 20000);
+});
+
 test("a tételkódok a számadás bevételi kódjai", () => {
   assert.deepEqual(TIPUS_KOD, { JARULEK: "101.01", NYITO: "101.01", ADOMANY: "101.04", SIRHELY: "101.06", AJANDEK: "102.01" });
 });

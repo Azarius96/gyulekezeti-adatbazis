@@ -5,7 +5,7 @@ import { getAccessibleGyulekezetIds, canEditGyulekezet, isAdmin } from "../auth/
 import { requireAuth } from "../auth/plugin.js";
 import { loadDuesContext, computeMemberDuesInfo, DIJ_SZEMELY_SELECT } from "./duesCalc.js";
 import { ageOn } from "../lib/age.js";
-import { kapcsolatokHaztartasbol, hazassagokHaztartasbol } from "./family.js";
+import { kapcsolatokHaztartasbol } from "./family.js";
 import { matchesAllWords } from "../lib/search.js";
 import { csaladVallasBesorolas } from "../lib/vallasTipus.js";
 
@@ -338,7 +338,7 @@ export async function householdRoutes(app: FastifyInstance) {
     const member = await prisma.householdMember.create({
       data: { householdId: id, personId: parsed.data.personId, szerep: parsed.data.szerep },
     });
-    await hazassagokHaztartasbol(id);
+    await kapcsolatokHaztartasbol(id);
     return member;
   });
 
@@ -389,17 +389,5 @@ export async function householdRoutes(app: FastifyInstance) {
         ...(parsed.data.vallasTipusManualis !== undefined ? { vallasTipusManualis: parsed.data.vallasTipusManualis } : {}),
       },
     });
-  });
-
-  // A háztartás szerepeiből (apa/anya/gyerek) a hiányzó szülő-gyermek kapcsolatok létrehozása - meglévőt nem módosít.
-  app.post("/api/households/:id/kapcsolatok", async (req, reply) => {
-    const { id } = req.params as { id: string };
-    const household = await prisma.household.findUnique({ where: { id } });
-    if (!household) return reply.code(404).send({ error: "Nem található" });
-    const user = req.currentUser!;
-    if (!isAdmin(user) && !canEditGyulekezet(user, household.gyulekezetId)) {
-      return reply.code(403).send({ error: "Nincs jogosultság" });
-    }
-    return kapcsolatokHaztartasbol(id);
   });
 }

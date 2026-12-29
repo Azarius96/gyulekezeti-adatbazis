@@ -42,6 +42,8 @@ export interface KonyvelendoTetel {
   ev: number | null;
   nev: string;
   leiras: string | null;
+  /** A befizető lakcíme - a könyvben a neve mellett áll. */
+  cim?: string | null;
 }
 
 export interface NyugtaSor {
@@ -81,6 +83,15 @@ export function nyugtaSorok(tetelek: KonyvelendoTetel[]): NyugtaSor[] {
     .map(([kulcs, lista]) => {
       const [tetelKod, datum] = kulcs.split("|");
       const nevek = [...new Set(lista.map((t) => t.nev).filter(Boolean))];
+      // minden befizető a címével; az egy címen lakók egy cím alatt: "Kis Pál, Kis Éva – Fő utca 3; Nagy Béla – Alsó 5"
+      const cimSzerint = new Map<string, string[]>();
+      for (const t of lista) {
+        if (!t.nev) continue;
+        const cim = t.cim?.trim() ?? "";
+        const ottLakok = cimSzerint.get(cim) ?? [];
+        if (!ottLakok.includes(t.nev)) cimSzerint.set(cim, [...ottLakok, t.nev]);
+      }
+      const nevCimmel = [...cimSzerint].map(([cim, ott]) => (cim ? `${ott.join(", ")} – ${cim}` : ott.join(", "))).join("; ");
       // befizetőnként és megnevezésenként összevonva, az évekkel felsorolva
       const reszek = new Map<string, { nev: string; cim: string; evek: Set<number> }>();
       for (const t of lista) {
@@ -93,6 +104,6 @@ export function nyugtaSorok(tetelek: KonyvelendoTetel[]): NyugtaSor[] {
       const megjegyzes = [...reszek.values()]
         .map((r) => `${nevek.length > 1 && r.nev ? `${r.nev} – ` : ""}${r.cim}${r.evek.size ? ` ${[...r.evek].sort((a, b) => a - b).join(", ")}` : ""}`)
         .join("; ");
-      return { tetelKod, datum, bani: lista.reduce((s, t) => s + t.bani, 0), nev: rovidit(nevek.join(", "), 200), megjegyzes: rovidit(megjegyzes, 500) };
+      return { tetelKod, datum, bani: lista.reduce((s, t) => s + t.bani, 0), nev: rovidit(nevCimmel, 2000), megjegyzes: rovidit(megjegyzes, 2000) };
     });
 }

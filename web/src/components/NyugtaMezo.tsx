@@ -1,3 +1,4 @@
+import { fmtLej } from "../context/PaymentSessionContext";
 import type { Nyugta } from "../lib/nyugtaValasztas";
 
 /** Nyugtaszám és a pénz helye - minden befizetési űrlapon ugyanígy. */
@@ -29,7 +30,13 @@ export function NyugtaMezo({ nyugta }: { nyugta: Nyugta }) {
       {nyugta.keszpenz && nyugta.elozo && nyugta.elozo !== nyugta.szam && (
         <button type="button" className="btn btn-secondary btn-sm" title="Ugyanarra a nyugtára, mint az előző" onClick={() => nyugta.setSzam(nyugta.elozo)}>
           ↶ {nyugta.elozo}
+          {nyugta.elozoNyugta ? ` · ${fmtLej(nyugta.elozoNyugta.osszesen)}` : ""}
         </button>
+      )}
+      {nyugta.rajta && (
+        <span className="nyugta-rajta">
+          Ezen a nyugtán már: <strong>{fmtLej(nyugta.rajta.osszesen)}</strong> ({nyugta.rajta.nevek.join(", ")})
+        </span>
       )}
       {nyugta.hiba && <span className="nyugta-hiba">{nyugta.hiba}</span>}
     </span>

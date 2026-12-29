@@ -1,7 +1,7 @@
 import { prisma, TORLOTTEKKEL } from "../lib/prisma.js";
 import { BANK_TIPUS, NYUGTA_TIPUS, NYUGTA_TIPUSOK, nyugtaIratTipus } from "../lib/iratTipus.js";
 import { SOROS_TRANZAKCIO, sorbanAllit } from "../lib/sorbanAllit.js";
-import { befizetesEllenorzes, konyvSorokMaradekkal } from "./befizetesEllenorzes.js";
+import { konyvSorokMaradekkal } from "./befizetesEllenorzes.js";
 import type { Ellenorzes } from "./befizetesEllenorzesCalc.js";
 import { baniba, ervenyesKonyvelesiNap, lejSzoveg } from "./konyvelesCalc.js";
 import { bukarestiNap, ervenyesNyugtaszam, kovetkezoSzam, NYUGTASZAM_HIBA, nyugtaSorok, TIPUS_KOD, type NyugtaTetelTipus } from "./nyugtaCalc.js";
@@ -40,7 +40,7 @@ export interface Rogzites {
   nyugta: NyugtaInfo | null;
   /** A befizetés nyilvántartásának azonosítója (NyugtaTetel). */
   tetelId: string | null;
-  /** Nem (még egyszer) könyveltük: már benne van a könyvben, vagy a felhasználó döntésére vár. */
+  /** Nem könyveltük még egyszer: a beírt nyugtaszámmal már benne van a könyvben. */
   ellenorzes: (Ellenorzes & { tetelId: string }) | null;
 }
 
@@ -123,10 +123,43 @@ async function utolsoKiadott(tx: Tx, gyulekezetId: string, szam: string): Promis
 // Egyeztetés: a nyugta befizetéseiből a könyvelési sorok
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** A nyugta befizetőinek lakcíme (befizetés-azonosító -> "utca házszám"; más településnél a településsel). */
+async function befizetoCimek(tx: Tx, gyulekezetId: string, tetelek: { id: string; tipus: string; hivatkozasId: string }[]): Promise<Map<string, string>> {
+  const idk = (tipus: NyugtaTetelTipus) => tetelek.filter((t) => t.tipus === tipus).map((t) => t.hivatkozasId);
+  const szemely = new Map<string, string>(); // hivatkozás -> személy
+  if (idk("JARULEK").length) for (const p of await tx.duesPayment.findMany({ where: { id: { in: idk("JARULEK") } }, select: { id: true, personId: true } })) szemely.set(p.id, p.personId);
+  if (idk("ADOMANY").length) for (const d of await tx.donation.findMany({ where: { id: { in: idk("ADOMANY") } }, select: { id: true, personId: true } })) szemely.set(d.id, d.personId);
+  if (idk("AJANDEK").length) for (const g of await tx.giftRecipient.findMany({ where: { id: { in: idk("AJANDEK") } }, select: { id: true, personId: true } })) szemely.set(g.id, g.personId);
+  if (idk("SIRHELY").length) {
+    for (const s of await tx.gravePurchase.findMany({ where: { id: { in: idk("SIRHELY") } }, select: { id: true, megvaltoPersonId: true } })) {
+      if (s.megvaltoPersonId) szemely.set(s.id, s.megvaltoPersonId);
+    }
+  }
+  for (const id of idk("NYITO")) szemely.set(id, id);
+  if (!szemely.size) return new Map();
+
+  const [tagsagok, gyulekezet] = await Promise.all([
+    tx.householdMember.findMany({ where: { personId: { in: [...szemely.values()] }, vege: null }, include: { household: { include: { address: true } } }, orderBy: { kezdete: "asc" } }),
+    tx.gyulekezet.findUnique({ where: { id: gyulekezetId }, select: { telepulesHu: true } }),
+  ]);
+  const cimek = new Map(
+    tagsagok.map((m) => {
+      const a = m.household.address;
+      const utca = [`${a.utca} ${a.hazszam}`.trim(), a.emeletAjto].filter(Boolean).join(", ");
+      const telepules = a.telepules.trim();
+      // a saját településen elég az utca; utcanév nélküli falunál az utca helyén már a falu neve áll
+      const sajat = telepules === gyulekezet?.telepulesHu?.trim() || telepules === a.utca.trim();
+      return [m.personId, sajat ? utca : `${telepules}, ${utca}`] as const;
+    }),
+  );
+  return new Map(tetelek.flatMap((t) => (cimek.has(szemely.get(t.hivatkozasId) ?? "") ? [[t.id, cimek.get(szemely.get(t.hivatkozasId)!)!] as const] : [])));
+}
+
 export async function egyeztet(tx: Tx, nyugtaId: string): Promise<void> {
   const ny = await tx.nyugta.findUnique({ where: { id: nyugtaId }, include: { szamla: true } });
   if (!ny) return;
-  const tetelek = ny.konyvelendo ? await tx.nyugtaTetel.findMany({ where: { nyugtaId } }) : [];
+  const tetelek = ny.konyvelendo ? await tx.nyugtaTetel.findMany({ where: { nyugtaId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }) : [];
+  const cimek = await befizetoCimek(tx, ny.gyulekezetId, tetelek);
   const kellenek = nyugtaSorok(
     tetelek.map((t) => ({
       tipus: t.tipus as NyugtaTetelTipus,
@@ -135,6 +168,7 @@ export async function egyeztet(tx: Tx, nyugtaId: string): Promise<void> {
       ev: t.ev,
       nev: t.nev,
       leiras: t.leiras,
+      cim: cimek.get(t.id) ?? null,
     })),
   ).filter((s) => s.bani > 0);
   const meglevok = await tx.konyvelesiTetel.findMany({ where: { nyugtaId, ...TORLOTTEKKEL }, orderBy: [{ createdAt: "asc" }] });
@@ -400,9 +434,9 @@ export async function befizetesRogzit(tx: Tx, b: UjBefizetes): Promise<Rogzites>
   if (!ervenyesKonyvelesiNap(nap)) throw new NyugtaHiba("Érvénytelen befizetési dátum");
 
   const beirt = b.nyugtaszam?.trim() || null;
-  const gond =
-    (beirt ? await szamSzerintFedezve(tx, b.gyulekezetId, beirt, b.tipus, bani, nap) : null) ??
-    (await befizetesEllenorzes(tx, { gyulekezetId: b.gyulekezetId, tipus: b.tipus, hivatkozasId: b.hivatkozasId, bani, datum: nap, ev: b.ev ?? null, nev: b.nev }));
+  // Minden beírt összeg a könyvbe kerül, rákérdezés nélkül. Egyetlen kivétel: a beírt számú nyugta ezzel az összeggel
+  // már szerepel a könyvben (kézzel felvitt / betöltött sor) - azt nem írjuk be még egyszer.
+  const gond = beirt ? await szamSzerintFedezve(tx, b.gyulekezetId, beirt, b.tipus, bani, nap) : null;
   const ny = gond ? null : await celNyugta(tx, b.gyulekezetId, b.munkamenet, b);
   const tetel = await tx.nyugtaTetel.create({
     data: {

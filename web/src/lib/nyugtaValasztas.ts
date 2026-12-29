@@ -5,6 +5,8 @@ import type { NyugtaKeres } from "../context/PaymentSessionContext";
 
 export interface NyugtaAllapot {
   kovetkezo: string | null;
+  /** A mai készpénzes nyugták: szám, végösszeg, befizetők. */
+  mai: { szam: string; osszesen: number; nevek: string[] }[];
   szamlak: { id: string; kod: string; nev: string; tipus: "KASSZA" | "BANK" }[];
 }
 
@@ -57,6 +59,9 @@ export function useNyugta(gyulekezetId: string) {
   const szam = beirt ?? allapot?.kovetkezo ?? "";
   const bank = cel !== "" && cel !== "nem" && allapot?.szamlak.find((s) => s.id === cel)?.tipus === "BANK";
   const keszpenz = cel !== "nem" && !bank;
+  const mai = allapot?.mai ?? [];
+  const nyugtaSzerint = (n: string | null) => (n ? mai.find((m) => m.szam === n.trim()) ?? null : null);
+  const elozo = utolsoSzam.get(gyulekezetId) ?? mai[mai.length - 1]?.szam ?? null;
   return {
     szam,
     setSzam: setSzam as (v: string | null) => void,
@@ -65,7 +70,10 @@ export function useNyugta(gyulekezetId: string) {
     allapot,
     keszpenz,
     /** Az ugyanazon a lapon legutóbb használt szám (egy kattintással ugyanarra a nyugtára). */
-    elozo: utolsoSzam.get(gyulekezetId) ?? null,
+    elozo,
+    elozoNyugta: nyugtaSzerint(elozo),
+    /** Ami a beírt számú mai nyugtán már rajta van. */
+    rajta: keszpenz ? nyugtaSzerint(szam) : null,
     hiba: keszpenz && szam.trim() !== "" && !/\d$/.test(szam.trim()) ? "A nyugtaszám számjegyre végződjön" : null,
     keres(): NyugtaKeres {
       if (cel === "nem") return { konyvelendo: false };

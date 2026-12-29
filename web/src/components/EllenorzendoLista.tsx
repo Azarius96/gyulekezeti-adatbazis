@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { fmtLej, usePaymentSession, type NyugtaInfo, type NyugtaKeres } from "../context/PaymentSessionContext";
+import { fmtLej, usePaymentSession, type NyugtaInfo } from "../context/PaymentSessionContext";
 
 interface Ellenorzendo {
   id: string;
@@ -22,20 +22,10 @@ const torlesUt = (t: Ellenorzendo) =>
 
 /**
  * Befizetések, amelyeket a program nem írt be (még egyszer) a könyvelésbe: a személynél rögzítve vannak, semmi sem vész el.
- * A biztosan meglévők csak tájékoztatnak; a kétesekről egy kattintással lehet dönteni. `nyugta`: a mentéskor megadott nyugtaszám, hogy a döntés után is az legyen.
+ * A biztosan meglévők csak tájékoztatnak; a kétesekről egy kattintással lehet dönteni.
  */
-export function EllenorzendoLista({
-  gyulekezetId,
-  csakIdk,
-  nyugta,
-  onDontes,
-}: {
-  gyulekezetId: string;
-  csakIdk?: string[];
-  nyugta?: NyugtaKeres;
-  onDontes?: (hivatkozasId: string, nyugta: NyugtaInfo | null) => void;
-}) {
-  const { version, frissit, removeBefizetes } = usePaymentSession();
+export function EllenorzendoLista({ gyulekezetId }: { gyulekezetId: string }) {
+  const { version, frissit } = usePaymentSession();
   const [tetelek, setTetelek] = useState<Ellenorzendo[]>([]);
   const [hiba, setHiba] = useState<string | null>(null);
   const [folyamatban, setFolyamatban] = useState<string | null>(null);
@@ -65,25 +55,23 @@ export function EllenorzendoLista({
     }
   }
 
-  const lathato = tetelek.filter((t) => !csakIdk || csakIdk.includes(t.hivatkozasId) || csakIdk.includes(t.id));
+  const lathato = tetelek;
   if (lathato.length === 0) return null;
   const dontendo = lathato.filter((t) => t.dontendo);
   // a tennivalók mindig látszanak; a csak tájékoztató sorok kérésre
-  const sorok = mind || csakIdk ? lathato : dontendo;
+  const sorok = mind ? lathato : dontendo;
   const tajekoztato = lathato.length - dontendo.length;
 
   return (
     <div className="ellenorzendo" role="region" aria-label="Kettős könyvelés elleni ellenőrzés">
-      {!csakIdk && (
-        <div className="ellenorzendo-fej">
-          <strong>{dontendo.length ? `${dontendo.length} befizetés vár döntésre` : "Kettőzés ellen ellenőrizve"}</strong>
-          {tajekoztato > 0 && (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMind((v) => !v)}>
-              {mind ? "Elrejtés" : `${tajekoztato} már a könyvben volt`}
-            </button>
-          )}
-        </div>
-      )}
+      <div className="ellenorzendo-fej">
+        <strong>{dontendo.length ? `${dontendo.length} befizetés vár döntésre` : "Kettőzés ellen ellenőrizve"}</strong>
+        {tajekoztato > 0 && (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMind((v) => !v)}>
+            {mind ? "Elrejtés" : `${tajekoztato} már a könyvben volt`}
+          </button>
+        )}
+      </div>
       {sorok.map((t) => {
         const torles = t.szemelynelKetszer ? torlesUt(t) : null;
         return (
@@ -96,7 +84,7 @@ export function EllenorzendoLista({
               </div>
             </div>
             <div className="ellenorzendo-gombok">
-              <button type="button" className="btn btn-sm" disabled={folyamatban === t.id} onClick={() => void tesz(t, async () => onDontes?.(t.hivatkozasId, (await api.post<{ nyugta: NyugtaInfo | null }>(`/api/nyugtak/ellenorzendo/${t.id}/konyvel`, nyugta ?? {})).nyugta))}>
+              <button type="button" className="btn btn-sm" disabled={folyamatban === t.id} onClick={() => void tesz(t, () => api.post<{ nyugta: NyugtaInfo | null }>(`/api/nyugtak/ellenorzendo/${t.id}/konyvel`, {}))}>
                 Új pénz, könyveld
               </button>
               {t.dontendo &&
@@ -106,17 +94,13 @@ export function EllenorzendoLista({
                     className="btn btn-secondary btn-sm"
                     disabled={folyamatban === t.id}
                     onClick={() =>
-                      void tesz(t, async () => {
-                        await api.delete(torles);
-                        onDontes?.(t.hivatkozasId, null);
-                        removeBefizetes(t.tipus === "NYITO" ? t.id : t.hivatkozasId);
-                      })
+                      void tesz(t, () => api.delete(torles))
                     }
                   >
                     Kétszer írtam be, töröld
                   </button>
                 ) : (
-                  <button type="button" className="btn btn-secondary btn-sm" disabled={folyamatban === t.id} onClick={() => void tesz(t, async () => { await api.post(`/api/nyugtak/ellenorzendo/${t.id}/ugyanaz`, {}); onDontes?.(t.hivatkozasId, null); })}>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={folyamatban === t.id} onClick={() => void tesz(t, () => api.post(`/api/nyugtak/ellenorzendo/${t.id}/ugyanaz`, {}))}>
                     Ugyanaz, nem kell
                   </button>
                 ))}

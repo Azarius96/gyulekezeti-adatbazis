@@ -1314,7 +1314,7 @@ function PayOffOpeningDebtForm({ personId, gyulekezetId, nev, osszeg, onClose }:
 
 /** A korábbi (nyitó) tartozás törlesztései; a tévesen rögzített visszavonható (a tartozás visszaáll). */
 function NyitoBefizetesek({ befizetesek, canEdit, onChanged }: { befizetesek: NonNullable<PersonDetailType["nyitoBefizetesek"]>; canEdit: boolean; onChanged: () => void }) {
-  const { removeBefizetes } = usePaymentSession();
+  const { frissit } = usePaymentSession();
   const [hiba, setHiba] = useState<string | null>(null);
   if (befizetesek.length === 0) return null;
 
@@ -1323,7 +1323,7 @@ function NyitoBefizetesek({ befizetesek, canEdit, onChanged }: { befizetesek: No
     try {
       await api.delete(`/api/nyito-befizetesek/${id}`);
       setHiba(null);
-      removeBefizetes(id);
+      frissit();
       onChanged();
     } catch (err) {
       setHiba(err instanceof Error ? err.message : "A visszavonás nem sikerült");
@@ -1384,7 +1384,7 @@ function EditablePaymentRow({
   onChanged: () => void;
   canEdit: boolean;
 }) {
-  const { frissit, removeBefizetes, atszamoz } = usePaymentSession();
+  const { frissit, atszamoz } = usePaymentSession();
   const [hiba, setHiba] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [evVal, setEvVal] = useState(String(ev));
@@ -1422,7 +1422,7 @@ function EditablePaymentRow({
   async function remove() {
     try {
       await api.delete(`${base}/${id}`);
-      removeBefizetes(id);
+      frissit();
       onChanged();
     } catch (err) {
       setHiba(err instanceof Error ? err.message : "A törlés nem sikerült");

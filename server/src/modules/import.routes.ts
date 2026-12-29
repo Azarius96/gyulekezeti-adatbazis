@@ -9,7 +9,7 @@ import {
 } from "./importExcel.js";
 import { checkDuplicate, normalizeName } from "./duplicateCheck.js";
 import { ageOn } from "../lib/age.js";
-import { applyWidowhoodCascade, endPositionsOnDeath } from "./family.js";
+import { applyWidowhoodCascade, endPositionsOnDeath, kapcsolatokHaztartasbol } from "./family.js";
 
 async function readUpload(req: any): Promise<{ buffer: Buffer; gyulekezetId: string } | null> {
   let buffer: Buffer | null = null;
@@ -242,6 +242,8 @@ export async function importRoutes(app: FastifyInstance) {
         },
       });
     }
+    // a szerepekből a rokoni kapcsolatok maguktól létrejönnek
+    for (const householdId of householdCache.values()) await kapcsolatokHaztartasbol(householdId);
 
     return { letrehozva: created.length, kihagyottDuplikatum: skippedDuplicates.length, skippedDuplicates, warnings };
   });

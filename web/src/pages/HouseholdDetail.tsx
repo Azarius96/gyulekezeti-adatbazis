@@ -108,25 +108,7 @@ export function HouseholdDetail() {
   useEffect(load, [id]);
   useReloadOnPayment(load);
 
-  // A szerepekből (apa/anya/gyerek) a hiányzó szülő-gyermek kapcsolatok létrehozása
-  const [szinkronBusy, setSzinkronBusy] = useState(false);
-  const [szinkronUzenet, setSzinkronUzenet] = useState<string | null>(null);
   const [ujTag, setUjTag] = useState(false);
-  async function kapcsolatokSzinkron() {
-    setSzinkronBusy(true);
-    setSzinkronUzenet(null);
-    try {
-      const r = await api.post<{ letrehozva: number; kihagyva: string[] }>(`/api/households/${id}/kapcsolatok`);
-      setSzinkronUzenet(
-        `${r.letrehozva} új szülő-gyermek kapcsolat létrejött${r.kihagyva.length ? `; nem biztos, ezért kihagyva (kézzel a személy lapján rögzíthető): ${r.kihagyva.join(", ")}` : ""}`
-      );
-      load();
-    } catch {
-      setSzinkronUzenet("Nem sikerült a kapcsolatok felismerése");
-    } finally {
-      setSzinkronBusy(false);
-    }
-  }
 
   if (error) return <p style={{ color: "var(--color-danger)" }}>{error}</p>;
   if (!household) return <PageLoader />;
@@ -248,10 +230,6 @@ export function HouseholdDetail() {
           <button className="btn btn-sm" onClick={() => setUjTag((v) => !v)}>
             {ujTag ? "Mégse" : "Új tag felvétele ebbe a háztartásba"}
           </button>
-          <button className="btn btn-secondary btn-sm" disabled={szinkronBusy} onClick={kapcsolatokSzinkron}>
-            {szinkronBusy ? "Felismerés..." : "Rokoni kapcsolatok felismerése a szerepekből"}
-          </button>
-          {szinkronUzenet && <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{szinkronUzenet}</span>}
         </div>
       )}
       {canEdit && ujTag && (

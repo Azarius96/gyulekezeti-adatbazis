@@ -161,7 +161,7 @@ export function CsaladiBefizetes({ gyulekezetId, tagok, kezdoId, onClose }: { gy
       })}
       <div className="csaladi-bef-lab">
         <NyugtaMezo nyugta={nyugta} />
-        <strong>Összesen: {fmtLej(osszesen)}</strong>
+        <strong>{nyugta.rajta ? `Összesen a nyugtán: ${fmtLej(nyugta.rajta.osszesen + osszesen)}` : `Összesen: ${fmtLej(osszesen)}`}</strong>
       </div>
       {hiba && <div className="nyugta-hiba">{hiba}</div>}
       <div className="csaladi-bef-gombok">

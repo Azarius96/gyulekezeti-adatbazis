@@ -296,6 +296,12 @@ const tokenEgyezik = (a: string, b: string) => a === b || (a.length >= 4 && b.le
 /** Az "egyik" lista minden eleme megvan a "masik" listában (ékezet nélkül, 4 betűs előtaggal is). */
 export const mindenMegvan = (egyik: string[], masik: string[]) => egyik.length > 0 && egyik.every((t) => masik.some((m) => tokenEgyezik(t, m)));
 
+/** Van-e közös családnév-elem (ékezet és "h" nélkül, hogy a Máté / Máthé egyezzen). */
+export const kozosCsaladnev = (a: string, b: string): boolean => {
+  const elemek = (s: string) => nevTokenek(s).map((t) => t.replace(/h/g, ""));
+  return elemek(a).some((x) => elemek(b).some((y) => tokenEgyezik(x, y)));
+};
+
 type KapcsolatJelolt = { id: string; vezeteknev: string; keresztnev: string; leanykoriNev: string | null; nem: "FERFI" | "NO"; szuletesiDatum: Date | null };
 
 function evKulonbseg(szulo: Date | null, gyerek: Date | null): number | null {
@@ -476,15 +482,17 @@ export async function kapcsolatokHaztartasbol(householdId: string): Promise<{ le
   if (szulok.length === 0 || gyerekek.length === 0) return { letrehozva: nevekbolLetrehozva, kihagyva: [] };
 
   const meglevo = await prisma.familyLink.findMany({
-    where: { parentId: { in: szulok.map((s) => s.personId) }, childId: { in: gyerekek.map((g) => g.personId) } },
-    select: { parentId: true, childId: true },
+    where: { childId: { in: gyerekek.map((g) => g.personId) } },
+    select: { parentId: true, childId: true, parent: { select: { nem: true } } },
   });
   const van = new Set(meglevo.map((l) => `${l.parentId}:${l.childId}`));
+  // gyerekenként legfeljebb egy apa és egy anya
+  const vanSzulo = new Set(meglevo.map((l) => `${l.childId}:${l.parent.nem}`));
   let letrehozva = nevekbolLetrehozva;
   const kihagyva: string[] = [];
   for (const sz of szulok) {
     for (const gy of gyerekek) {
-      if (sz.personId === gy.personId || van.has(`${sz.personId}:${gy.personId}`)) continue;
+      if (sz.personId === gy.personId || van.has(`${sz.personId}:${gy.personId}`) || vanSzulo.has(`${gy.personId}:${sz.person.nem}`)) continue;
       const szd = sz.person.szuletesiDatum;
       const gyd = gy.person.szuletesiDatum;
       const nevPar = `${sz.person.vezeteknev} ${sz.person.keresztnev} → ${gy.person.vezeteknev} ${gy.person.keresztnev}`;
@@ -498,7 +506,13 @@ export async function kapcsolatokHaztartasbol(householdId: string): Promise<{ le
         kihagyva.push(`${nevPar} (${Math.round(kulonbseg)} év korkülönbség - valószínűleg nagyszülő vagy más rokon)`);
         continue;
       }
+      // más családnevű férfi lehet nevelőapa vagy nagyapa - ilyet nem kötünk be magunktól
+      if (sz.person.nem === "FERFI" && !kozosCsaladnev(sz.person.vezeteknev, gy.person.vezeteknev)) {
+        kihagyva.push(`${nevPar} (eltérő családnév)`);
+        continue;
+      }
       await szuloKapcsolatLetrehoz(sz.personId, gy.personId);
+      vanSzulo.add(`${gy.personId}:${sz.person.nem}`);
       letrehozva++;
     }
   }

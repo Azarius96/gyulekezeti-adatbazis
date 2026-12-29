@@ -1,7 +1,8 @@
 import { Suspense, useState, useRef } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { NyugtaSav } from "./NyugtaSav";
+import { OldalsavMenu } from "./OldalsavMenu";
 import { PageLoader } from "./Loading";
 import { isAdmin, isStatsOnly, isLelkesz, canManageTovabbkepzes, ownGyulekezetIds } from "../lib/types";
 import { TopBar } from "./TopBar";
@@ -48,22 +49,8 @@ const navItems = [
   { to: "/papirkosar", label: "Papírkosár", end: false, icon: IconTrash, tone: "muted" },
 ];
 
-/**
- * A mindennapi menüpontok mindig látszanak (a látható menüben gyorsabb a tájékozódás, mint a rejtettben), a ritkábban
- * használtak a lenyitható „Több” alatt vannak. A szín a témát jelöli (személyek / pénz / iroda), ez segíti a keresést.
- */
+/** Alapbeállításban ezek látszanak mindig, a többi a „Több” alatt - a felhasználó átrendezheti (ld. OldalsavMenu). */
 const NAPI_UTAK = ["/", "/haztartasok", "/anyakonyvek", "/konyveles", "/munkanaplo", "/iktato"];
-const NAV_SZIN: Record<string, "kek" | "zold" | "sarga"> = {
-  "/haztartasok": "kek",
-  "/anyakonyvek": "kek",
-  "/temeto": "kek",
-  "/konyveles": "zold",
-  "/raktar": "zold",
-  "/leltar": "zold",
-  "/munkanaplo": "sarga",
-  "/iktato": "sarga",
-  "/dokumentumok": "sarga",
-};
 
 // Egy sima lelkésznek nem releváns (a saját gyülekezetén túlmutató szervezeti áttekintést ad) -
 // csak esperesnek/püspöknek/adminnak jelenik meg, ld. Layout() `items` összeállítását.
@@ -109,12 +96,6 @@ export function Layout() {
         // A rendszergazda a Felhasználók oldal "Lelkészek továbbképzése" fülén éri el; a lelkészértekezleti elnök és a lelkészek külön menüpontból.
         ...(!admin && (canManageTovabbkepzes(user) || isLelkesz(user)) ? [tovabbkepzesNavItem] : []),
       ];
-  // a kevés menüpontos (csak statisztika) fióknak nem kell „Több”
-  const napi = statsOnly ? items : NAPI_UTAK.map((ut) => items.find((i) => i.to === ut)).filter((i): i is (typeof items)[number] => Boolean(i));
-  const tobbiek = items.filter((i) => !napi.includes(i));
-  const { pathname } = useLocation();
-  const [tobbNyitva, setTobbNyitva] = useState(() => localStorage.getItem("menu:tobb") === "1");
-  const benneVan = tobbiek.some((i) => pathname === i.to || pathname.startsWith(`${i.to}/`));
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -123,18 +104,6 @@ export function Layout() {
   async function handleLogout() {
     await logout();
     navigate("/bejelentkezes");
-  }
-
-  function menupont(item: (typeof items)[number]) {
-    const Icon = item.icon;
-    return (
-      <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setMobileNavOpen(false)} className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}>
-        <span className={`nav-ikon nav-ikon--${NAV_SZIN[item.to] ?? "szurke"}`}>
-          <Icon style={{ width: 18, height: 18 }} />
-        </span>
-        <span>{item.label}</span>
-      </NavLink>
-    );
   }
 
   return (
@@ -167,26 +136,14 @@ export function Layout() {
 
         {!statsOnly && !user?.csakOlvaso && <GyorsFelvitel utak={items.map((i) => i.to)} valasztva={() => setMobileNavOpen(false)} />}
 
-        {napi.map(menupont)}
-
-        {tobbiek.length > 0 && (
-          <>
-            <button
-              type="button"
-              className="nav-tobb"
-              aria-expanded={tobbNyitva || benneVan}
-              onClick={() => {
-                const uj = !(tobbNyitva || benneVan);
-                setTobbNyitva(uj);
-                localStorage.setItem("menu:tobb", uj ? "1" : "0");
-              }}
-            >
-              <span>Több</span>
-              <IconChevronDown style={{ width: 16, height: 16 }} />
-            </button>
-            {(tobbNyitva || benneVan) && tobbiek.map(menupont)}
-          </>
-        )}
+        <OldalsavMenu
+          key={user?.id}
+          pontok={items}
+          // a kevés menüpontos (csak statisztika) fióknál minden látszik
+          alapFo={statsOnly ? items.map((i) => i.to) : NAPI_UTAK}
+          fiok={user?.id ?? ""}
+          valasztva={() => setMobileNavOpen(false)}
+        />
 
         <div className="oldalsav-lab" ref={menuRef}>
           {menuOpen && (

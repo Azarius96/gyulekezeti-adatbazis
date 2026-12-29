@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
-import { useNyugta, nyugtaVege } from "../lib/nyugtaValasztas";
+import { useNyugta } from "../lib/nyugtaValasztas";
 import { NyugtaMezo } from "./NyugtaMezo";
 import { usePaymentSession, type BefizetesValasz } from "../context/PaymentSessionContext";
 import { canEditGyulekezet } from "../lib/types";
@@ -243,8 +243,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   const [listaTalalatok, setListaTalalatok] = useState<Talalat[]>([]);
 
   const alkalom = alkalmak?.find((a) => a.id === alkalomId) ?? null;
-  const nyugtaFrissit = () => nyugtaVege(gyulekezetId);
-  const { jelez, removeBefizetes } = usePaymentSession();
+  const { jelez, frissit: befizetesValtozott } = usePaymentSession();
   const nyugta = useNyugta(gyulekezetId);
   // a testvérek ugyanarra a nyugtára kerülnek, amíg a számot nem írod át
   const elozoCsalad = useRef<{ csalad: string; szam: string } | null>(null);
@@ -374,16 +373,15 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
       }
       const r = await api.patch<{ allapot: { igenyelt: boolean; fizetett: boolean; fizetettOsszeg: number | null }; osszesito: Osszesito } & BefizetesValasz>(`/api/gift-occasions/${alkalomId}/recipients/${personId}`, { ...body, ...keres });
       setSorok((cur) => cur?.map((g) => (g.id === personId ? { ...g, ...r.allapot } : g)) ?? cur);
-      // A befizetett ajándék-önrész az alsó sávon is megjelenik (kivételkor onnan is eltűnik)
+      // az ajándék-önrész ugyanúgy könyvelődik, mint a többi befizetés
       const fizetett = r.allapot.fizetett && (r.allapot.fizetettOsszeg ?? 0) > 0;
       if (fizetett) {
         if (r.nyugta?.szam) elozoCsalad.current = { csalad, szam: r.nyugta.szam };
-        jelez(r, { personId, nev: gyerek?.nev ?? "", mi: `ajándék${alkalom ? `: ${alkalom.nev}` : ""}`, osszeg: Number(r.allapot.fizetettOsszeg) });
+        jelez(r, { personId, nev: gyerek?.nev ?? "", osszeg: Number(r.allapot.fizetettOsszeg) });
         setBeirtSzam(false);
         nyugta.ujra();
-        if (r.nyugta?.szam && keres.nyugtaszam) nyugtaFrissit();
       } else if (r.hivatkozas) {
-        removeBefizetes(r.hivatkozas.id);
+        befizetesValtozott();
       }
       osszesitoFrissit(r.osszesito);
       setHiba(null);
