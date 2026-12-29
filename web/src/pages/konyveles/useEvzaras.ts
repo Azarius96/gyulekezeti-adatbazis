@@ -47,7 +47,7 @@ export function evzarasIdeje(ma = maiNap()): number | null {
 }
 
 const HIANY: Partial<Record<Fajta, string>> = {
-  kiseroiv: "kiadás", kasszakonyv: "hónap", fokonyv: "hónap", bankkivonat: "kivonat", banknaplo: "számla", csoportnaplo: "tétel",
+  leltar: "nyomtatvány", leltarjkv: "nyomtatvány", anyagraktar: "nyomtatvány", kiseroiv: "kiadás", kasszakonyv: "hónap", fokonyv: "hónap", bankkivonat: "kivonat", banknaplo: "számla", csoportnaplo: "tétel",
 };
 
 /** Az `ev` évzárási listája; a nyomtatási tételek állapota a nyomtatási naplóból jön. `ev` = null: nem kér le semmit. */
@@ -76,14 +76,17 @@ export function useEvzaras(gyulekezetId: string, ev: number | null, adat: EvAdat
     if (!valasz || !allapot || !adat || adat.ev !== valasz.ev) return null;
     const nyomtatasok = evNyomtatasai({ szamlak: adat.szamlak, tetelek: adat.tetelek, jelek: allapot.jelek }, valasz.ev);
     const lezarult = maiNap() > `${valasz.ev}-12-31`;
+    // a leltározás decemberben esedékes, az nem várja meg az év zárását
+    const leltarIdo = maiNap() >= `${valasz.ev}-12-01`;
     return valasz.tetelek.flatMap((t): EvzarasSor[] => {
       if (!t.nyomtatas) return [{ ...t, kesz: t.pipalva || t.latja, magatol: t.latja && !t.pipalva, korai: false, jelek: null }];
       const jelek = nyomtatasok[t.nyomtatas];
       // amihez nincs tétel az évben (pl. nincs bankszámla), azt nem kérjük
       if (!jelek) return [];
       const kesz = jelek.hianyzik.length === 0;
-      const reszlet = !lezarult ? "az év zárása után" : kesz ? null : `még ${jelek.hianyzik.length} ${HIANY[t.nyomtatas]}`;
-      return [{ ...t, kesz: lezarult && kesz, magatol: false, korai: !lezarult, reszlet, jelek }];
+      const nyitva = t.nyomtatas === "leltarjkv" || t.nyomtatas === "anyagraktar" ? leltarIdo : lezarult;
+      const reszlet = !nyitva ? "az év zárása után" : kesz ? null : `még ${jelek.hianyzik.length} ${HIANY[t.nyomtatas]}`;
+      return [{ ...t, kesz: nyitva && kesz, magatol: false, korai: !nyitva, reszlet, jelek }];
     });
   }, [valasz, allapot, adat]);
 

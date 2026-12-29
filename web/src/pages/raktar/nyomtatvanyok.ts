@@ -99,14 +99,15 @@ export interface KonyvAdat {
   }[];
 }
 
-export function anyagraktarKonyvNyomtat(gyulekezetNev: string, k: KonyvAdat) {
+/** Egy anyag, vagy az évvégi nyomtatásnál egyszerre több anyag lapjai. */
+export function anyagraktarKonyvNyomtat(gyulekezetNev: string, konyvek: KonyvAdat[]) {
   const uresSor = `<tr><td>&nbsp;</td>${"<td></td>".repeat(9)}</tr>`;
   // áthozat / átvitel sor: csak a mennyiség és az érték egyenlege (H és K oszlop)
   const atvitelSor = (felirat: string, x: { mennyiseg: string; ertek: number } | null) =>
     x
       ? `<tr class="t"><td></td><td></td><td></td><td>${felirat}</td><td></td><td></td><td class="r">${x.mennyiseg}</td><td></td><td></td><td class="r">${lej(x.ertek)}</td></tr>`
       : uresSor;
-  const lapok = k.lapok.map((l) => {
+  const lapok = konyvek.flatMap((k) => k.lapok.map((l) => {
     const sorok = Array.from({ length: 30 }, (_, i) => l.sorok[i] ?? null);
     const tbody = sorok
       .map((s) =>
@@ -135,8 +136,8 @@ export function anyagraktarKonyvNyomtat(gyulekezetNev: string, k: KonyvAdat) {
       </table>
       <div style="display:flex;margin-top:4mm"><span style="width:74%">Készítette: <span data-alair="keszito" data-vonalban></span></span><span>Ellenőrízte:</span></div>
     </div>`;
-  });
-  nyomtat(`Anyagraktárkönyv – ${k.cikk.megnevezes}`, lapok.join(""), "size: A4 landscape; margin: 12mm 10mm 10mm 15mm;");
+  }));
+  nyomtat(konyvek.length === 1 ? `Anyagraktárkönyv – ${konyvek[0].cikk.megnevezes}` : "Anyagraktárkönyv", lapok.join(""), "size: A4 landscape; margin: 12mm 10mm 10mm 15mm;");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

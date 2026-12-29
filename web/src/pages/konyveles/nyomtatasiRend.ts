@@ -18,7 +18,7 @@ export type Gyakorisag = "kifizetes" | "honap" | "ev" | "szukseg";
 
 export type Fajta =
   | "kiseroiv" | "kasszakonyv" | "bankkivonat" | "fokonyv" | "banknaplo" | "csoportnaplo"
-  | "szamadas" | "leltar" | "anyagraktar" | "koltsegvetes" | "bizottsag" | "reszszamadas" | "egyezteto" | "kasszalap";
+  | "szamadas" | "leltar" | "leltarjkv" | "anyagraktar" | "koltsegvetes" | "bizottsag" | "reszszamadas" | "egyezteto" | "kasszalap";
 
 /** A meglévő nyomtató függvény neve; null: nincs hozzá nyomtatvány az alkalmazásban. */
 export type Nyomtato = "kiseroivNap" | "szamlaNaplo" | "foKonyv" | "csoportNaploNyomtat" | "szamadasNyomtat" | "koltsegvetesNyomtat" | "extrasDeCont" | "kasszakonyvNap" | null;
@@ -73,6 +73,10 @@ export const NYOMTATASI_REND: Record<Fajta, RendSor> = {
   leltar: {
     fajta: "leltar", gyakorisag: "ev", cim: "Vagyonleltár-jelentés",
     leiras: "Évente, leltárívvel és jegyzőkönyvvel.", hatarido: "az egyházmegye által kitűzött időben", forras: `${TT}; ${PV}`, nyomtatas: null,
+  },
+  leltarjkv: {
+    fajta: "leltarjkv", gyakorisag: "ev", cim: "Leltározási jegyzőkönyv",
+    leiras: "Az év végi leltározásról, a bizottság aláírásával (Leltár, Nyomtatás fül).", hatarido: "év végén", forras: `${AD}, 6/1.; ${PV}`, nyomtatas: null,
   },
   koltsegvetes: {
     fajta: "koltsegvetes", gyakorisag: "ev", cim: "Költségvetés",
@@ -144,14 +148,19 @@ export interface Teendo {
   jelek: Jel[];
 }
 
-/** A nyomtatványon látszó mezők ujjlenyomata (FNV-1a): ha változik, újra kell nyomtatni. */
+/** Rövid ujjlenyomat (FNV-1a) egy szövegről. */
+export function fnv(szoveg: string): string {
+  let h = 0x811c9dc5;
+  for (const c of szoveg) h = Math.imul(h ^ c.codePointAt(0)!, 0x01000193) >>> 0;
+  return h.toString(16);
+}
+
+/** A nyomtatványon látszó mezők ujjlenyomata: ha változik, újra kell nyomtatni. */
 export function ujjlenyomat(tetelek: Tetel[]): string {
   const sorok = tetelek
     .map((t) => [t.id, t.datum, t.irany, t.osszeg, t.tetelKod, t.iratszam, t.iratTipus, t.nev, t.megjegyzes, t.magyarazat].map((x) => x ?? "").join("|"))
     .sort();
-  let h = 0x811c9dc5;
-  for (const c of sorok.join("\n")) h = Math.imul(h ^ c.codePointAt(0)!, 0x01000193) >>> 0;
-  return `${tetelek.length}:${h.toString(16)}`;
+  return `${tetelek.length}:${fnv(sorok.join("\n"))}`;
 }
 
 const osszead = (t: Tetel[]) => Math.round(t.reduce((o, x) => o + x.osszeg, 0) * 100) / 100;
@@ -287,6 +296,11 @@ export function evNyomtatasai(
   for (const t of osszes(b.jelek)) {
     // kísérőívnél a nap minden jele jön vissza: csak a ténylegesen hiányzók számítanak
     ki[t.fajta]!.hianyzik.push(...t.jelek.filter((j) => varakozik(jelek.get(azonosito(j.fajta, j.kulcs)), j.allapot)));
+  }
+  // a leltár és az anyagraktár nyomtatványai nem a könyvelési tételektől függnek; a leltározáshoz a leltárív is kell
+  for (const [fajta, lapok] of [["leltarjkv", ["leltariv", "leltarjkv"]], ["anyagraktar", ["anyagraktar"]]] as const) {
+    const mind = lapok.map((l) => ({ fajta: l, kulcs: String(ev), allapot: null }));
+    ki[fajta] = { mind, hianyzik: mind.filter((j) => !jelek.has(azonosito(j.fajta, j.kulcs))) };
   }
   return ki;
 }

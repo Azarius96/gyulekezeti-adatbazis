@@ -3,6 +3,8 @@ import { api } from "../../lib/api";
 import { datumRo, hibaSzoveg, lej, szamBol } from "../../lib/gyulEv";
 import type { Bizonylat, BizonylatAdat, Cikk, Irany } from "./common";
 import { kiseroNyomtat } from "./nyomtatvanyok";
+import { bizonylatJel } from "../leltar/leltarRend";
+import { megjelol } from "../konyveles/useNyomtatas";
 import { BillentyuSugo } from "../../components/gyors/BillentyuSugo";
 import { DatumMezo } from "../../components/gyors/DatumMezo";
 import { Kombo, javaslatLista } from "../../components/gyors/Kombo";
@@ -299,7 +301,7 @@ export function BizonylatFul({
                 <td className={`r ${irany === "BEVETEL" ? "kv-bev" : "kv-kia"}`}>{lej(b.vegosszeg)}</td>
                 <td>
                   <div className="kv-muveletek">
-                    {!b.sztorno && <IkonGomb ikon={IconPrinter} cim={`${sz.irat} nyomtatása (két példány egy lapon)`} onClick={() => kiseroNyomtat(gyulekezetNev, b)} />}
+                    {!b.sztorno && <IkonGomb ikon={IconPrinter} cim={`${sz.irat} nyomtatása (két példány egy lapon)`} onClick={() => { kiseroNyomtat(gyulekezetNev, b); if (szerkeszthet) void megjelol(gyulekezetId, [bizonylatJel(b)]); }} />}
                     {szerkeszthet && !b.sztorno && <IkonGomb ikon={IconMasolas} cim="Hasonló bizonylat (a sorok az űrlapba kerülnek)" onClick={() => { masol(b); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
                     {szerkeszthet && !b.sztorno && (
                       <>

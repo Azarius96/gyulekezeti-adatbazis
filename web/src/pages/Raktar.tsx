@@ -8,6 +8,7 @@ import { BizonylatFul } from "./raktar/BizonylatFul";
 import { KeszletFul } from "./raktar/KeszletFul";
 import { NyomtatasFul } from "./raktar/NyomtatasFul";
 import { TombFul } from "./raktar/TombFul";
+import { LeltarEmlekezteto, LeltarRendLista } from "./leltar/LeltarEmlekezteto";
 import { NyugtatombSav } from "../components/NyugtatombJelzes";
 import { useNyugtatombok } from "../lib/nyugtatomb";
 
@@ -50,6 +51,15 @@ export function Raktar() {
         setFul={g.setFul}
       />
       {(!g.gyulekezet || (!cikkHiba && !bizHiba && (!cikkek || (!adat && (g.ful === "bevetel" || g.ful === "kiadas")) || (!tombok && g.ful === "tombok")))) && <PageLoader compact />}
+      {g.gyulekezet && (
+        <LeltarEmlekezteto
+          gyulekezetId={g.gyulekezetId}
+          gyulekezetNev={g.gyulekezet.nev}
+          resz="raktar"
+          frissit={`${cikkek?.map((c) => c.keszlet).join()}|${adat?.bizonylatok.map((b) => `${b.id}${b.sztorno}`).join()}`}
+        />
+      )}
+      {g.gyulekezet && g.ful === "nyomtatas" && <LeltarRendLista resz="raktar" />}
       {g.gyulekezet && g.ful !== "tombok" && <HitelesitesSav gyulekezetId={g.gyulekezetId} />}
       {g.gyulekezet && <NyugtatombSav adat={tombok} />}
       {g.gyulekezet && g.ful === "tombok" && tombok && <TombFul adat={tombok} />}

@@ -5,9 +5,12 @@ import { SzakaszFej, TablaKartya, UresSor, UrlapFej, UrlapLab, Uzenet, Pill } fr
 import { IconPrinter, IconX } from "../../components/icons";
 import { hatarozatok, type LeltarValasz } from "./common";
 import { selejtezesiJegyzokonyv } from "./nyomtatvanyok";
+import { hatarozatJel } from "./leltarRend";
+import { megjelol } from "../konyveles/useNyomtatas";
 import { maiNap } from "../../lib/datum";
 
 interface Props {
+  gyulekezetId: string;
   gyulekezetNev: string;
   adat: LeltarValasz;
   szerkeszthet: boolean;
@@ -18,7 +21,7 @@ interface Props {
 
 
 /** Selejtezés: tárgy csak presbiteri határozat (szám és dátum) alapján kerülhet ki a leltárból. */
-export function SelejtezesFul({ gyulekezetNev, adat, szerkeszthet, betolt, kezdoTargyId }: Props) {
+export function SelejtezesFul({ gyulekezetId, gyulekezetNev, adat, szerkeszthet, betolt, kezdoTargyId }: Props) {
   const selejtezheto = adat.targyak.filter((t) => !t.vedett && t.maradek > 0);
   const [targyId, setTargyId] = useState(kezdoTargyId);
   const targy = selejtezheto.find((t) => t.id === targyId);
@@ -122,7 +125,7 @@ export function SelejtezesFul({ gyulekezetNev, adat, szerkeszthet, betolt, kezdo
       {lista.map((h) => (
         <div key={h.kulcs} className="stack" style={{ gap: 8 }}>
           <SzakaszFej cim={`${h.szam} számú határozat – ${datumRo(h.datum)}`} leiras={`${h.sorok.length} tétel, összesen ${lej(h.ertek)} lej`}>
-            <button type="button" className="btn btn-secondary" style={{ marginBottom: 0 }} onClick={() => selejtezesiJegyzokonyv(gyulekezetNev, h)}>
+            <button type="button" className="btn btn-secondary" style={{ marginBottom: 0 }} onClick={() => { selejtezesiJegyzokonyv(gyulekezetNev, h); if (szerkeszthet) void megjelol(gyulekezetId, [hatarozatJel(h)]); }}>
               <IconPrinter style={{ width: 20, height: 20 }} />
               Jegyzőkönyv
             </button>

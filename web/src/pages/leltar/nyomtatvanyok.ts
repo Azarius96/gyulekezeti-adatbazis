@@ -526,3 +526,72 @@ export function toroltFelvettLista(gyulekezetNev: string, targyak: Targy[], fajt
     "size: A4 landscape; margin: 9mm 7mm 7mm 10mm;",
   );
 }
+
+/**
+ * Leltározási jegyzőkönyv az év végi leltározásról, a gyülekezet eddigi gyakorlata szerint: bizottság, a felelősök
+ * nyilatkozata, az eredmény tárgycsoportonként, megállapítások, javaslatok; melléklet a selejtezendő / törölt tárgyakról.
+ */
+export function leltarozasiJegyzokonyv(
+  gyulekezetNev: string,
+  v: VagyonleltarAdat,
+  o: { iktatoszam: string; tagok: string[]; megallapitas: string; targyak: Targy[] },
+) {
+  const j = v.jelentes;
+  const ev = v.ev;
+  const vonal = "_______________________";
+  const nevek = o.tagok.map((t) => esc(t.trim()) || vonal);
+  const csoportok: [string, Mozgas4][] = [
+    ["Telkek, földek, erdők", j.sorok.FOLD],
+    ["Alapeszközök", j.sorok.ALAPESZKOZ],
+    ["Csekély értékű leltári tárgyak", j.sorok.CSEKELY],
+    ["Könyvek", j.sorok.KONYV],
+    ["Kegyszerek", j.sorok.KEGYSZER],
+    ["Anyagraktári készletek", raktarSor(v)],
+    ["Kárpótlási jegyek, részvények", j.sorok.KARPOTLASI],
+    ["Használatba kapott tárgyak", j.sorok.BIZOMANYI],
+  ];
+  const sor = (nev: string, m: Mozgas4, cls = "") =>
+    `<tr class="${cls}"><td>${nev}</td><td class="r">${lej(osszead([m.elozo, m.bevetel]))}</td><td class="r">${lej(m.kiadas)}</td><td class="r">${lej(m.egyenleg)}</td></tr>`;
+  const vanMozgas = (m: Mozgas4) => m.elozo !== 0 || m.bevetel !== 0 || m.egyenleg !== 0;
+  const torolt = o.targyak.flatMap((t) =>
+    t.selejtezesek.filter((s) => !s.sztorno && s.hatarozatDatuma.startsWith(`${ev}-`)).map((s) => ({ t, s })),
+  );
+  // ha még nincs rögzített törlés, a javaslat üres sorokba kézzel írható
+  const mellekletSorok = torolt.length
+    ? torolt.map(({ t, s }) => `<tr><td class="c">${t.leltariSzam}</td><td>${esc(t.megnevezes)}</td><td>${esc(t.hely)}</td><td class="c">${esc(s.mennyisegSzoveg)}</td><td class="r">${lej(s.ertek)}</td><td>${esc(s.ok)}</td></tr>`)
+    : Array.from({ length: 12 }, () => "<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td></tr>");
+  const megallapitas = o.megallapitas.trim()
+    ? `<p class="szoveg">${esc(o.megallapitas.trim()).replace(/\n/g, "<br/>")}</p>`
+    : `<p class="szoveg">${"______________________________________________________________________________<br/>".repeat(3)}</p>`;
+  const alairasok = `${alairas([`Bizottság elnöke<br/>${nevek[0]}`, ""], [`Bizottsági tag<br/>${nevek[1]}`, ""], [`Bizottsági tag<br/>${nevek[2]}`, ""])}
+    <div style="margin-top:9mm">${alairas(["Lelkipásztor", ""], ["Gondnok", ""])}</div>`;
+
+  nyomtat(
+    `Leltározási jegyzőkönyv ${ev}`,
+    `<div class="lap oldal">
+      ${fej(gyulekezetNev, "JEGYZŐKÖNYV", `a ${ev}. évi leltározásról`)}
+      <p class="alcim">${esc(j.egyhazmegye)} · ${esc(j.egyhazkerulet)}${o.iktatoszam.trim() ? `<br/>Iktatószám: ${esc(o.iktatoszam.trim())}` : "<br/>Iktatószám: __________"}</p>
+      <p class="szoveg">Készült a(z) ${esc(gyulekezetNev)} ingó és ingatlan vagyonának év végi leltározásáról. A leltár állapotának napja: <b>${datumPont(v.datum)}</b></p>
+      <p class="szoveg">Jogalap: a Romániai Református Egyház szervezetéről és kormányzásáról szóló törvény (Kánon) 56. § k) pontja; az Ügykörjegyzék 6/1. pontja.</p>
+      <p class="szoveg">A leltározó bizottság: ${nevek.join(", ")}.</p>
+      <p class="szoveg"><b>1. A felelősök nyilatkozata.</b> Kijelentjük, hogy az egyházközség kezelésünkben levő valamennyi vagyontárgya be van vezetve a leltárba. Nincs tudomásunk nyilvántartásba nem vett, más helyen tárolt vagy idegen tulajdonú tárgyról.</p>
+      <p class="szoveg"><b>2. A leltározás módja.</b> A bizottság a leltári tárgyakat tényleges megszámlálással és szemrevételezéssel vette számba a leltárívek alapján, a leltárkönyvvel összevetve.</p>
+      <p class="szoveg"><b>3. Az eredmény tárgycsoportonként (lej).</b></p>
+      <table><thead><tr><th>Tárgycsoport</th><th style="width:19%">Nyilvántartás szerint</th><th style="width:19%">Törlés</th><th style="width:19%">Év végi egyenleg</th></tr></thead>
+      <tbody>${csoportok.filter(([, m]) => vanMozgas(m)).map(([n, m]) => sor(n, m)).join("")}${sor("Összesen", osszeg4(csoportok.map(([, m]) => m)), "ossz")}</tbody></table>
+      <p class="szoveg"><b>4. Megállapítások.</b></p>${megallapitas}
+      <p class="szoveg"><b>5. A bizottság javaslatai a presbitériumnak.</b><br/>
+        1. Hagyja jóvá a leltározás eredményét és a ${ev}. december 31-i vagyonleltárt.<br/>
+        2. Engedélyezze a mellékletben felsorolt tárgyak selejtezését, illetve a leltárból való törlését.</p>
+      <p class="szoveg">A jegyzőkönyv egy példánya a 6/1. iratgyűjtőbe kerül. Mellékletek: aláírt leltárívek; selejtezési jegyzék.</p>
+      ${alairasok}
+    </div>
+    <div class="lap oldal">
+      ${fej(gyulekezetNev, "MELLÉKLET A LELTÁROZÁSI JEGYZŐKÖNYVHÖZ", torolt.length ? `A ${ev}. évben törölt (selejtezett) tárgyak` : "Selejtezésre javasolt tárgyak")}
+      <table><thead><tr><th style="width:9%">Leltári sz.</th><th>Megnevezés</th><th style="width:17%">Helyszín</th><th style="width:7%">db</th><th style="width:12%">Érték</th><th style="width:22%">Állapot, ok</th></tr></thead>
+      <tbody>${mellekletSorok.join("")}</tbody></table>
+      ${alairasok}
+    </div>`,
+    false,
+  );
+}

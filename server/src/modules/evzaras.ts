@@ -12,7 +12,7 @@ const SU = "Súgó a könyvelési segédlethez";
 const UT = "Útmutató az EREK számadásához";
 const PV = "Pénzügyi vizsgálat iratjegyzéke";
 
-export type NyomtatasFajta = "kiseroiv" | "kasszakonyv" | "bankkivonat" | "fokonyv" | "banknaplo" | "csoportnaplo";
+export type NyomtatasFajta = "kiseroiv" | "kasszakonyv" | "bankkivonat" | "fokonyv" | "banknaplo" | "csoportnaplo" | "leltarjkv" | "anyagraktar";
 
 export const EVZARAS_CSOPORTOK = [
   { id: "elokeszites", cim: "Novemberben" },
@@ -82,7 +82,7 @@ export const EVZARAS_KATALOGUS: Def[] = [
     forras: `${SU} (valutás számlák)`, hatarido: [0, 12, 31], link: konyveles("konyv"), kell: (a) => a.vanDeviza, kesz: (a) => a.atertekelve,
   },
   {
-    id: "leltarozas", csoport: "evvege", cim: () => "Év végi leltározás: leltárív és jegyzőkönyv",
+    id: "leltarozas", csoport: "evvege", nyomtatas: "leltarjkv", cim: () => "Év végi leltározás: leltárív és jegyzőkönyv",
     forras: `${AD}, 6/1. iratgyűjtő; ${PV}, Leltár; ${TT} 56. § k)`, hatarido: [0, 12, 31], link: () => "/leltar?ful=nyomtatas",
   },
   {
@@ -113,7 +113,7 @@ export const EVZARAS_KATALOGUS: Def[] = [
   { id: "p-banknaplo", csoport: "nyomtatas", nyomtatas: "banknaplo", cim: () => "Banknapló január–december, a kivonatokkal", forras: `Mit kell kinyomtatni?; ${PV}`, link: konyveles("nyomtatas") },
   { id: "p-csoportnaplo", csoport: "nyomtatas", nyomtatas: "csoportnaplo", cim: () => "Csoportnaplók tételenként", forras: `${SU}; ${AD}, 10. iratgyűjtő`, link: konyveles("nyomtatas") },
   {
-    id: "anyagraktar", csoport: "nyomtatas", cim: () => "Anyagraktárkönyv lapjai (nyugtatömbök is)",
+    id: "anyagraktar", csoport: "nyomtatas", nyomtatas: "anyagraktar", cim: () => "Anyagraktárkönyv lapjai (nyugtatömbök is)",
     forras: `${AD}, 6/7. Anyagraktári ügyek; ${PV}`, link: () => "/raktar?ful=nyomtatas",
   },
   { id: "penzugyi-dosszie", csoport: "nyomtatas", cim: () => "Pénztári és banki iratgyűjtő lezárása, irattárba", forras: `${AD}, 9. Pénzügyi igazoló iratok` },

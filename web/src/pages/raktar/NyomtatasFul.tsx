@@ -5,6 +5,8 @@ import { Uzenet } from "../../components/ui/Modul";
 import type { Cikk } from "./common";
 import { anyagraktarKonyvNyomtat, leltarNyomtat, vagyonleltarNyomtat, type KonyvAdat, type LeltarAdat, type VagyonleltarAdat } from "./nyomtatvanyok";
 import { maiNap } from "../../lib/datum";
+import { evesJel, type LeltarFajta } from "../leltar/leltarRend";
+import { megjelol } from "../konyveles/useNyomtatas";
 
 /** Nyomtatási központ: anyagraktárkönyv, leltárív, vagyonleltári jelentés (a kísérőívek a Bevételezés / Kiadás fülön, soronként nyomtathatók). */
 export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, cikkek }: { gyulekezetId: string; gyulekezetNev: string; ev: number; cikkek: Cikk[] }) {
@@ -14,6 +16,7 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, cikkek }: { gyul
   const [leltarDatum, setLeltarDatum] = useState(ma.startsWith(String(ev)) ? ma : `${ev}-12-31`);
   const [vagyonDatum, setVagyonDatum] = useState(`${ev}-12-31`);
   const [uzenet, setUzenet] = useState<string | null>(null);
+  const kinyomtatva = (fajta: LeltarFajta) => void megjelol(gyulekezetId, [evesJel(fajta, ev)]);
 
   async function futtat(muvelet: () => Promise<boolean>) {
     setUzenet(null);
@@ -35,6 +38,7 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, cikkek }: { gyul
           <label>Anyag</label>
           <select value={cikkId} onChange={(e) => setCikkId(e.target.value)}>
             <option value="">— válassz —</option>
+            <option value="mind">Minden anyag (évvégi nyomtatás)</option>
             {cikkek.map((c) => <option key={c.id} value={c.id}>{c.megnevezes}</option>)}
           </select>
         </div>
@@ -42,8 +46,12 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, cikkek }: { gyul
           disabled={!cikkId}
           onClick={() =>
             futtat(async () => {
-              const k = await api.get<KonyvAdat>(`/api/raktar/konyv?gyulekezetId=${gyulekezetId}&cikkId=${cikkId}`);
-              anyagraktarKonyvNyomtat(gyulekezetNev, k);
+              const idk = cikkId === "mind" ? cikkek.filter((c) => c.mozgasokSzama > 0).map((c) => c.id) : [cikkId];
+              const konyvek: KonyvAdat[] = [];
+              for (const id of idk) konyvek.push(await api.get<KonyvAdat>(`/api/raktar/konyv?gyulekezetId=${gyulekezetId}&cikkId=${id}`));
+              if (konyvek.length === 0) return false;
+              anyagraktarKonyvNyomtat(gyulekezetNev, konyvek);
+              if (cikkId === "mind") kinyomtatva("anyagraktar");
               return true;
             })
           }
@@ -62,6 +70,7 @@ export function NyomtatasFul({ gyulekezetId, gyulekezetNev, ev, cikkek }: { gyul
               const l = await api.get<LeltarAdat>(`/api/raktar/leltar?gyulekezetId=${gyulekezetId}&datum=${leltarDatum}`);
               if (l.lapok.every((x) => x.sorok.length === 0)) return false;
               leltarNyomtat(gyulekezetNev, l);
+              kinyomtatva("raktarleltar");
               return true;
             })
           }

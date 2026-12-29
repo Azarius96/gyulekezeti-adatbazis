@@ -782,13 +782,16 @@ export async function konyvelesRoutes(app: FastifyInstance) {
     return { sorok: lejben(sorok), teny: lejben(teny), tol, ig };
   });
 
-  /** Egy költségvetési verzió (0 = kezdő, 1-3 = módosítás) összes tételének felülírása; a 0 összeg törli a sort. */
+  /**
+   * Egy költségvetési verzió (0 = kezdő, 1-3 = módosítás) összes tételének felülírása; a 0 összeg törli a sort.
+   * A már mentett verzió zárolt (a kinyomtatott példány egyezzen az alkalmazással): csak `feloldva` jelzéssel írható felül.
+   */
   app.put("/api/konyveles/koltsegvetes", async (req, reply) => {
     const parsed = z
-      .object({ gyulekezetId: z.string().min(1), ev: z.number().int().min(2000).max(2100), verzio: z.number().int().min(0).max(3), sorok: z.record(z.string(), z.number().min(-1_000_000_000).max(1_000_000_000)) })
+      .object({ gyulekezetId: z.string().min(1), ev: z.number().int().min(2000).max(2100), verzio: z.number().int().min(0).max(3), feloldva: z.boolean().optional(), sorok: z.record(z.string(), z.number().min(-1_000_000_000).max(1_000_000_000)) })
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
-    const { gyulekezetId, ev, verzio, sorok } = parsed.data;
+    const { gyulekezetId, ev, verzio, sorok, feloldva } = parsed.data;
     if (!(await hozzaferes(req, reply, gyulekezetId, true))) return;
     for (const kod of Object.keys(sorok)) {
       if (!ismertTetelKod(kod) && kod !== "S2" && kod !== "S3") return reply.code(400).send({ error: `Ismeretlen tétel: ${kod}` });
@@ -803,9 +806,10 @@ export async function konyvelesRoutes(app: FastifyInstance) {
         if (!eddigi || baniba(eddigi.osszeg.toString()) !== baniba(osszeg)) return reply.code(400).send({ error: `${kod}: ${FENNTARTOTT_UZENET}` });
       }
     }
-    await sorbanAllit(`konyveles-kv:${gyulekezetId}:${ev}:${verzio}`, () => prisma.$transaction(async (tx) => {
+    const zarolt = await sorbanAllit(`konyveles-kv:${gyulekezetId}:${ev}:${verzio}`, () => prisma.$transaction(async (tx) => {
       // Soronként írjuk át (a deleteMany az audit naplóba nem kerülne be): a megváltozott/törölt régi összeg így visszakereshető
       const regiSorok = await tx.koltsegvetesSor.findMany({ where: { gyulekezetId, ev, verzio } });
+      if (regiSorok.length > 0 && !feloldva) return true;
       const ujak = new Map(Object.entries(sorok).filter(([, o]) => baniba(o) !== 0).map(([k, o]) => [k, (baniba(o) / 100).toFixed(2)]));
       for (const r of regiSorok) {
         const uj = ujak.get(r.tetelKod);
@@ -814,7 +818,9 @@ export async function konyvelesRoutes(app: FastifyInstance) {
         ujak.delete(r.tetelKod);
       }
       for (const [tetelKod, osszeg] of ujak) await tx.koltsegvetesSor.create({ data: { gyulekezetId, ev, verzio, tetelKod, osszeg } });
+      return false;
     }, SOROS_TRANZAKCIO));
+    if (zarolt) return reply.code(409).send({ error: "A mentett költségvetés zárolva van. Előbb oldd fel, utána módosítható." });
     return { ok: true };
   });
 

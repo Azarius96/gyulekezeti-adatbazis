@@ -8,6 +8,7 @@ import { useLeltar } from "./leltar/common";
 import { TargyakFul } from "./leltar/TargyakFul";
 import { SelejtezesFul } from "./leltar/SelejtezesFul";
 import { NyomtatasFul } from "./leltar/NyomtatasFul";
+import { LeltarEmlekezteto, LeltarRendLista } from "./leltar/LeltarEmlekezteto";
 
 type Ful = "targyak" | "selejtezes" | "nyomtatas";
 const FULEK: { id: Ful; cim: string }[] = [
@@ -44,6 +45,10 @@ export function Leltar() {
       />
       {(!g.gyulekezet || (!adat && !hiba)) && <PageLoader compact />}
       {hiba && <Uzenet tone="hiba">{hiba}</Uzenet>}
+      {g.gyulekezet && adat && (
+        <LeltarEmlekezteto gyulekezetId={g.gyulekezetId} gyulekezetNev={g.gyulekezet.nev} resz="leltar" targyak={adat.targyak} />
+      )}
+      {g.gyulekezet && g.ful === "nyomtatas" && <LeltarRendLista resz="leltar" />}
       {g.gyulekezet && g.ful === "nyomtatas" && <HitelesitesSav gyulekezetId={g.gyulekezetId} />}
       {g.gyulekezet && adat && g.ful === "targyak" && (
         <TargyakFul
@@ -60,7 +65,7 @@ export function Leltar() {
         />
       )}
       {g.gyulekezet && adat && g.ful === "selejtezes" && (
-        <SelejtezesFul key={g.gyulekezetId} gyulekezetNev={g.gyulekezet.nev} adat={adat} szerkeszthet={g.szerkeszthet} betolt={betolt} kezdoTargyId={selejtezendo} />
+        <SelejtezesFul key={g.gyulekezetId} gyulekezetId={g.gyulekezetId} gyulekezetNev={g.gyulekezet.nev} adat={adat} szerkeszthet={g.szerkeszthet} betolt={betolt} kezdoTargyId={selejtezendo} />
       )}
       {g.gyulekezet && adat && g.ful === "nyomtatas" && (
         <NyomtatasFul key={`${g.gyulekezetId}-${g.ev}`} gyulekezetId={g.gyulekezetId} gyulekezetNev={g.gyulekezet.nev} ev={g.ev} adat={adat} />

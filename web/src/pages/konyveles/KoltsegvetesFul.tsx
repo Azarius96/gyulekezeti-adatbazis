@@ -7,6 +7,8 @@ import { Pill, TablaKartya, TabSav, Uzenet, type FulDef } from "../../components
 import { PageLoader } from "../../components/Loading";
 import { BillentyuSugo } from "../../components/gyors/BillentyuSugo";
 import { IconPrinter } from "../../components/icons";
+import { fnv } from "./nyomtatasiRend";
+import { megjelol, useNyomtatasAllapot } from "./useNyomtatas";
 
 interface KvAdat {
   ev: number;
@@ -36,6 +38,8 @@ const szam = (s: string) => (s.trim() === "" ? 0 : parsePenz(s));
 /**
  * Az évi költségvetés (kezdő) és a három módosítás; a módosítás a kezdő költségvetéshez hozzáadódó különbözet.
  * A még üres változat a könyvelésből előre kitöltve nyílik meg; a javaslat csak a Mentés gombra kerül be.
+ * A mentett változat zárolt (csak megerősített feloldással módosítható), és csak a mentett állapot nyomtatható,
+ * így a kinyomtatott példány egyezik az alkalmazással.
  */
 export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerkeszthet }: { gyulekezetId: string; gyulekezetNev: string; ev: number; tabla: Tabla; szerkeszthet: boolean }) {
   const [adat, setAdat] = useState<KvAdat | null>(null);
@@ -46,6 +50,9 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
   /** A mezőkben lévő, még nem mentett javaslat (null: a mentett állapot látszik). */
   const [javasolt, setJavasolt] = useState(false);
   const [javaslat, setJavaslat] = useState<Javaslat | null>(null);
+  /** A mentett változat feloldása: "kerdes" = megerősítésre vár, "igen" = szerkeszthető a következő mentésig. */
+  const [feloldas, setFeloldas] = useState<"nem" | "kerdes" | "igen">("nem");
+  const nyomtatas = useNyomtatasAllapot(gyulekezetId, ev);
   const fejlec = useFejlec(gyulekezetId);
   /** Az egyházmegye részére fenntartott tételek: ide az egyházközség nem tervezhet (a szerver is elutasítja). */
   const tiltott = useMemo(() => new Set(fejlec?.tiltott ?? []), [fejlec]);
@@ -64,6 +71,7 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
     setValtozott(false);
     setJavasolt(false);
     setJavaslat(null);
+    setFeloldas("nem");
     let elavult = false;
     const jov = adat?.jovahagyasok[`KV${verzio}`];
     // csak az üres, még jóvá nem hagyott változat töltődik ki; a módosítás akkor, ha az előző változat már mentve van
@@ -84,6 +92,26 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
       elavult = true;
     };
   }, [verziok, verzio]);
+
+  /** Mentett (van eltárolt sora) változat: zárolt, amíg fel nem oldják. */
+  const mentett = Object.keys(adat?.verziok[verzio] ?? {}).length > 0;
+  const zarolt = mentett && feloldas !== "igen";
+  const irhato = szerkeszthet && !zarolt;
+  /** A későbbi, már mentett módosítások erre a változatra épülnek. */
+  const raepul = [1, 2, 3].filter((v) => v > verzio && Object.keys(adat?.verziok[v] ?? {}).length > 0);
+  // a nyomtatott összegek ujjlenyomata: ez a változat és amire épül
+  const lenyomat = fnv(JSON.stringify(Array.from({ length: verzio + 1 }, (_, v) => Object.entries(adat?.verziok[v] ?? {}).sort(([a], [b]) => a.localeCompare(b)))));
+  const nyomtatvaJel = nyomtatas?.jelek.find((j) => j.fajta === "koltsegvetes" && j.kulcs === `${ev}|${verzio}`);
+  const nyomtathato = mentett && !valtozott;
+
+  /** A feloldás visszavonása: a mezők a mentett állapotra állnak vissza. */
+  function visszazar() {
+    setErtek(mezok(adat?.verziok[verzio] ?? {}));
+    setValtozott(false);
+    setJavasolt(false);
+    setFeloldas("nem");
+    setUzenet(null);
+  }
 
   /** A javaslat újra a mezőkbe (a beírtak helyére); mentés csak a Mentés gombra. */
   function javaslatVissza() {
@@ -142,11 +170,13 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
       sorok[k] = n;
     }
     try {
-      await api.put("/api/konyveles/koltsegvetes", { gyulekezetId, ev, verzio, sorok });
-      setAdat((a) => (a ? { ...a, verziok: { ...a.verziok, [verzio]: sorok } } : a));
+      await api.put("/api/konyveles/koltsegvetes", { gyulekezetId, ev, verzio, sorok, feloldva: feloldas === "igen" });
+      // a szerver a 0 összegű sorokat nem tárolja
+      const tarolt = Object.fromEntries(Object.entries(sorok).filter(([, x]) => x !== 0));
+      setAdat((a) => (a ? { ...a, verziok: { ...a.verziok, [verzio]: tarolt } } : a));
       setValtozott(false);
       setJavasolt(false);
-      setUzenet({ szoveg: "Mentve", hiba: false });
+      setUzenet({ szoveg: "Mentve és zárolva. Most kinyomtatható.", hiba: false });
     } catch (e) {
       setUzenet({ szoveg: e instanceof Error ? e.message : "A mentés nem sikerült", hiba: true });
     }
@@ -173,7 +203,7 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
   function mezoBillentyu(e: KeyboardEvent<HTMLElement>) {
     if ((e.ctrlKey || e.metaKey) && (e.key === "Enter" || e.code === "KeyS")) {
       e.preventDefault();
-      if (valtozott && szerkeszthet) void ment();
+      if (valtozott && irhato) void ment();
       return;
     }
     const irany = e.key === "Enter" || e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
@@ -241,7 +271,7 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
                     {fenntartott && <div className="kv-halvany">Egyházmegye részére fenntartott tétel, egyházközség ide nem tervezhet.</div>}
                   </td>
                   <td className="r" style={{ width: 150 }}>
-                    {szerkesztheto && szerkeszthet ? (
+                    {szerkesztheto && irhato ? (
                       <input
                         style={{ textAlign: "right", width: 130 }}
                         inputMode="decimal"
@@ -270,35 +300,62 @@ export function KoltsegvetesFul({ gyulekezetId, gyulekezetNev, ev, tabla, szerke
       )}
 
       <div className="card kv-mentes-sav">
-        {szerkeszthet && (
+        {irhato && (
           <button className="btn" onClick={ment} disabled={!valtozott}>
             Mentés
           </button>
         )}
-        <button className="btn btn-secondary" onClick={() =>
+        {szerkeszthet && mentett && feloldas === "nem" && (
+          <button type="button" className="btn btn-secondary" onClick={() => { setFeloldas("kerdes"); setUzenet(null); }}>
+            Feloldás módosításhoz
+          </button>
+        )}
+        {mentett && feloldas === "igen" && (
+          <button type="button" className="btn btn-secondary" onClick={visszazar}>
+            Mégse (visszazárás)
+          </button>
+        )}
+        <button className="btn btn-secondary" disabled={!nyomtathato} title={nyomtathato ? undefined : "Nyomtatni a mentett változatot lehet"} onClick={() => {
             koltsegvetesNyomtat({
               gyulekezetNev, fejlec, tabla, ev, verzio, jov, elozoJov, ertekek: szamolt,
               elozo: modOszlopok?.elozo, vegleges: modOszlopok?.vegleges,
-            })
-          }>
+            });
+            if (szerkeszthet) void megjelol(gyulekezetId, [{ fajta: "koltsegvetes", kulcs: `${ev}|${verzio}`, allapot: lenyomat }]);
+          }}>
           <IconPrinter style={{ width: 20, height: 20 }} />
           Nyomtatás
         </button>
-        {szerkeszthet && verzio === 0 && (
+        {irhato && verzio === 0 && (
           <button type="button" className="btn btn-secondary" onClick={() => void elozoEvbol()} title="Az előző év összegei a még üres sorokba">
             {ev - 1}. évi összegek átvétele
           </button>
         )}
-        {szerkeszthet && javaslat && !javasolt && (
+        {irhato && javaslat && !javasolt && (
           <button type="button" className="btn btn-secondary" onClick={javaslatVissza}>
             Javaslat kitöltése
           </button>
         )}
         {valtozott && <Pill tone="figyelem">{javasolt ? "Javaslat – még nincs mentve" : "Mentetlen módosítás"}</Pill>}
+        {nyomtathato && nyomtatas && (
+          nyomtatvaJel?.allapot === lenyomat
+            ? <Pill tone="ok">Kinyomtatva – egyezik</Pill>
+            : <Pill tone="figyelem">{nyomtatvaJel ? "Módosult – nyomtasd ki újra" : "Még nincs kinyomtatva"}</Pill>
+        )}
         {uzenet && <Uzenet tone={uzenet.hiba ? "hiba" : "ok"}>{uzenet.szoveg}</Uzenet>}
       </div>
 
-      {szerkeszthet && adat && <BillentyuSugo mentes="következő sor" tovabbi={[["↑", "előző sor"], ["Ctrl+S", "mentés"]]} javaslat={false} />}
+      {feloldas === "kerdes" && (
+        <div className="card kv-mentes-sav" role="alertdialog" aria-label="Feloldás megerősítése">
+          <span style={{ flexBasis: "100%" }}>
+            Biztosan feloldod a mentett változatot? Ha módosítod, a korábban kinyomtatott példány már nem egyezik, újra ki kell nyomtatni.
+            {raepul.length > 0 && ` A(z) ${raepul.join(", ")}. módosítás erre épül, annak a végösszegei is változnak.`}
+          </span>
+          <button type="button" className="btn" onClick={() => setFeloldas("igen")}>Igen, feloldom</button>
+          <button type="button" className="btn btn-secondary" onClick={() => setFeloldas("nem")}>Mégse</button>
+        </div>
+      )}
+
+      {irhato && adat && <BillentyuSugo mentes="következő sor" tovabbi={[["↑", "előző sor"], ["Ctrl+S", "mentés"]]} javaslat={false} />}
 
       <JovahagyasUrlap
         gyulekezetId={gyulekezetId}
