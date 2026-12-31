@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
-import { getAccessibleGyulekezetIds, canEditGyulekezet, isAdmin } from "../auth/scope.js";
+import { canAccessGyulekezet, getAccessibleGyulekezetIds, canEditGyulekezet, isAdmin } from "../auth/scope.js";
 import { requireAuth } from "../auth/plugin.js";
 import { applyWidowhoodCascade, endPositionsOnDeath } from "./family.js";
 import { szovegesSema, szovegesMezok } from "../lib/anyakonyvMezok.js";
@@ -40,6 +40,12 @@ async function assertCanEditSirhely(user: Parameters<typeof canEditGyulekezet>[0
   const gyulekezetId = sirhely.parcella.cemetery.gyulekezetId;
   if (!isAdmin(user) && !canEditGyulekezet(user, gyulekezetId)) return null;
   return gyulekezetId;
+}
+
+/** A megváltóként megadott személy csak olyan gyülekezet tagja lehet, amelyet a felhasználó láthat (a neve megjelenik a temetőnél). */
+async function lathatoSzemely(user: Parameters<typeof canAccessGyulekezet>[0], personId: string): Promise<boolean> {
+  const p = await prisma.person.findUnique({ where: { id: personId }, select: { gyulekezetId: true } });
+  return !!p && (await canAccessGyulekezet(user, p.gyulekezetId));
 }
 
 /** Fel van-e osztva a temető (megnevezett) parcellákra. */
@@ -449,6 +455,12 @@ export async function cemeteryRoutes(app: FastifyInstance) {
     }).merge(halottiSzovegesSema);
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+    // a temetés csak a saját gyülekezet sírhelyére kerülhet át
+    if (parsed.data.sirhelyId !== undefined) {
+      const cel = await prisma.sirhely.findUnique({ where: { id: parsed.data.sirhelyId }, select: { parcella: { select: { cemetery: { select: { gyulekezetId: true } } } } } });
+      const sajat = existing.sirhely?.parcella.cemetery.gyulekezetId ?? existing.cemetery?.gyulekezetId;
+      if (!cel || cel.parcella.cemetery.gyulekezetId !== sajat) return reply.code(400).send({ error: "A sírhely nem ennek a gyülekezetnek a temetőjében van" });
+    }
     const burial = await prisma.burial.update({
       where: { id },
       data: {
@@ -489,6 +501,9 @@ export async function cemeteryRoutes(app: FastifyInstance) {
 
     const gyulekezetId = await assertCanEditSirhely(req.currentUser!, parsed.data.sirhelyId);
     if (!gyulekezetId) return reply.code(403).send({ error: "Nincs jogosultság" });
+    if (parsed.data.megvaltoPersonId && !(await lathatoSzemely(req.currentUser!, parsed.data.megvaltoPersonId))) {
+      return reply.code(400).send({ error: "A kiválasztott személy nem található" });
+    }
 
     const datuma = new Date(parsed.data.datuma);
     const priceConfig = await getGravePriceForYear(gyulekezetId, datuma.getFullYear());
@@ -522,7 +537,7 @@ export async function cemeteryRoutes(app: FastifyInstance) {
 
   app.put("/api/temeto/grave-purchases/:id", async (req, reply) => {
     const { id } = req.params as { id: string };
-    const existing = await prisma.gravePurchase.findUnique({ where: { id }, select: { sirhely: { select: { parcella: { select: { cemetery: { select: { gyulekezetId: true } } } } } } } });
+    const existing = await prisma.gravePurchase.findUnique({ where: { id }, select: { megvaltoPersonId: true, sirhely: { select: { parcella: { select: { cemetery: { select: { gyulekezetId: true } } } } } } } });
     if (!existing) return reply.code(404).send({ error: "Nem található" });
     const user = req.currentUser!;
     if (!isAdmin(user) && !canEditGyulekezet(user, existing.sirhely.parcella.cemetery.gyulekezetId)) {
@@ -537,6 +552,11 @@ export async function cemeteryRoutes(app: FastifyInstance) {
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+    // a már rögzített megváltó változatlanul maradhat; új személy csak látható gyülekezetből választható
+    const megvalto = parsed.data.megvaltoPersonId;
+    if (megvalto && megvalto !== existing.megvaltoPersonId && !(await lathatoSzemely(user, megvalto))) {
+      return reply.code(400).send({ error: "A kiválasztott személy nem található" });
+    }
     const konyvelt = await befizetesTetel("SIRHELY", id);
     if (konyvelt && !canEditGyulekezet(user, konyvelt.gyulekezetId)) return reply.code(403).send({ error: "Nincs jogosultság" });
     const purchase = await nyugtaTranzakcio(konyvelt?.gyulekezetId ?? existing.sirhely.parcella.cemetery.gyulekezetId, async (tx) => {

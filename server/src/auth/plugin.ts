@@ -30,17 +30,20 @@ export const authPlugin = fp(async (app: FastifyInstance) => {
     }
   });
 
+  // A tiltások a MEGTALÁLT végpont mintája (routeOptions.url) alapján döntenek, nem a kért cím (req.url) alapján:
+  // a router a százalékos kódolást feloldja, így a "/%61pi/persons" is a /api/persons végpontra jut, miközben
+  // a req.url kódolva marad. Nem létező címnél nincs minta (üres).
   // A csak statisztikát látó (püspöki) fiók kizárólag a fenti, olvasó végpontokat érheti el -
   // ez a szerver oldali védelem, a felület elrejtése csak kényelmi.
   // A csak olvasó (teszt) fiók minden módosító kérése el van utasítva - az éles adatbázist nem érheti írás.
   app.addHook("preHandler", async (req: FastifyRequest, reply: FastifyReply) => {
-    if (req.currentUser && isReadOnly(req.currentUser) && isBlockedForReadOnly(req.method, req.url)) {
+    if (req.currentUser && isReadOnly(req.currentUser) && isBlockedForReadOnly(req.method, req.routeOptions.url ?? "")) {
       return reply.code(403).send({ error: "Ez egy csak olvasó teszt fiók: az adatok megtekinthetők, de nem módosíthatók" });
     }
   });
 
   app.addHook("preHandler", async (req: FastifyRequest, reply: FastifyReply) => {
-    if (req.currentUser && isStatsOnly(req.currentUser) && !isAllowedForStatsOnly(req.method, req.url)) {
+    if (req.currentUser && isStatsOnly(req.currentUser) && !isAllowedForStatsOnly(req.method, req.routeOptions.url ?? "")) {
       return reply.code(403).send({ error: "Püspöki fiókkal csak statisztikai adatok érhetők el" });
     }
   });

@@ -47,6 +47,7 @@ import { nyomtatasRoutes } from "./modules/nyomtatas.routes.js";
 import { withRequestContext } from "./lib/requestContext.js";
 import { altalanosHibakezelo } from "./lib/hibakezelo.js";
 import { megbizhatoProxy, proxyKliensIp } from "./lib/kliensIp.js";
+import { idegenOldalrol } from "./lib/idegenOldal.js";
 
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS ?? "http://localhost:5173").split(",");
 
@@ -69,6 +70,12 @@ export async function buildApp() {
   app.addHook("onRequest", (req, _reply, done) => {
     proxyKliensIp(req.raw.headers, proxyTitok);
     done();
+  });
+  // Más webhelyről indított (hamisított) módosító kérés ne futhasson a felhasználó sütijével (ld. lib/idegenOldal.ts).
+  app.addHook("onRequest", async (req, reply) => {
+    if (idegenOldalrol(req.method, req.headers, ALLOWED_ORIGINS)) {
+      return reply.code(403).send({ error: "Más webhelyről indított kérés" });
+    }
   });
 
   await app.register(helmet, {

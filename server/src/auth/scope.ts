@@ -26,8 +26,8 @@ export function isReadOnly(user: AuthUser): boolean {
 
 /** A csak olvasó fiók számára tiltott kérések: minden módosítás (a kijelentkezés kivételével), valamint az
  * adatbázis-mentések letöltése/listázása (azokban a teljes éles adat benne van). */
-export function isBlockedForReadOnly(method: string, url: string): boolean {
-  const path = url.split("?")[0].replace(/\/+$/, "");
+export function isBlockedForReadOnly(method: string, utvonal: string): boolean {
+  const path = utvonal.replace(/\/+$/, "");
   if (!path.startsWith("/api/")) return false;
   if (path.startsWith("/api/backups")) return true;
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return false;
@@ -37,8 +37,8 @@ export function isBlockedForReadOnly(method: string, url: string): boolean {
 /** Azok az (olvasó) végpontok, amelyeket a csak-statisztika fiók elérhet - minden más (köztük bármilyen módosítás) tiltott. */
 const STATS_ONLY_ALLOWED_GET = new Set(["/api/auth/me", "/api/dashboard/stats", "/api/gyulekezetek", "/api/lelekszam-jelentes"]);
 
-export function isAllowedForStatsOnly(method: string, url: string): boolean {
-  const path = url.split("?")[0].replace(/\/+$/, "");
+export function isAllowedForStatsOnly(method: string, utvonal: string): boolean {
+  const path = utvonal.replace(/\/+$/, "");
   if (!path.startsWith("/api/")) return true; // statikus fájlok (a webalkalmazás maga)
   if (method === "POST" && path === "/api/auth/logout") return true;
   if (method === "GET" && path.startsWith("/api/public/")) return true;
