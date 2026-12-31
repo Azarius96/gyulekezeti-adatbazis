@@ -134,22 +134,12 @@ export interface DuesResult {
   felmentve?: boolean;
 }
 
-/** A kedvezményes díjat fizetők színe (indigó-lila): elkülönül a részben fizetettek narancsától és a mentesek zöldjétől. */
-export const KEDVEZMENY_FG = "#4a249c";
-export const KEDVEZMENY_BG = "rgba(104, 66, 194, 0.12)";
-
-/** Mentesség = zöld, kedvezmény = indigó, egyébként nincs kiemelés. */
-export function duesColor(d: DuesResult): { bg: string; fg: string } | null {
-  if (d.mentes) return { bg: "rgba(52, 199, 89, 0.16)", fg: "var(--color-success)" };
-  if (d.kedvezmenyes) return { bg: KEDVEZMENY_BG, fg: KEDVEZMENY_FG };
-  return null;
-}
-
 export type FizetesSzin = "baj" | "reszben" | "kedvezmeny" | "rendben";
 
 /**
  * A befizetés színkódja, mindenhol ugyanaz: piros = nem fizetett (idén vagy korábbról), narancs = részben fizetett,
- * lila = kedvezményes és rendezett, zöld = befizetett vagy mentes. null: nincs mit fizetnie (elhunyt, nincs díja).
+ * lila = kedvezményes díjas, aki idén még nem fizetett, zöld = befizetett (a kedvezményes díjas is) vagy teljesen
+ * mentes. null: nincs mit fizetnie (elhunyt, nincs díja).
  */
 export function memberHighlight(t: {
   egyhazfenntarto: DuesResult;
@@ -168,11 +158,11 @@ export function memberHighlight(t: {
         : d.mentes || d.felmentve
           ? "rendben"
           : t.fizetveIdenre
-            ? d.kedvezmenyes
-              ? "kedvezmeny"
-              : "rendben"
+            ? "rendben"
             : (d.esedekesOsszeg ?? 0) > 0
-              ? "baj"
+              ? d.kedvezmenyes
+                ? "kedvezmeny"
+                : "baj"
               : null;
   return szin && { szin, bg: `var(--fiz-${szin}-bg)`, fg: `var(--fiz-${szin}-fg)`, el: `var(--fiz-${szin}-el)` };
 }

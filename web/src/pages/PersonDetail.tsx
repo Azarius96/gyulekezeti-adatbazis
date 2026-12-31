@@ -17,7 +17,7 @@ import { useCsaladSzerkeszto } from "../components/CsaladSzerkeszto";
 import { SzerepKerdes, type SzerepKerdesAdat, type HaztartasiSzerep } from "../components/SzerepKerdes";
 import { KilepesMezok } from "../components/KilepesMezok";
 import { KILEPES_FELIRAT, KILEPES_MAGYARAZAT, type KilepesFajta } from "../lib/kilepes";
-import { memberHighlight, KEDVEZMENY_FG, canEditGyulekezet, tartozasSzoveg, burialHelye, type PersonDetail as PersonDetailType } from "../lib/types";
+import { memberHighlight, canEditGyulekezet, tartozasSzoveg, burialHelye, type PersonDetail as PersonDetailType } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { IconTrash, IconCross, IconMapPin, IconUsers, IconHeart, IconBook, IconWallet } from "../components/icons";
 import { DateInput } from "../components/DateInput";
@@ -2065,7 +2065,12 @@ export function PersonDetail() {
                 bg: "var(--fiz-reszben-bg)",
                 fg: "var(--fiz-reszben-fg)",
               }
-            : { szoveg: `Fizetés rendezetlen: ${tartozasSzoveg(person.tartozasOsszeg, person.tartozasEvek)}`, bg: "var(--fiz-baj-bg)", fg: "var(--fiz-baj-fg)" }
+            : {
+                szoveg: `Fizetés rendezetlen: ${tartozasSzoveg(person.tartozasOsszeg, person.tartozasEvek)}`,
+                // a kedvezményes díjas, még nem fizetett: lila, ahogy a listákban is
+                bg: person.egyhazfenntarto.kedvezmenyes ? "var(--fiz-kedvezmeny-bg)" : "var(--fiz-baj-bg)",
+                fg: person.egyhazfenntarto.kedvezmenyes ? "var(--fiz-kedvezmeny-fg)" : "var(--fiz-baj-fg)",
+              }
         : person.egyhazfenntarto.mentes
           ? { szoveg: person.egyhazfenntarto.felmentve ? "Felmentve az idei egyházfenntartó alól" : "Mentes az egyházfenntartó alól", bg: "var(--fiz-rendben-bg)", fg: "var(--fiz-rendben-fg)" }
           : (person.egyhazfenntarto.esedekesOsszeg ?? 0) > 0
@@ -2253,8 +2258,8 @@ export function PersonDetail() {
               ) : person.egyhazfenntarto.mentes ? (
                 <strong>Mentesség ({person.egyhazfenntarto.korsav.korhatarTol}–{person.egyhazfenntarto.korsav.korhatarIg} év)</strong>
               ) : (
-                <strong style={person.egyhazfenntarto.kedvezmenyes ? { color: KEDVEZMENY_FG } : undefined}>
-                  {person.egyhazfenntarto.kedvezmenyes ? "Kedvezményes " : ""}Idei esedékes összeg:{" "}
+                <strong>
+                  {person.egyhazfenntarto.kedvezmenyes ? "Kedvezményes idei" : "Idei"} esedékes összeg:{" "}
                   {person.egyhazfenntarto.esedekesOsszeg} lej ({person.egyhazfenntarto.korsav.korhatarTol}–
                   {person.egyhazfenntarto.korsav.korhatarIg} év sáv)
                 </strong>

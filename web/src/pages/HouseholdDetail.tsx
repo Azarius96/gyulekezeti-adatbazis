@@ -6,7 +6,7 @@ import { api } from "../lib/api";
 import { BefizetesGomb, CsaladiBefizetes } from "../components/CsaladiBefizetes";
 import { FizetesJelmagyarazat } from "../components/FizetesJelmagyarazat";
 import { useReloadOnPayment } from "../context/PaymentSessionContext";
-import { memberHighlight, KEDVEZMENY_FG, reszfizetesSzoveg, CSALADI_ALLAPOT_NEVEK, canEditGyulekezet, tartozasSzoveg, type CsaladiAllapot, type TartozasEv, type DuesResult } from "../lib/types";
+import { memberHighlight, reszfizetesSzoveg, CSALADI_ALLAPOT_NEVEK, canEditGyulekezet, tartozasSzoveg, type CsaladiAllapot, type TartozasEv, type DuesResult } from "../lib/types";
 import { age as calcAge } from "../lib/age";
 import { useAuth } from "../context/AuthContext";
 import { SzerepRokonok, type RokonRef } from "../components/Rokonok";
@@ -173,7 +173,7 @@ export function HouseholdDetail() {
                   {m.person.elhunyt && <span style={{ color: "var(--color-danger)" }}> (elhunyt)</span>}
                   {m.person.vallas && m.person.vallas.toLowerCase() !== "református" && <span style={{ color: "var(--color-text-muted)", fontWeight: 400 }}> — {m.person.vallas}</span>}
                 </span>{" "}
-                <span style={{ color: m.egyhazfenntarto.korsav && m.egyhazfenntarto.kedvezmenyes && !m.egyhazfenntarto.mentes ? KEDVEZMENY_FG : "var(--color-text-muted)" }}>
+                <span style={{ color: "var(--color-text-muted)" }}>
                   {m.egyhazfenntarto.felmentve
                     ? " · felmentve"
                     : m.egyhazfenntarto.korsav === null && m.egyhazfenntartoBecsult && m.egyhazfenntarto.esedekesOsszeg

@@ -13,7 +13,7 @@ import { Kombo, javaslatLista } from "../components/gyors/Kombo";
 import { BillentyuSugo } from "../components/gyors/BillentyuSugo";
 import { norm, useElsoMezo, useJavaslatok, useMentesZar } from "../components/gyors/gyors";
 import { PageLoader } from "../components/Loading";
-import { memberHighlight, KEDVEZMENY_FG, reszfizetesSzoveg, CSALADI_ALLAPOT_NEVEK, type CsaladiAllapot, ownGyulekezetIds, canEditGyulekezet, tartozasSzoveg, type TartozasEv, type DuesResult, type Gyulekezet } from "../lib/types";
+import { memberHighlight, type FizetesSzin, reszfizetesSzoveg, CSALADI_ALLAPOT_NEVEK, type CsaladiAllapot, ownGyulekezetIds, canEditGyulekezet, tartozasSzoveg, type TartozasEv, type DuesResult, type Gyulekezet } from "../lib/types";
 import { useAuth } from "../context/AuthContext";
 import { age as calcAge } from "../lib/age";
 import { VallasTipusGomb } from "../components/CsaladVallas";
@@ -95,7 +95,7 @@ function DuesBadge({ dues, becsult }: { dues: DuesResult; becsult?: boolean }) {
   }
   if (dues.kedvezmenyes) {
     return (
-      <span style={{ color: KEDVEZMENY_FG, fontWeight: 600, fontSize: "var(--font-size-sm)" }}>
+      <span style={{ fontWeight: 600, fontSize: "var(--font-size-sm)" }}>
         {" "}
         · kedvezményes: {dues.esedekesOsszeg} lej/év
       </span>
@@ -122,11 +122,12 @@ function kartyaTagok(tagok: HouseholdMemberTag[]) {
 }
 
 /** A család idei díjának állása egy rövid jelzésben; a színe a kártya szélén is megjelenik. */
-function befizetesAllapot(tagok: HouseholdMemberTag[]): { szin: "rendben" | "reszben" | "baj"; szoveg: string } | null {
+function befizetesAllapot(tagok: HouseholdMemberTag[]): { szin: FizetesSzin; szoveg: string } | null {
   const szinek = tagok.map((t) => ({ t, szin: memberHighlight(t)?.szin })).filter((x) => x.szin);
   if (szinek.some((x) => x.t.tobbEveElmaradt && x.szin === "baj")) return { szin: "baj", szoveg: "Tartozás" };
-  const nem = szinek.filter((x) => x.szin === "baj").length;
-  if (nem > 0) return { szin: "baj", szoveg: `${nem} nem fizetett` };
+  // a kedvezményes (lila) is nem fizetett: a család addig nincs rendben
+  const nem = szinek.filter((x) => x.szin === "baj" || x.szin === "kedvezmeny").length;
+  if (nem > 0) return { szin: szinek.some((x) => x.szin === "baj") ? "baj" : "kedvezmeny", szoveg: `${nem} nem fizetett` };
   const reszben = szinek.filter((x) => x.szin === "reszben").length;
   if (reszben > 0) return { szin: "reszben", szoveg: `${reszben} részben` };
   return szinek.length > 0 ? { szin: "rendben", szoveg: "✓ Rendben" } : null;

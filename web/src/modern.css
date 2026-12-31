@@ -420,10 +420,12 @@
 .haz-kartya--baj { border-color: var(--fiz-baj-el); box-shadow: inset 7px 0 0 var(--fiz-baj-el); }
 .haz-kartya--reszben { border-color: var(--fiz-reszben-el); box-shadow: inset 7px 0 0 var(--fiz-reszben-el); }
 .haz-kartya--rendben { border-color: var(--fiz-rendben-el); box-shadow: inset 7px 0 0 var(--fiz-rendben-el); }
+.haz-kartya--kedvezmeny { border-color: var(--fiz-kedvezmeny-el); box-shadow: inset 7px 0 0 var(--fiz-kedvezmeny-el); }
 .haz-kartya { padding-left: 16px; }
 .haz-allapot--baj { background: var(--fiz-baj-el); color: #fff; }
 .haz-allapot--reszben { background: var(--fiz-reszben-el); color: #fff; }
 .haz-allapot--rendben { background: var(--fiz-rendben-el); color: #fff; }
+.haz-allapot--kedvezmeny { background: var(--fiz-kedvezmeny-el); color: #fff; }
 .haz-nev--baj, .haz-nev--reszben, .haz-nev--rendben, .haz-nev--kedvezmeny { padding: 0 6px; margin: 0 -2px; border-radius: 6px; }
 .haz-nev--baj { background: var(--fiz-baj-bg); color: var(--fiz-baj-fg); }
 .haz-nev--reszben { background: var(--fiz-reszben-bg); color: var(--fiz-reszben-fg); }
