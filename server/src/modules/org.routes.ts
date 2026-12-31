@@ -181,6 +181,15 @@ export async function orgRoutes(app: FastifyInstance) {
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
+    // Az egyházmegye dönti el, melyik esperes és püspök látja a gyülekezetet, ezért csak rendszergazda írhatja át.
+    // A változatlan értéket elfogadjuk és elhagyjuk, mert az űrlap mindig elküldi.
+    if (!isAdmin(user) && parsed.data.egyhazmegyeId !== undefined) {
+      const jelenlegi = await prisma.gyulekezet.findUnique({ where: { id }, select: { egyhazmegyeId: true } });
+      if (jelenlegi?.egyhazmegyeId !== parsed.data.egyhazmegyeId) {
+        return reply.code(403).send({ error: "Az egyházmegyét csak a rendszergazda módosíthatja" });
+      }
+      delete parsed.data.egyhazmegyeId;
+    }
     const gyulekezet = await prisma.gyulekezet.update({ where: { id }, data: parsed.data });
     return gyulekezet;
   });

@@ -549,7 +549,7 @@ export function GyulekezetEdit({ embeddedId }: { embeddedId?: string } = {}) {
               <GyulekezetLogoSzerkeszto gyulekezetId={gyulekezet.id} />
               <div className="field">
                 <label>Egyházmegye</label>
-                <select value={egyhazmegyeId} onChange={(e) => setEgyhazmegyeId(e.target.value)}>
+                <select value={egyhazmegyeId} onChange={(e) => setEgyhazmegyeId(e.target.value)} disabled={!admin} title={admin ? undefined : "Csak a rendszergazda módosíthatja"}>
                   <option value="">— nincs kiválasztva —</option>
                   {egyhazmegyek.map((em) => (
                     <option key={em.id} value={em.id}>

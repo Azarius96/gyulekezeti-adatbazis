@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { prisma } from "../lib/prisma.js";
-import { getAccessibleGyulekezetIds, canEditGyulekezet, assertCanEditPerson, isAdmin } from "../auth/scope.js";
+import { prisma, TORLOTTEKKEL } from "../lib/prisma.js";
+import { getAccessibleGyulekezetIds, canEditGyulekezet, assertCanEditPerson, isAdmin, type AuthUser } from "../auth/scope.js";
 import { requireAuth } from "../auth/plugin.js";
 import { getFamilyOverview, applyWidowhoodCascade, endPositionsOnDeath, javasoltHaztartasiSzerep, kapcsolatokHaztartasbol, szulokNevbolKapcsol, szuloKapcsolatLetrehoz, masikSzuloHazastarsbol } from "./family.js";
 import { bejegyzesekKiegeszitese } from "./szarmazas.js";
@@ -55,6 +55,18 @@ const personCreateSchema = z.object({
   koltozottHonnan: z.string().optional().nullable(),
   tisztseg: z.enum(["PRESBITER", "POTPRESBITER", "GONDNOK", "FOGONDNOK", "NOSZOVETSEGI_TAG", "NOSZOVETSEGI_ELNOK"]).optional().nullable(),
 });
+
+// A házasság módosítása, lezárása és törlése mindkét fél adatlapjára hat, ezért mindkettőt szerkeszteni kell tudni.
+// A papírkosárban lévő fél is számít, különben a tévesen rögzített házasságát csak rendszergazda törölhetné.
+async function szerkesztheti(user: AuthUser, hazassag: { spouseAId: string; spouseBId: string | null }): Promise<boolean> {
+  if (isAdmin(user)) return true;
+  for (const id of [hazassag.spouseAId, hazassag.spouseBId]) {
+    if (!id) continue;
+    const fel = await prisma.person.findUnique({ where: { id, ...TORLOTTEKKEL }, select: { gyulekezetId: true } });
+    if (!fel || !canEditGyulekezet(user, fel.gyulekezetId)) return false;
+  }
+  return true;
+}
 
 export async function personRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAuth);
@@ -680,7 +692,7 @@ export async function personRoutes(app: FastifyInstance) {
     const marriage = await prisma.marriage.findUnique({ where: { id } });
     if (!marriage) return reply.code(404).send({ error: "Nem található" });
     const user = req.currentUser!;
-    if (!isAdmin(user) && !(await assertCanEditPerson(user, marriage.spouseAId))) return reply.code(403).send({ error: "Nincs jogosultság" });
+    if (!(await szerkesztheti(user, marriage))) return reply.code(403).send({ error: "Nincs jogosultság" });
     const d = parsed.data;
     const s = (v: string | null | undefined) => (v?.trim() ? v.trim() : null);
     return prisma.marriage.update({
@@ -707,7 +719,7 @@ export async function personRoutes(app: FastifyInstance) {
     const marriage = await prisma.marriage.findUnique({ where: { id } });
     if (!marriage) return reply.code(404).send({ error: "Nem található" });
     const user = req.currentUser!;
-    if (!isAdmin(user) && !(await assertCanEditPerson(user, marriage.spouseAId))) {
+    if (!(await szerkesztheti(user, marriage))) {
       return reply.code(403).send({ error: "Nincs jogosultság" });
     }
 
@@ -737,7 +749,7 @@ export async function personRoutes(app: FastifyInstance) {
     const marriage = await prisma.marriage.findUnique({ where: { id } });
     if (!marriage) return reply.code(404).send({ error: "Nem található" });
     const user = req.currentUser!;
-    if (!isAdmin(user) && !(await assertCanEditPerson(user, marriage.spouseAId))) {
+    if (!(await szerkesztheti(user, marriage))) {
       return reply.code(403).send({ error: "Nincs jogosultság" });
     }
 
