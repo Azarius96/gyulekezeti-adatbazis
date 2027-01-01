@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "./api";
 import { szamUtana } from "../pages/konyveles/common";
 import type { NyugtaKeres } from "../context/PaymentSessionContext";
@@ -16,6 +16,60 @@ const utolsoSzam = new Map<string, string>();
 const uton = new Map<string, string>();
 const figyelok = new Set<() => void>();
 const ertesit = () => figyelok.forEach((f) => f());
+
+/**
+ * A NYITOTT NYUGTA: amíg az „Új nyugta” gombbal le nem zárják, minden készpénzes befizetés erre kerül, és az alsó ablak
+ * mutatja. A böngészőben csak a száma és az azonosítója marad meg (fiókonként), a tartalmát mindig a szerver adja.
+ */
+export interface NyitottNyugta {
+  szam: string;
+  /** Null, amíg az első befizetés mentése folyamatban van. */
+  id: string | null;
+  /** A nyugta napja (román idő): más napon nyitott nyugtára nem kerül új befizetés. */
+  nap: string;
+}
+type Nyitottak = Readonly<Record<string, NyitottNyugta>>;
+
+const napFormazo = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Bucharest", year: "numeric", month: "2-digit", day: "2-digit" });
+export const maiNyugtaNap = () => napFormazo.format(new Date());
+
+let fiok = "";
+let nyitottak: Nyitottak = {};
+const kulcs = () => `nyitott-nyugta:${fiok}`;
+
+/** Bejelentkezéskor: a fiók nyitva hagyott nyugtái. */
+export function nyitottFiok(id: string) {
+  if (id === fiok) return;
+  fiok = id;
+  try {
+    nyitottak = (id && (JSON.parse(localStorage.getItem(kulcs()) ?? "null") as Nyitottak | null)) || {};
+  } catch {
+    nyitottak = {};
+  }
+  ertesit();
+}
+
+export const nyitottNyugta = (gyulekezetId: string): NyitottNyugta | null => nyitottak[gyulekezetId] ?? null;
+
+/** Nyitott nyugta megadása; null: lezárás („Új nyugta”). */
+export function nyitottBeallit(gyulekezetId: string, n: NyitottNyugta | null) {
+  const { [gyulekezetId]: _regi, ...tobbi } = nyitottak;
+  nyitottak = n ? { ...tobbi, [gyulekezetId]: n } : tobbi;
+  try {
+    localStorage.setItem(kulcs(), JSON.stringify(nyitottak));
+  } catch {
+    // tárolás nélkül is működik, csak oldalfrissítéskor elvész
+  }
+  ertesit();
+}
+
+const feliratkozas = (f: () => void) => {
+  figyelok.add(f);
+  return () => {
+    figyelok.delete(f);
+  };
+};
+export const useNyitottNyugtak = () => useSyncExternalStore(feliratkozas, () => nyitottak);
 
 async function beolvas(gyulekezetId: string) {
   const a = await api.get<NyugtaAllapot>(`/api/nyugtak/allapot?gyulekezetId=${gyulekezetId}`);
@@ -56,7 +110,9 @@ export function useNyugta(gyulekezetId: string) {
   }, [gyulekezetId]);
 
   const allapot = tar.get(gyulekezetId) ?? null;
-  const szam = beirt ?? allapot?.kovetkezo ?? "";
+  // a nyitott (mai) nyugta száma az alap, amíg az „Új nyugta” gombbal le nem zárják
+  const nyitott = nyitottNyugta(gyulekezetId);
+  const szam = beirt ?? (nyitott?.nap === maiNyugtaNap() ? nyitott.szam : null) ?? allapot?.kovetkezo ?? "";
   const bank = cel !== "" && cel !== "nem" && allapot?.szamlak.find((s) => s.id === cel)?.tipus === "BANK";
   const keszpenz = cel !== "nem" && !bank;
   const mai = allapot?.mai ?? [];

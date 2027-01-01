@@ -411,6 +411,17 @@
 .nyugta-sorok small { color: var(--color-text-muted); }
 .nyugta-sorok > div > span:last-child { white-space: nowrap; }
 .nyugta-link, .nyugta-x { white-space: nowrap; }
+.nyugta-sav > * { flex-shrink: 0; }
+.nyugta-ablak { border-width: 2px; border-color: var(--color-primary); }
+.nyugta-ablak-fej { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 2px 0; background: none; border: none; cursor: pointer; font: inherit; color: inherit; text-align: left; }
+.nyugta-ablak-fej strong { font-size: var(--font-size-base); overflow-wrap: anywhere; }
+.nyugta-ablak-osszeg { font-size: var(--font-size-lg); white-space: nowrap; }
+.nyugta-lap-fej .nyugta-ablak-osszeg { flex: none; }
+.nyugta-ablak .nyugta-sorok { max-height: 26vh; overflow-y: auto; }
+.nyugta-ablak .nyugta-sorok > div > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.nyugta-halvany { color: var(--color-text-muted); }
+/* a nyitott ablak alá is le lehessen görgetni */
+.app-keret:has(.nyugta-ablak) .app-main, body:has(.nyugta-ablak) .temeto-panel { padding-bottom: 150px; }
 @media screen and (max-width: 640px) {
   .csaladi-bef { padding: 12px 10px; }
   .csaladi-bef-sor { grid-template-columns: minmax(0, 1fr) 92px 80px; }

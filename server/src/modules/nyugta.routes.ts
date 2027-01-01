@@ -130,7 +130,8 @@ export async function nyugtaRoutes(app: FastifyInstance) {
       szam: ny.szam,
       szamlaId: ny.szamlaId,
       konyvelendo: ny.konyvelendo,
-      datum: napSzoveg(ny.createdAt),
+      // a nyugta napja román idő szerint (ugyanígy dől el, bővülhet-e még)
+      datum: bukarestiNap(ny.createdAt),
       konyvelve: sorok.reduce((s, t) => s + baniba(t.osszeg.toString()), 0) / 100,
       tetelek: tetelek.map((t) => ({ id: t.id, tipus: t.tipus, hivatkozasId: t.hivatkozasId, nev: t.nev, leiras: t.leiras, ev: t.ev, osszeg: Number(t.osszeg) })),
     };

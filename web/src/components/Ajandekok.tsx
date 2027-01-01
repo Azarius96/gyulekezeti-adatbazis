@@ -245,9 +245,6 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   const alkalom = alkalmak?.find((a) => a.id === alkalomId) ?? null;
   const { jelez, frissit: befizetesValtozott } = usePaymentSession();
   const nyugta = useNyugta(gyulekezetId);
-  // a testvérek ugyanarra a nyugtára kerülnek, amíg a számot nem írod át
-  const elozoCsalad = useRef<{ csalad: string; szam: string } | null>(null);
-  const [beirtSzam, setBeirtSzam] = useState(false);
 
   const alkalmakBetoltese = useCallback(
     (kivalaszt?: string) => {
@@ -363,10 +360,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
   async function allapotMentes(personId: string, body: AjandekPatch): Promise<boolean> {
     try {
       const gyerek = sorok?.find((g) => g.id === personId);
-      const csalad = gyerek ? csaladKulcs(gyerek) : personId;
-      const elozo = elozoCsalad.current;
       const keres = nyugta.keres();
-      if (keres.nyugtaszam !== undefined && !beirtSzam && elozo?.csalad === csalad) keres.nyugtaszam = elozo.szam;
       if (nyugta.hiba) {
         setHiba(nyugta.hiba);
         return false;
@@ -376,9 +370,7 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
       // az ajándék-önrész ugyanúgy könyvelődik, mint a többi befizetés
       const fizetett = r.allapot.fizetett && (r.allapot.fizetettOsszeg ?? 0) > 0;
       if (fizetett) {
-        if (r.nyugta?.szam) elozoCsalad.current = { csalad, szam: r.nyugta.szam };
-        jelez(r, { personId, nev: gyerek?.nev ?? "", osszeg: Number(r.allapot.fizetettOsszeg) });
-        setBeirtSzam(false);
+        jelez(r, { personId, nev: gyerek?.nev ?? "", osszeg: Number(r.allapot.fizetettOsszeg) }, !gyerek?.fizetett);
         nyugta.ujra();
       } else if (r.hivatkozas) {
         befizetesValtozott();
@@ -619,16 +611,8 @@ export function Ajandekok({ gyulekezetId }: { gyulekezetId: string }) {
           )}
           {szerkeszthet && !!sorok?.length && (
             <div className="row" style={{ alignItems: "center", gap: 10 }}>
-              <NyugtaMezo
-                nyugta={{
-                  ...nyugta,
-                  setSzam: (v: string | null) => {
-                    setBeirtSzam(v !== null);
-                    nyugta.setSzam(v);
-                  },
-                }}
-              />
-              <small style={{ color: "var(--color-text-muted)" }}>A testvérek egy nyugtára kerülnek.</small>
+              <NyugtaMezo nyugta={nyugta} />
+              <small style={{ color: "var(--color-text-muted)" }}>Egy nyugtára kerülnek, amíg lent az „Új nyugta” gombra nem kattintasz.</small>
             </div>
           )}
           {sorok && sorok.length === 0 && <p style={{ color: "var(--color-text-muted)", margin: 0 }}>Még nincs gyerek a listán. A „+ Hozzáadás” gombbal vehet fel valakit.</p>}

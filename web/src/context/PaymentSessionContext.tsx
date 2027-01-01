@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
-import { nyugtaElkuldve, nyugtaVege } from "../lib/nyugtaValasztas";
+import { maiNyugtaNap, nyitottBeallit, nyitottFiok, nyitottNyugta, nyugtaElkuldve, nyugtaVege } from "../lib/nyugtaValasztas";
+import { useAuth } from "./AuthContext";
 
 /** A szerver nyugta-adata egy befizetés rögzítésekor. */
 export interface NyugtaInfo {
@@ -58,8 +59,8 @@ interface PaymentSessionValue {
   kuldesek: Kuldes[];
   /** Háttérben elküldi a befizetéseket (az űrlap azonnal bezárható). Igaz, ha minden rögzült. */
   kuld: (gyulekezetId: string, nyugta: NyugtaKeres, tetelek: Kuldendo[]) => Promise<boolean>;
-  /** Máshogy rögzített befizetés (ajándék) eredménye. */
-  jelez: (valasz: BefizetesValasz, tetel: { personId: string; nev: string; osszeg: number }) => void;
+  /** Máshogy rögzített befizetés (ajándék) eredménye. `uj`: most került a könyvbe (nem egy régi javítása). */
+  jelez: (valasz: BefizetesValasz, tetel: { personId: string; nev: string; osszeg: number }, uj: boolean) => void;
   ujra: (id: string) => void;
   bezar: (id: string) => void;
   /** Egy nyugta számának javítása (a számozás onnan folytatódik). */
@@ -74,6 +75,15 @@ const ujAzonosito = () => `${Date.now().toString(36)}-${Math.random().toString(3
 
 type Valasz = BefizetesValasz | { befizetesek: (BefizetesValasz & { ev: number | null; osszeg: number })[] };
 
+/** A mentés válaszából: melyik nyugtára került. Ha közben „Új nyugta” volt, nem nyitja meg újra. */
+function nyitottFrissit(v: BefizetesValasz, kuldottSzam: string | undefined) {
+  const n = v.nyugta;
+  if (!n?.szam) return;
+  const most = nyitottNyugta(n.gyulekezetId);
+  if (kuldottSzam ? most?.szam !== kuldottSzam : false) return;
+  nyitottBeallit(n.gyulekezetId, { szam: n.szam, id: n.id, nap: maiNyugtaNap() });
+}
+
 /** Amiről a felhasználónak tudnia kell (a sikeres, rendes mentésnél semmi). */
 function uzenet(t: { nev: string; osszeg: number }, v: BefizetesValasz): string[] {
   if (v.ellenorzes) return [`${t.nev}, ${fmtLej(t.osszeg)}: nem írtam be még egyszer. ${v.ellenorzes.ok}.`];
@@ -86,6 +96,9 @@ export function PaymentSessionProvider({ children }: { children: ReactNode }) {
   const [kuldesek, setKuldesek] = useState<Kuldes[]>([]);
   const tar = useRef(kuldesek);
   tar.current = kuldesek;
+
+  const { user } = useAuth();
+  useEffect(() => nyitottFiok(user?.id ?? ""), [user?.id]);
 
   const frissit = useCallback(() => setVersion((v) => v + 1), []);
   const erintett = useCallback((personIds: string[]) => {
@@ -108,11 +121,17 @@ export function PaymentSessionProvider({ children }: { children: ReactNode }) {
       const personIds = [...new Set(k.hatralek.map((t) => t.personId))];
       const szam = k.nyugta.nyugtaszam;
       if (szam) nyugtaElkuldve(k.gyulekezetId, szam);
+      // a beírt számú (készpénzes) nyugta azonnal nyitott: a következő űrlap is ezt a számot kapja
+      const elotte = nyitottNyugta(k.gyulekezetId);
+      const nap = maiNyugtaNap();
+      if (szam) nyitottBeallit(k.gyulekezetId, { szam, id: elotte?.szam === szam && elotte.nap === nap ? elotte.id : null, nap });
       try {
         while (k.hatralek.length) {
           const t = k.hatralek[0];
           // egy mentés = egy munkamenet: szám nélkül is egy nyugtára kerülnek
           const v = await api.post<Valasz>(t.url, { ...t.torzs, ...k.nyugta, munkamenet: k.id });
+          const valaszok = "befizetesek" in v ? v.befizetesek : [v];
+          for (const b of valaszok) nyitottFrissit(b, szam);
           const uj = "befizetesek" in v ? v.befizetesek.flatMap((b) => uzenet({ nev: t.nev, osszeg: b.osszeg }, b)) : uzenet(t, v);
           k = { ...k, uzenetek: [...new Set([...k.uzenetek, ...uj])], hatralek: k.hatralek.slice(1) };
           mutat(k);
@@ -124,6 +143,9 @@ export function PaymentSessionProvider({ children }: { children: ReactNode }) {
         mutat({ ...k, allapot: "hiba", uzenetek: [...k.uzenetek, e instanceof TypeError ? "Nincs kapcsolat a szerverrel." : e instanceof Error ? e.message : "A mentés nem sikerült"] });
         return false;
       } finally {
+        // semmi sem került a nyugtára (hiba, vagy már a könyvben volt): marad az előző állapot
+        const most = nyitottNyugta(k.gyulekezetId);
+        if (szam && most?.szam === szam && !most.id) nyitottBeallit(k.gyulekezetId, elotte);
         nyugtaVege(k.gyulekezetId);
         erintett(personIds);
       }
@@ -137,7 +159,8 @@ export function PaymentSessionProvider({ children }: { children: ReactNode }) {
   );
 
   const jelez = useCallback<PaymentSessionValue["jelez"]>(
-    (v, t) => {
+    (v, t, ujBefizetes) => {
+      if (ujBefizetes && v.nyugta?.szam) nyitottBeallit(v.gyulekezetId, { szam: v.nyugta.szam, id: v.nyugta.id, nap: maiNyugtaNap() });
       const uzenetek = uzenet(t, v);
       if (uzenetek.length) mutat({ id: ujAzonosito(), gyulekezetId: v.gyulekezetId, nyugta: {}, allapot: "figyelem", uzenetek, hatralek: [] });
       nyugtaVege(v.gyulekezetId);
