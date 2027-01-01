@@ -22,7 +22,8 @@ import { Csoport } from "../components/Csoport";
 import { SzerkesztoSzekcio } from "../components/SzerkesztoSzekcio";
 import { MezoLista, KERESZTELES_MEZOK, KONFIRMACIO_MEZOK, uresErtekek, torzsBol } from "../components/AnyakonyviMezok";
 import { szemelyNev, szuletesiSorrend } from "../lib/nev";
-import { RENDEZESEK, szurRendez, szemelyRangsor, type SzuroBeallitas, type Rendezes } from "../lib/haztartasSzuro";
+import { RENDEZESEK, JARULEK_NEVEK, aktivSzemelySzuro, szurRendez, szemelyRangsor, type SzuroBeallitas, type Rendezes, type JarulekAllapot } from "../lib/haztartasSzuro";
+import { HaztartasTablazat, HONAPOK, utcaLista } from "../components/HaztartasTablazat";
 import { nyomtatDokumentum } from "../lib/nyomtatas";
 
 interface HouseholdMemberTag {
@@ -44,6 +45,25 @@ interface HouseholdMemberTag {
   tobbEveElmaradt: boolean;
   tartozasOsszeg: number;
   tartozasEvek: TartozasEv[];
+  confirmation?: { id: string } | null;
+  positions?: { tisztseg: string }[];
+}
+
+const TISZTSEG_NEVEK: Record<string, string> = {
+  PRESBITER: "Presbiter",
+  POTPRESBITER: "Pótpresbiter",
+  GONDNOK: "Gondnok",
+  FOGONDNOK: "Főgondnok",
+  NOSZOVETSEGI_TAG: "Nőszövetségi tag",
+  NOSZOVETSEGI_ELNOK: "Nőszövetség elnöke",
+};
+
+/** Egy személy idei járulékának állása a szűréshez és a táblázathoz - ugyanazok a szabályok, mint a sorok színezésénél. */
+function jarulekAllapot(t: HouseholdMemberTag): JarulekAllapot | null {
+  const szin = memberHighlight(t)?.szin;
+  if (!szin) return null;
+  if (szin === "baj") return t.tobbEveElmaradt ? "tartozas" : "nem";
+  return szin;
 }
 
 interface HouseholdView {
@@ -72,10 +92,18 @@ const FILTER_LABELS: Record<string, (v: string) => string> = {
   csall: (v) => `Családi állapot: ${CSALADI_ALLAPOT_NEVEK[v as CsaladiAllapot] ?? v}`,
   hiany: () => "Nincs születési dátuma",
   csv: (v) => (v === "VEGYES" ? "Vegyes vallású családok" : "Egyező vallású családok"),
+  neme: (v) => (v === "FERFI" ? "Férfiak" : "Nők"),
+  utca: (v) => `Utca: ${v.split("|")[1] || v.split("|")[0]}`,
+  jarulek: (v) => `Járulék: ${JARULEK_NEVEK[v as JarulekAllapot] ?? v}`,
+  konf: (v) => (v === "igen" ? "Konfirmáltak" : "Nem konfirmáltak"),
+  tiszt: (v) => `Tisztség: ${TISZTSEG_NEVEK[v] ?? v}`,
+  honap: (v) => `Született: ${HONAPOK[Number(v) - 1] ?? v}`,
 };
 
 /** Ezek a szűrők a böngészőben, a már betöltött listán dolgoznak - nem kerülnek a szerver felé. */
-const KLIENS_KULCSOK = ["rendez", "kisk", "idos", "csall", "vallas", "hiany", "csv"];
+const KLIENS_KULCSOK = ["rendez", "kisk", "idos", "csall", "vallas", "hiany", "csv", "neme", "utca", "jarulek", "konf", "tiszt", "honap"];
+/** A megjelenítés módja (kártyák vagy táblázat, a táblázat rendezése): nem szűrő, és a szerver felé sem megy. */
+const NEZET_KULCSOK = ["nezet", "tsor"];
 
 function DuesBadge({ dues, becsult }: { dues: DuesResult; becsult?: boolean }) {
   if (dues.felmentve) {
@@ -195,7 +223,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
   // megtekintésre jogosult egyházmegyei gyülekezeteket böngész, ne kapjon hozzáadás lehetőséget).
   const canAddHere = gyulekezetId ? canEditGyulekezet(user, gyulekezetId) : editableGyulekezetek.length > 0;
 
-  const extraFilterEntries = Array.from(searchParams.entries()).filter(([k]) => k !== "gyulekezetId" && k !== "q");
+  const extraFilterEntries = Array.from(searchParams.entries()).filter(([k]) => k !== "gyulekezetId" && k !== "q" && !NEZET_KULCSOK.includes(k));
 
   const loadRequestId = useRef(0);
 
@@ -203,7 +231,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
     const effectiveParams = new URLSearchParams(searchParams);
     if (gyulekezetId) effectiveParams.set("gyulekezetId", gyulekezetId);
     else effectiveParams.delete("gyulekezetId");
-    for (const k of KLIENS_KULCSOK) effectiveParams.delete(k);
+    for (const k of [...KLIENS_KULCSOK, ...NEZET_KULCSOK]) effectiveParams.delete(k);
     const qs = effectiveParams.toString();
     const requestId = ++loadRequestId.current;
     setBetolt(true);
@@ -223,7 +251,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
   // Csak a szervert érintő paraméterek változása tölti újra a listát (a kliensoldali szűrők/rendezés azonnal érvényesül).
   const szerverParamKulcs = (() => {
     const p = new URLSearchParams(searchParams);
-    for (const k of KLIENS_KULCSOK) p.delete(k);
+    for (const k of [...KLIENS_KULCSOK, ...NEZET_KULCSOK]) p.delete(k);
     return p.toString();
   })();
 
@@ -310,19 +338,40 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
     vallas: searchParams.get("vallas") ?? "",
     hiany: (searchParams.get("hiany") ?? "") as SzuroBeallitas["hiany"],
     csv: (searchParams.get("csv") ?? "") as SzuroBeallitas["csv"],
+    neme: (searchParams.get("neme") ?? "") as SzuroBeallitas["neme"],
+    utca: searchParams.get("utca") ?? "",
+    jarulek: (searchParams.get("jarulek") ?? "") as SzuroBeallitas["jarulek"],
+    konf: (searchParams.get("konf") ?? "") as SzuroBeallitas["konf"],
+    tiszt: searchParams.get("tiszt") ?? "",
+    honap: searchParams.get("honap") ?? "",
   };
+  const tablazat = searchParams.get("nezet") === "tabla";
+  function setNezet(kulcs: "nezet" | "tsor", ertek: string) {
+    const params = new URLSearchParams(searchParams);
+    if (ertek) params.set(kulcs, ertek);
+    else params.delete(kulcs);
+    setSearchParams(params, { replace: true });
+  }
   function setSzuro(kulcs: keyof SzuroBeallitas, ertek: string) {
     const params = new URLSearchParams(searchParams);
     if (!ertek || (kulcs === "rendez" && ertek === "cim")) params.delete(kulcs);
     else params.set(kulcs, ertek);
     setSearchParams(params, { replace: true });
   }
-  const lathatoHaztartasok = szurRendez(households, szuro, (t) => calcAge(t.szuletesiDatum));
+  // táblázatban az oszlopfej rendez, a lista alaprendje a cím
+  const lathatoHaztartasok = szurRendez(households, tablazat ? { ...szuro, rendez: "cim" } : szuro, (t) => calcAge(t.szuletesiDatum), jarulekAllapot);
+  const tablaSorok = tablazat
+    ? lathatoHaztartasok.flatMap((h) => h.tagok.filter((t) => searchParams.get("elhunyt") === "true" || !t.elhunyt).map((t) => ({ t, h })))
+    : [];
+  // a vallás lenyílója: egy felekezet csak egyszer szerepel, akárhogy írták be
+  const vallasok = [...new Map(households.flatMap((h) => h.tagok.map((t) => (t.vallas ?? "").trim()).filter(Boolean)).map((v) => [v.toLowerCase(), v.toLowerCase() === "jehova tanúja" ? v : v.toLowerCase()])).values()].sort((a, b) => a.localeCompare(b, "hu"));
+  // személyre szűrt listában a kártyán csak a találatok látszanak: az egy látszó tag nem jelenti, hogy egyedül él
+  const szurtTagok = aktivSzemelySzuro(szuro) || ["q", "elhunyt", "nem", "korTol", "korIg", "tisztseg", "konfirmalt"].some((k) => searchParams.get(k));
   const talalatTagok = lathatoHaztartasok.reduce((sum, h) => sum + h.tagok.length, 0);
   // a szűrők alapból csukva; ha a megnyitott címben már van aktív szűrő, nyitva
   const [szuroNyitva, setSzuroNyitva] = useState(() => KLIENS_KULCSOK.some((k) => searchParams.has(k)));
   // Legidősebb/legfiatalabb rendezésnél személyek rangsora (háztartásokon átívelően), nem háztartás-kártyák.
-  const rangsorMod = szuro.rendez === "legidosebb" || szuro.rendez === "legfiatalabb";
+  const rangsorMod = !tablazat && (szuro.rendez === "legidosebb" || szuro.rendez === "legfiatalabb");
   const rangsor = rangsorMod ? szemelyRangsor<HouseholdMemberTag, HouseholdView>(lathatoHaztartasok, szuro.rendez === "legidosebb") : [];
   // cím szerinti rendezésnél utcánként egy tömb (a lista már utca, azon belül házszám szerint jön), különben egyetlen
   const cimRend = szuro.rendez === "cim";
@@ -352,6 +401,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
 
   function clearExtraFilters() {
     const params = new URLSearchParams();
+    if (tablazat) params.set("nezet", "tabla");
     if (gyulekezetId) params.set("gyulekezetId", gyulekezetId);
     if (query) params.set("q", query);
     setSearchParams(params);
@@ -425,6 +475,9 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
           –
           <input type="number" min="0" inputMode="numeric" value={korIg} onChange={(e) => setKor("korIg", e.target.value)} placeholder="ig" aria-label="Életkor-ig (év)" />
         </div>
+        <button type="button" className="btn btn-secondary" onClick={() => setNezet("nezet", tablazat ? "" : "tabla")}>
+          {tablazat ? "Kártyák" : "Táblázat"}
+        </button>
         <button type="button" className="btn btn-secondary" onClick={() => setSzuroNyitva((v) => !v)} aria-expanded={szuroNyitva}>
           Szűrők<span className="csak-szeles">&nbsp;és rendezés</span> {szuroNyitva ? "▴" : "▾"}
           {kliensSzuroAktiv && (
@@ -438,6 +491,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
       {szuroNyitva && (
       <div className="card" style={{ padding: "14px 16px" }}>
         <div className="row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
+          {!tablazat && (
           <div className="field" style={{ minWidth: "min(260px, 100%)" }}>
             <label htmlFor="rendez">Rendezés</label>
             <select id="rendez" value={szuro.rendez} onChange={(e) => setSzuro("rendez", e.target.value)}>
@@ -448,6 +502,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
               ))}
             </select>
           </div>
+          )}
           <div className="field" style={{ minWidth: "min(170px, 100%)" }}>
             <label htmlFor="kisk">Életkor szerint</label>
             <select id="kisk" value={szuro.kisk} onChange={(e) => setSzuro("kisk", e.target.value)}>
@@ -463,14 +518,40 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
               <option value="van">Csak a 70 éves és idősebbek</option>
             </select>
           </div>
+          {!tablazat && (
+          <>
+          <div className="field" style={{ minWidth: "min(130px, 100%)" }}>
+            <label htmlFor="neme">Nem</label>
+            <select id="neme" value={szuro.neme} onChange={(e) => setSzuro("neme", e.target.value)}>
+              <option value="">Mind</option>
+              <option value="FERFI">Férfi</option>
+              <option value="NO">Nő</option>
+            </select>
+          </div>
+          <div className="field" style={{ minWidth: "min(190px, 100%)" }}>
+            <label htmlFor="utca">Utca</label>
+            <select id="utca" value={szuro.utca} onChange={(e) => setSzuro("utca", e.target.value)}>
+              <option value="">Mind</option>
+              {utcaLista(households).map((u) => (
+                <option key={u.kulcs} value={u.kulcs}>{u.cimke}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field" style={{ minWidth: "min(220px, 100%)" }}>
+            <label htmlFor="jarulek">Idei járulék</label>
+            <select id="jarulek" value={szuro.jarulek} onChange={(e) => setSzuro("jarulek", e.target.value)}>
+              <option value="">Mind</option>
+              {Object.entries(JARULEK_NEVEK).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+          </div>
           <div className="field" style={{ minWidth: "min(190px, 100%)" }}>
             <label htmlFor="vallas">Vallás</label>
             <select id="vallas" value={szuro.vallas} onChange={(e) => setSzuro("vallas", e.target.value)}>
               <option value="">Mind</option>
-              {Array.from(new Set(households.flatMap((h) => h.tagok.map((t) => (t.vallas ?? "").trim()).filter(Boolean)))).sort((a, b) => a.localeCompare(b, "hu")).map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
+              {vallasok.map((v) => (
+                <option key={v} value={v}>{v}</option>
               ))}
             </select>
           </div>
@@ -482,6 +563,34 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
                 <option key={k} value={k}>
                   {CSALADI_ALLAPOT_NEVEK[k]}
                 </option>
+              ))}
+            </select>
+          </div>
+          <div className="field" style={{ minWidth: "min(150px, 100%)" }}>
+            <label htmlFor="honap">Születési hónap</label>
+            <select id="honap" value={szuro.honap} onChange={(e) => setSzuro("honap", e.target.value)}>
+              <option value="">Mind</option>
+              {HONAPOK.map((h, i) => (
+                <option key={h} value={String(i + 1).padStart(2, "0")}>{h}</option>
+              ))}
+            </select>
+          </div>
+          </>
+          )}
+          <div className="field" style={{ minWidth: "min(160px, 100%)" }}>
+            <label htmlFor="konf">Konfirmáció</label>
+            <select id="konf" value={szuro.konf} onChange={(e) => setSzuro("konf", e.target.value)}>
+              <option value="">Mind</option>
+              <option value="igen">Konfirmált</option>
+              <option value="nem">Nem konfirmált</option>
+            </select>
+          </div>
+          <div className="field" style={{ minWidth: "min(170px, 100%)" }}>
+            <label htmlFor="tiszt">Tisztség</label>
+            <select id="tiszt" value={szuro.tiszt} onChange={(e) => setSzuro("tiszt", e.target.value)}>
+              <option value="">Mind</option>
+              {Object.entries(TISZTSEG_NEVEK).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
               ))}
             </select>
           </div>
@@ -498,7 +607,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
               type="button"
               onClick={() => {
                 const params = new URLSearchParams(searchParams);
-                for (const k of KLIENS_KULCSOK) params.delete(k);
+                for (const k of [...KLIENS_KULCSOK, "tsor"]) params.delete(k);
                 setSearchParams(params, { replace: true });
               }}
             >
@@ -534,8 +643,23 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
       )}
 
       {betolt && households.length === 0 && <PageLoader compact />}
-      {!betolt && lathatoHaztartasok.length === 0 && <p>Nincs találat.</p>}
-      {kliensSzuroAktiv && lathatoHaztartasok.length > 0 && (
+      {!betolt && !tablazat && lathatoHaztartasok.length === 0 && <p>Nincs találat.</p>}
+      {tablazat && !betolt && (
+        <>
+          <p style={{ margin: 0, fontWeight: 600 }}>{tablaSorok.length} személy, {lathatoHaztartasok.length} háztartásban</p>
+          <HaztartasTablazat
+            sorok={tablaSorok}
+            rendezes={searchParams.get("tsor") ?? ""}
+            setRendezes={(v) => setNezet("tsor", v)}
+            szuro={szuro}
+            setSzuro={setSzuro}
+            utcak={utcaLista(households)}
+            vallasok={vallasok}
+            jarulek={jarulekAllapot}
+          />
+        </>
+      )}
+      {!tablazat && kliensSzuroAktiv && lathatoHaztartasok.length > 0 && (
         <p style={{ margin: 0, fontWeight: 600 }}>
           {lathatoHaztartasok.length} háztartásban {talalatTagok} személy a szűrők szerint (összesen {households.length} háztartásból)
         </p>
@@ -568,7 +692,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
           ))}
         </div>
       )}
-      {!rangsorMod && (
+      {!rangsorMod && !tablazat && (
       <div className="haz-lista">
         <FizetesJelmagyarazat />
         {utcaCsoportok.map(([kulcs, lista]) => (
@@ -604,7 +728,7 @@ export function Households({ fulek }: { fulek?: ReactNode }) {
                     })}
                     {/* egy személynél a második sor helye megmarad, hogy minden kártya egyforma legyen */}
                     {elsok.length < 2 && <span className="haz-nev" aria-hidden="true">&nbsp;</span>}
-                    <span className="haz-tobbi">{tobbi > 0 ? `+ ${tobbi} személy` : egyedul ? "egyedül" : "\u00a0"}</span>
+                    <span className="haz-tobbi">{tobbi > 0 ? `+ ${tobbi} személy` : egyedul && !szurtTagok ? "egyedül" : "\u00a0"}</span>
                   </button>
                 );
               })}

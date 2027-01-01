@@ -98,6 +98,7 @@ const TABLES: TableConfig[] = [
 
   // ---------- Iktató, utalvány, elszámolás ----------
   { key: "iktatoTetelek", delegate: "iktatoTetel", softDelete: false, ujSor: "sztorno", egyedi: ["gyulekezetId", "ev", "sor"], szamozott: true, scopeWhere: (id) => ({ gyulekezetId: id }) },
+  { key: "presbiteriMeghivok", delegate: "presbiteriMeghivo", softDelete: false, ujSor: "marad", egyedi: ["iktatoTetelId"], hivatkozik: [["iktatoTetelek", "iktatoTetelId"]], scopeWhere: (id) => ({ gyulekezetId: id }) },
   { key: "utalvanyok", delegate: "utalvany", softDelete: false, ujSor: "sztorno", egyedi: ["gyulekezetId", "ev", "tipus", "sorszam"], szamozott: true, scopeWhere: (id) => ({ gyulekezetId: id }) },
   { key: "elszamolasok", delegate: "elszamolas", softDelete: false, ujSor: "sztorno", egyedi: ["gyulekezetId", "ev", "sorszam"], szamozott: true, scopeWhere: (id) => ({ gyulekezetId: id }) },
   { key: "elszamolasTetelek", delegate: "elszamolasTetel", softDelete: true, szulo: { key: "elszamolasok", mezo: "elszamolasId" }, hivatkozik: [["elszamolasok", "elszamolasId"]], scopeWhere: (id) => ({ gyulekezetId: id, ...TORLOTTEKKEL }) },

@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../auth/plugin.js";
 import { canAccessGyulekezet, canEditGyulekezet } from "../auth/scope.js";
@@ -132,6 +133,65 @@ async function evZar(tx: { $queryRaw: (q: TemplateStringsArray, ...v: unknown[])
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`iktato:${gyulekezetId}:${ev}`}))::text`;
 }
 
+export interface UjIktatoAdat {
+  gyulekezetId: string;
+  datum: string;
+  irany: "ERKEZETT" | "KULDOTT";
+  valaszE: boolean;
+  cim: string;
+  targy: string;
+  lapok: number;
+  iratgyujto?: string | null;
+  kuldoIktatoszam?: string | null;
+  kuldoKelte?: string | null;
+  mellekletekSzama?: number | null;
+  elintezesDatuma?: string | null;
+  megjegyzes?: string | null;
+  hivatkozas?: string | null;
+}
+
+/**
+ * Új iktatótétel a hívó tranzakciójában (a gyülekezet+év szerinti zárral együtt). A számot, a sorszámot és a gyűjtői
+ * sorszámot itt kapja; az iktatókönyv és a hozzá iktatott iratok (pl. presbiteri meghívó) így egyetlen szabályt követnek.
+ */
+export async function ujIktatoTetel(tx: Prisma.TransactionClient, d: UjIktatoAdat): Promise<{ hiba: string } | { t: Sor; sorok: IktatoSor[] }> {
+  const ev = Number(d.datum.slice(0, 4));
+  await evZar(tx, d.gyulekezetId, ev);
+  const sorok = ((await tx.iktatoTetel.findMany({ where: { gyulekezetId: d.gyulekezetId, ev }, orderBy: { sor: "asc" } })) as Sor[]).map(calcSor);
+  const hibaDatum = ujDatumHiba(sorok, d.datum, ev);
+  if (hibaDatum) return { hiba: hibaDatum };
+  const k = kovetkezoSzam(sorok, d.valaszE);
+  if (!k.ok) return { hiba: k.hiba };
+  const iratgyujto = nullaz(d.iratgyujto);
+  const kuldoIktatoszam = nullaz(d.kuldoIktatoszam);
+  const kuldoKelte = nullaz(d.kuldoKelte);
+  const elintezes = nullaz(d.elintezesDatuma);
+  const t = (await tx.iktatoTetel.create({
+    data: {
+      gyulekezetId: d.gyulekezetId,
+      ev,
+      sor: k.sor,
+      szam: k.szam,
+      datum: napDatum(d.datum),
+      irany: d.irany,
+      kuldoIktatoszam,
+      // Az Excelben a küldő keltezése alapból az érkezés napja, ha a küldő iktatószáma ki van töltve
+      kuldoKelte: kuldoKelte ? napDatum(kuldoKelte) : kuldoIktatoszam ? napDatum(d.datum) : null,
+      cim: d.cim,
+      targy: d.targy,
+      iratgyujto,
+      gyujtoSorszam: iratgyujto ? kovetkezoGyujtoSorszam(sorok, iratgyujto) : null,
+      lapok: d.lapok,
+      mellekletekSzama: d.mellekletekSzama ?? null,
+      elintezesDatuma: elintezes ? napDatum(elintezes) : null,
+      valaszE: d.valaszE,
+      megjegyzes: nullaz(d.megjegyzes),
+      hivatkozas: nullaz(d.hivatkozas),
+    },
+  })) as Sor;
+  return { t, sorok };
+}
+
 export async function iktatoRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireAuth);
   // A NUL karakter (\u0000) az adatbázis szövegmezőibe nem írható (500-as hiba lenne): a törzsben sehol sem fogadjuk el
@@ -195,37 +255,9 @@ export async function iktatoRoutes(app: FastifyInstance) {
     for (let kiserlet = 0; kiserlet < 3; kiserlet++) {
       try {
         const eredmeny = await sorbanAllit(`iktato:${d.gyulekezetId}:${ev}`, () => prisma.$transaction(async (tx) => {
-          await evZar(tx, d.gyulekezetId, ev);
-          const sorok = ((await tx.iktatoTetel.findMany({ where: { gyulekezetId: d.gyulekezetId, ev }, orderBy: { sor: "asc" } })) as Sor[]).map(calcSor);
-          const hibaDatum = ujDatumHiba(sorok, d.datum, ev);
-          if (hibaDatum) return { hiba: hibaDatum };
-          const k = kovetkezoSzam(sorok, d.valaszE);
-          if (!k.ok) return { hiba: k.hiba };
-          const t = (await tx.iktatoTetel.create({
-            data: {
-              gyulekezetId: d.gyulekezetId,
-              ev,
-              sor: k.sor,
-              szam: k.szam,
-              datum: napDatum(d.datum),
-              irany: d.irany,
-              kuldoIktatoszam,
-              // Az Excelben a küldő keltezése alapból az érkezés napja, ha a küldő iktatószáma ki van töltve
-              kuldoKelte: kuldoKelte ? napDatum(kuldoKelte) : kuldoIktatoszam ? napDatum(d.datum) : null,
-              cim: d.cim,
-              targy: d.targy,
-              iratgyujto,
-              gyujtoSorszam: iratgyujto ? kovetkezoGyujtoSorszam(sorok, iratgyujto) : null,
-              lapok: d.lapok,
-              mellekletekSzama: d.mellekletekSzama ?? null,
-              elintezesDatuma: elintezes ? napDatum(elintezes) : null,
-              valaszE: d.valaszE,
-              megjegyzes: nullaz(d.megjegyzes),
-              hivatkozas: nullaz(d.hivatkozas),
-            },
-          })) as Sor;
-          const mind = [...sorok, calcSor(t)];
-          return { tetel: dto(t, lapTartomanyok(mind)) };
+          const r = await ujIktatoTetel(tx as unknown as Prisma.TransactionClient, d);
+          if ("hiba" in r) return { hiba: r.hiba };
+          return { tetel: dto(r.t, lapTartomanyok([...r.sorok, calcSor(r.t)])) };
         }, SOROS_TRANZAKCIO));
         if ("hiba" in eredmeny) return reply.code(409).send({ error: eredmeny.hiba });
         return {

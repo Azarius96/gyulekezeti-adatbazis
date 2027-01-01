@@ -35,6 +35,7 @@ import { giftsRoutes } from "./modules/gifts.routes.js";
 import { konyvelesRoutes } from "./modules/konyveles.routes.js";
 import { kivonatRoutes } from "./modules/kivonat.routes.js";
 import { iktatoRoutes } from "./modules/iktato.routes.js";
+import { presbiteriMeghivoRoutes } from "./modules/presbiteriMeghivo.routes.js";
 import { utalvanyRoutes } from "./modules/utalvany.routes.js";
 import { elszamolasRoutes } from "./modules/elszamolas.routes.js";
 import { raktarRoutes } from "./modules/raktar.routes.js";
@@ -136,6 +137,7 @@ export async function buildApp() {
   await app.register(konyvelesRoutes);
   await app.register(kivonatRoutes);
   await app.register(iktatoRoutes);
+  await app.register(presbiteriMeghivoRoutes);
   await app.register(utalvanyRoutes);
   await app.register(elszamolasRoutes);
   await app.register(raktarRoutes);

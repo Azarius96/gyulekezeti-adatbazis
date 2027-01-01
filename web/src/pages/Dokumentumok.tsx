@@ -78,6 +78,15 @@ export function Dokumentumok() {
       </p>
 
       <DocumentCard
+        title="Presbiteri meghívó"
+        description="Meghívó a presbiteri gyűlésre napirenddel és a presbiterek aláírólistájával. A létrehozásakor az iktatókönyvbe is bekerül, a száma onnan jön."
+      >
+        <Link className="btn" style={{ alignSelf: "flex-start" }} to="/presbiteri-meghivo">
+          Megnyitás →
+        </Link>
+      </DocumentCard>
+
+      <DocumentCard
         title="Teljes adatexport (Excel)"
         description="Az elérhető gyülekezet(ek) összes rögzített adata egyetlen táblában, soronként egy személlyel — biztonsági másolatként vagy egyházmegyei/kerületi jelentéshez."
       >

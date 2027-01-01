@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { egysegesVallas } from "../lib/vallasTipus.js";
 import { prisma } from "../lib/prisma.js";
 import { isAdmin } from "../auth/scope.js";
 import {
@@ -128,7 +129,7 @@ export async function importRoutes(app: FastifyInstance) {
           nem: row.nem,
           szuletesiDatum,
           szuletesiHely: row.szuletesiHely,
-          vallas: row.vallas,
+          vallas: egysegesVallas(row.vallas),
           megjegyzes: row.megjegyzes,
           gyulekezetId: upload.gyulekezetId,
         },

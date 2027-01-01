@@ -57,6 +57,16 @@ function NyugtaAblak({ gyulekezetId, nyitott, gyulekezetNev }: { gyulekezetId: s
   const osszesen = tetelek?.reduce((a, t) => a + t.osszeg, 0);
   const regi = nyitott.nap !== maiNyugtaNap();
 
+  const vegosszeg = ment || osszesen === undefined ? "mentés…" : fmtLej(osszesen);
+
+  if (nyitott.rejtve) {
+    return (
+      <button type="button" className="nyugta-lap nyugta-csik" title="A nyugta ablakának megnyitása" onClick={() => nyitottBeallit(gyulekezetId, { ...nyitott, rejtve: false })}>
+        Nyugta {nyitott.szam} · <strong>{vegosszeg}</strong> ▴
+      </button>
+    );
+  }
+
   return (
     <section className="nyugta-lap nyugta-ablak" aria-label={`Nyugta ${nyitott.szam}`}>
       {gyulekezetNev && <small className="nyugta-halvany">{gyulekezetNev}</small>}
@@ -67,7 +77,10 @@ function NyugtaAblak({ gyulekezetId, nyitott, gyulekezetNev }: { gyulekezetId: s
             {tetelek ? `${tetelek.length} befizetés` : ""} {nyitva ? "▾" : "▴"}
           </small>
         </button>
-        <strong className="nyugta-ablak-osszeg">{ment || osszesen === undefined ? "mentés…" : fmtLej(osszesen)}</strong>
+        <strong className="nyugta-ablak-osszeg">{vegosszeg}</strong>
+        <button type="button" className="nyugta-x nyugta-kicsinyit" aria-label="Elrejtés" title="Elrejtés (a nyugta nyitva marad)" onClick={() => nyitottBeallit(gyulekezetId, { ...nyitott, rejtve: true })}>
+          −
+        </button>
       </div>
       {nyitva && tetelek && (
         <div className="nyugta-sorok">

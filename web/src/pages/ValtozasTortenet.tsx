@@ -4,6 +4,8 @@ import { PageLoader } from "../components/Loading";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useSelectedGyulekezet } from "../context/GyulekezetContext";
+import { useAuth } from "../context/AuthContext";
+import { TabSav } from "../components/ui/Modul";
 
 interface AuditItem {
   id: string;
@@ -21,6 +23,7 @@ interface AuditItem {
   targetPersonId: string | null;
   targetHousehold: string | null;
   targetAlkalom: string | null;
+  nyugtaszam: string | null;
 }
 
 const FIELD_LABELS: Record<string, string> = {
@@ -38,27 +41,6 @@ const FIELD_LABELS: Record<string, string> = {
   fajta: "Kilépés módja", celEgyhaz: "Másik egyház", telefon: "Telefonszám", foglalkozas: "Foglalkozás",
   szam: "Nyugtaszám", kovetkezo: "Következő nyugtaszám", konyvelendo: "Könyvelendő", leiras: "Leírás",
 };
-
-/** A pénzösszeg a rekordból (befizetés, adomány, ajándék befizetése, sírhelymegváltás, sírhelyár): ha van, a sor fejlécében is látszik. */
-function osszegInfo(item: AuditItem): string | null {
-  const snap = (item.after ?? item.before ?? {}) as Record<string, unknown>;
-  const szam = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
-  const lej = (n: number) => `${Math.round(n * 100) / 100} lej`;
-  const reszek: string[] = [];
-  if (item.entity === "GiftRecipient") {
-    const fizetve = szam(snap.fizetettOsszeg);
-    if (snap.fizetett && fizetve !== null) reszek.push(`befizetve: ${lej(fizetve)}`);
-    else if (snap.fizetett) reszek.push("fizetett");
-    else if (snap.igenyelt) reszek.push("igényelte");
-  } else {
-    const osszeg = szam(snap.osszeg);
-    if (osszeg !== null) reszek.push(lej(osszeg));
-  }
-  if (reszek.length === 0) return null;
-  if (item.targetAlkalom) reszek.push(item.targetAlkalom);
-  if (typeof snap.ev === "number") reszek.push(String(snap.ev));
-  if (typeof snap.celja === "string" && snap.celja) reszek.push(snap.celja);
-  return reszek.join(" · ");};
 
 // Technikai mezők, amiket sosem mutatunk a változás-listában.
 const HIDDEN_FIELDS = new Set(["id", "createdAt", "updatedAt", "deletedAt", "passwordHash", "munkamenet", "nevKezi", "megjegyzesKezi", "autoTorolve"]);
@@ -108,6 +90,7 @@ const ENTITY_LABELS: Record<string, string> = {
   KoltsegvetesJovahagyas: "Költségvetés / számadás jóváhagyása",
   SzamadasKezi: "Számadás kézi sora",
   IktatoTetel: "Iktatott irat",
+  PresbiteriMeghivo: "Presbiteri meghívó",
   Utalvany: "Utalvány",
   Elszamolas: "Elszámolás",
   ElszamolasTetel: "Elszámolás tétele",
@@ -120,9 +103,7 @@ const ENTITY_LABELS: Record<string, string> = {
   MunkanaploKatekezis: "Munkanapló – katekézis",
   MunkanaploCsaladlatogatas: "Munkanapló – családlátogatás",
   LelkesziAdatlap: "Lelkészi jelentés – adatlap",
-  NyugtaSzamozas: "Nyugtaszámozás",
-  Nyugta: "Nyugta",
-  NyugtaTetel: "Nyugta befizetése",
+  NyugtaTetel: "Korábbi tartozás törlesztése",
 };
 
 const ACTION_LABELS: Record<string, { label: string; color: string }> = {
@@ -132,9 +113,95 @@ const ACTION_LABELS: Record<string, { label: string; color: string }> = {
   RESTORE: { label: "Visszaállítva", color: "var(--color-warning, #c98a1f)" },
 };
 
-function fmtDateTime(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleString("hu-HU");
+const oraPerc = (iso: string) => new Date(iso).toLocaleTimeString("hu-HU", { hour: "2-digit", minute: "2-digit" });
+const napFelirat = (iso: string) => new Date(iso).toLocaleDateString("hu-HU", { year: "numeric", month: "long", day: "numeric", weekday: "long" });
+const lej = (n: number) => `${(Math.round(n * 100) / 100).toLocaleString("hu-HU")} lej`;
+
+interface PenzSor {
+  nev: string;
+  mi: string;
+  osszeg: number;
+  /** Módosításnál a korábbi összeg. */
+  volt: number | null;
+  jelzes: "törölve" | "módosítva" | "visszaállítva" | null;
+  kiadas: boolean;
+  /** A befizetés napja, ha nem a rögzítés napja. */
+  befizetve: string | null;
+}
+
+/** Pénzmozgás egy sorban: kitől (kinek), mennyit, mire. Null: nem pénzes bejegyzés. */
+function penzSor(item: AuditItem): PenzSor | null {
+  const b = item.before as Record<string, unknown> | null;
+  const a = item.after as Record<string, unknown> | null;
+  const snap = a ?? b ?? {};
+  const szoveg = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const szam = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
+  let osszeg = szam(snap.osszeg);
+  let volt = item.action === "UPDATE" ? szam(b?.osszeg) : null;
+  let jelzes: PenzSor["jelzes"] = item.action === "DELETE" ? "törölve" : item.action === "RESTORE" ? "visszaállítva" : item.action === "UPDATE" ? "módosítva" : null;
+  let nev = item.targetPersons.join(" és ");
+  let mi = "";
+  let kiadas = false;
+
+  switch (item.entity) {
+    case "DuesPayment":
+      mi = `egyházfenntartó ${snap.ev ?? ""}`.trim();
+      break;
+    case "Donation":
+      mi = ["adomány", szoveg(snap.celja)].filter(Boolean).join(": ");
+      break;
+    case "GravePurchase":
+      mi = "sírhelymegváltás";
+      nev = szoveg(snap.megvaltoNeve) ?? nev;
+      break;
+    case "NyugtaTetel":
+      mi = "korábbi tartozás törlesztése";
+      nev = nev || (szoveg(snap.nev) ?? "");
+      break;
+    case "GiftRecipient": {
+      const elotte = b?.fizetett === true ? szam(b.fizetettOsszeg) : null;
+      const utana = item.action !== "DELETE" && a?.fizetett === true ? szam(a.fizetettOsszeg) : null;
+      if (elotte === null && utana === null) return null;
+      if (item.action === "UPDATE" && elotte === utana) return null;
+      osszeg = utana ?? elotte;
+      volt = utana !== null ? elotte : null;
+      jelzes = utana === null ? "törölve" : elotte === null ? null : "módosítva";
+      mi = ["ajándék önrész", item.targetAlkalom].filter(Boolean).join(": ");
+      break;
+    }
+    case "KonyvelesiTetel":
+      if (snap.partnerSzamlaId) return null;
+      kiadas = snap.irany === "KIADAS";
+      nev = szoveg(snap.nev) ?? "";
+      mi = szoveg(snap.megjegyzes) ?? (kiadas ? "kiadás" : "bevétel");
+      break;
+    default:
+      return null;
+  }
+  if (osszeg === null || Number.isNaN(osszeg)) return null;
+  const nap = szoveg(snap.fizetesDatuma) ?? (item.entity === "KonyvelesiTetel" || item.entity === "NyugtaTetel" ? szoveg(snap.datum) : null);
+  const befizetve = nap && new Date(nap).toLocaleDateString("hu-HU") !== new Date(item.createdAt).toLocaleDateString("hu-HU") ? new Date(nap).toLocaleDateString("hu-HU") : null;
+  return { nev: nev || "Név nélkül", mi, osszeg, volt: volt !== null && volt !== osszeg ? volt : null, jelzes, kiadas, befizetve };
+}
+
+function PenzBejegyzes({ item, sor, ki }: { item: AuditItem; sor: PenzSor; ki: string | null }) {
+  const reszletek = [sor.mi, item.nyugtaszam && `Nyugta ${item.nyugtaszam}`, sor.befizetve && `befizetve: ${sor.befizetve}`, ki].filter(Boolean).join(" · ");
+  return (
+    <div className={`naplo-sor${sor.jelzes === "törölve" ? " naplo-sor--torolt" : ""}`}>
+      <span className="naplo-ido">{oraPerc(item.createdAt)}</span>
+      <span className="naplo-fo">
+        <strong>{item.targetPersonId && item.targetPersons.length > 0 ? <Link to={`/szemelyek/${item.targetPersonId}`}>{sor.nev}</Link> : sor.nev}</strong>
+        <small>{reszletek}</small>
+      </span>
+      <span className="naplo-osszeg">
+        <strong>
+          {sor.volt !== null && <s>{lej(sor.volt)}</s>} {sor.kiadas ? "−" : ""}
+          {lej(sor.osszeg)}
+        </strong>
+        {sor.jelzes && <small className={sor.jelzes === "törölve" ? "naplo-torolve" : undefined}>{sor.jelzes}</small>}
+      </span>
+    </div>
+  );
 }
 
 /** Csak azokat a mezőket mutatja, amik ténylegesen megváltoztak - ne kelljen a teljes,
@@ -158,62 +225,38 @@ function diffFields(before: Record<string, unknown> | null, after: Record<string
   return out;
 }
 
-function AuditRow({ item }: { item: AuditItem }) {
+function AuditRow({ item, ki }: { item: AuditItem; ki: string | null }) {
   const [open, setOpen] = useState(false);
   const actionInfo = ACTION_LABELS[item.action] ?? { label: item.action, color: "var(--color-text-muted)" };
   const changes = diffFields(item.before, item.after);
-  const isUpdate = item.action === "UPDATE";
-  const subject =
-    item.targetPersons.length > 0
-      ? item.targetPersons.join(" és ")
-      : item.targetHousehold ?? null;
-  const osszeg = osszegInfo(item);
-  const preview = isUpdate
-    ? changes.slice(0, 3).map((c) => `${fieldLabel(c.key)}: ${fmtValue(c.before)} → ${fmtValue(c.after)}`).join(" · ") +
-      (changes.length > 3 ? ` · +${changes.length - 3} további` : "")
-    : "";
+  const subject = item.targetPersons.length > 0 ? item.targetPersons.join(" és ") : item.targetHousehold ?? null;
+  const preview =
+    item.action === "UPDATE"
+      ? changes.slice(0, 3).map((c) => `${fieldLabel(c.key)}: ${fmtValue(c.before)} → ${fmtValue(c.after)}`).join(" · ") +
+        (changes.length > 3 ? ` · +${changes.length - 3} további` : "")
+      : "";
 
   return (
-    <div className="card" style={{ padding: "12px 16px" }}>
-      <div
-        className="row"
-        style={{ justifyContent: "space-between", alignItems: "flex-start", cursor: changes.length ? "pointer" : "default" }}
-        onClick={() => changes.length && setOpen((v) => !v)}
-      >
-        <div className="stack" style={{ gap: 4, minWidth: 0, flex: 1 }}>
-          <div className="row" style={{ alignItems: "center", gap: 10 }}>
-            <span style={{ fontWeight: 700, color: actionInfo.color, fontSize: "var(--font-size-sm)" }}>{actionInfo.label}</span>
-            <span style={{ color: "var(--color-text-muted)" }}>{ENTITY_LABELS[item.entity] ?? item.entity}</span>
-            {osszeg && <strong style={{ color: "var(--color-primary-dark, inherit)" }}>{osszeg}</strong>}
-            {subject && (
-              <strong onClick={(e) => e.stopPropagation()}>
-                {item.targetPersonId && item.targetPersons.length > 0 ? (
-                  <Link to={`/szemelyek/${item.targetPersonId}`}>{subject}</Link>
-                ) : (
-                  subject
-                )}
-              </strong>
-            )}
-          </div>
-          {preview && <div style={{ fontSize: "var(--font-size-sm)", color: "var(--color-text-muted)" }}>{preview}</div>}
-        </div>
-        <div className="stack" style={{ gap: 2, alignItems: "flex-end", flexShrink: 0 }}>
-          <span style={{ fontSize: "var(--font-size-sm)" }}>
-            <span style={{ color: "var(--color-text-muted)" }}>Módosította: </span>
-            <strong>{item.userNev ?? "ismeretlen felhasználó"}</strong>
-          </span>
-          <span style={{ color: "var(--color-text-muted)", fontSize: "var(--font-size-sm)" }}>{fmtDateTime(item.createdAt)}</span>
-        </div>
+    <>
+      <div className="naplo-sor" style={{ cursor: changes.length ? "pointer" : "default" }} onClick={() => changes.length && setOpen((v) => !v)}>
+        <span className="naplo-ido">{oraPerc(item.createdAt)}</span>
+        <span className="naplo-fo">
+          <strong onClick={(e) => e.stopPropagation()}>
+            {subject && item.targetPersonId && item.targetPersons.length > 0 ? <Link to={`/szemelyek/${item.targetPersonId}`}>{subject}</Link> : subject ?? ENTITY_LABELS[item.entity] ?? item.entity}
+          </strong>
+          <small>{[subject ? ENTITY_LABELS[item.entity] ?? item.entity : null, preview, ki].filter(Boolean).join(" · ")}</small>
+        </span>
+        <span className="naplo-osszeg">
+          <small style={{ color: actionInfo.color, fontWeight: 700 }}>{actionInfo.label}</small>
+        </span>
       </div>
       {open && changes.length > 0 && (
-        <div className="stack" style={{ marginTop: 10, gap: 4, borderTop: "1px solid var(--color-border)", paddingTop: 10 }}>
+        <div className="naplo-reszlet">
           {changes.map((c) => (
-            <div key={c.key} className="row" style={{ fontSize: "var(--font-size-sm)", gap: 8 }}>
-              <span style={{ color: "var(--color-text-muted)", minWidth: 160 }}>{fieldLabel(c.key)}</span>
+            <div key={c.key} className="row" style={{ gap: 8 }}>
+              <span style={{ color: "var(--color-text-muted)", minWidth: 140 }}>{fieldLabel(c.key)}</span>
               {c.before !== undefined && (
-                <span style={{ textDecoration: c.after !== undefined ? "line-through" : "none", color: "var(--color-text-muted)" }}>
-                  {fmtValue(c.before)}
-                </span>
+                <span style={{ textDecoration: c.after !== undefined ? "line-through" : "none", color: "var(--color-text-muted)" }}>{fmtValue(c.before)}</span>
               )}
               {c.before !== undefined && c.after !== undefined && <span>→</span>}
               {c.after !== undefined && <span style={{ fontWeight: 600 }}>{fmtValue(c.after)}</span>}
@@ -221,7 +264,7 @@ function AuditRow({ item }: { item: AuditItem }) {
           ))}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -230,6 +273,10 @@ export function ValtozasTortenet() {
   const entityIdFilter = searchParams.get("entityId") ?? "";
   const personIdFilter = searchParams.get("personId") ?? "";
   const [gyulekezetId] = useSelectedGyulekezet();
+  const { user } = useAuth();
+  // egy személy / rekord történeténél minden látszik, egyébként alapból az, hogy kitől mennyi folyt be
+  const [nezet, setNezet] = useCimAllapot("nezet", personIdFilter || entityIdFilter ? "mind" : "bevetel");
+  const bevetel = nezet !== "mind";
   const [entity, setEntity] = useCimAllapot("entity", "");
   const [action, setAction] = useCimAllapot("action", "");
   const [items, setItems] = useState<AuditItem[]>([]);
@@ -252,8 +299,9 @@ export function ValtozasTortenet() {
     setLoading(true);
     const params = new URLSearchParams({ page: String(page), limit: String(limit) });
     if (gyulekezetId) params.set("gyulekezetId", gyulekezetId);
-    if (entity) params.set("entity", entity);
-    if (action) params.set("action", action);
+    if (bevetel) params.set("nezet", "bevetel");
+    if (entity && !bevetel) params.set("entity", entity);
+    if (action && !bevetel) params.set("action", action);
     if (entityIdFilter) params.set("entityId", entityIdFilter);
     if (personIdFilter) params.set("personId", personIdFilter);
     api
@@ -263,24 +311,28 @@ export function ValtozasTortenet() {
         setTotal(res.total);
       })
       .finally(() => setLoading(false));
-  }, [gyulekezetId, entity, action, page, entityIdFilter, personIdFilter]);
+  }, [gyulekezetId, entity, action, page, entityIdFilter, personIdFilter, bevetel]);
 
   const totalPages = Math.max(1, Math.ceil(total / limit));
-  // Gyülekezetenkénti bontás (a lista időrendje gyülekezeten belül megmarad).
-  const groups = Array.from(
+  // naponként csoportosítva; a több gyülekezetet egyszerre mutató listában a sor a gyülekezetet is megnevezi
+  const napok = Array.from(
     items.reduce((m, it) => {
-      const k = it.gyulekezetNev ?? "Gyülekezethez nem köthető";
+      const k = napFelirat(it.createdAt);
       m.set(k, [...(m.get(k) ?? []), it]);
       return m;
     }, new Map<string, AuditItem[]>())
   );
+  const tobbGyulekezet = new Set(items.map((i) => i.gyulekezetId)).size > 1;
+  // a saját nevét nem írjuk ki minden sorba, csak a másét
+  const ki = (it: AuditItem) =>
+    [tobbGyulekezet ? it.gyulekezetNev : null, it.userId !== user?.id ? it.userNev ?? "ismeretlen felhasználó" : null].filter(Boolean).join(" · ") || null;
 
   return (
     <div className="stack">
       <div>
         <h1 style={{ fontSize: "var(--font-size-xl)", margin: 0 }}>Változás-történet</h1>
         <p style={{ color: "var(--color-text-muted)", margin: "6px 0 0" }}>
-          Ki, mit és mikor változtatott a kiválasztott gyülekezetben.
+          {bevetel ? "Kitől mennyit és mikor vettél be." : "Mi változott és mikor a kiválasztott gyülekezetben."}
         </p>
         {personIdFilter && (
           <p style={{ margin: "6px 0 0" }}>
@@ -294,6 +346,17 @@ export function ValtozasTortenet() {
         )}
       </div>
 
+      <TabSav
+        fulek={[{ id: "bevetel", cim: "Bevételek" }, { id: "mind", cim: "Minden változás" }]}
+        ful={bevetel ? "bevetel" : "mind"}
+        setFul={(f) => {
+          setNezet(f);
+          setPage(1);
+        }}
+        cimke="Nézet"
+      />
+
+      {!bevetel && (
       <div className="card row" style={{ flexWrap: "wrap", gap: 12 }}>
         <div className="field">
           <label>Típus</label>
@@ -329,20 +392,21 @@ export function ValtozasTortenet() {
           </select>
         </div>
       </div>
+      )}
 
       {loading && <PageLoader compact />}
       {!loading && items.length === 0 && <p style={{ color: "var(--color-text-muted)" }}>Nincs a szűrésnek megfelelő bejegyzés.</p>}
 
-      {groups.map(([nev, groupItems]) => (
-        <div key={nev} className="stack" style={{ gap: 6 }}>
-          {(groups.length > 1 || !gyulekezetId) && (
-            <h2 style={{ fontSize: "var(--font-size-lg)", margin: "8px 0 0" }}>{nev}</h2>
-          )}
-          {groupItems.map((item) => (
-            <AuditRow key={item.id} item={item} />
-          ))}
-        </div>
-      ))}
+      {!loading &&
+        napok.map(([nap, napiak]) => (
+          <section key={nap} className="card naplo-nap">
+            <h2>{nap}</h2>
+            {napiak.map((item) => {
+              const sor = penzSor(item);
+              return sor ? <PenzBejegyzes key={item.id} item={item} sor={sor} ki={ki(item)} /> : <AuditRow key={item.id} item={item} ki={ki(item)} />;
+            })}
+          </section>
+        ))}
 
       {totalPages > 1 && (
         <div className="row" style={{ justifyContent: "center", gap: 8 }}>

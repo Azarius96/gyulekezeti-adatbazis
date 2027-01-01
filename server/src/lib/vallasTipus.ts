@@ -53,6 +53,20 @@ export function vallasKulcs(v: string): string {
   return k.startsWith("ref") ? "reformatus" : k;
 }
 
+const FELEKEZETEK = new Map(
+  ["református", "római katolikus", "katolikus", "görög katolikus", "örmény katolikus", "ortodox", "unitárius", "evangélikus", "baptista", "pünkösdista", "adventista", "Jehova tanúja"]
+    .map((nev) => [ekezetnelkuli(nev), nev]),
+);
+
+/** A tárolandó alak: egy felekezet mindig ugyanúgy szerepeljen ("Ref" és "Református" is "református"); az ismeretlen szöveg marad, ahogy beírták. */
+export function egysegesVallas(v: string | null | undefined): string | null {
+  const t = v?.trim();
+  if (!t) return null;
+  const k = ekezetnelkuli(t).replace(/\.$/, "");
+  if (k === "ref" || k === "reformatus") return "református";
+  return FELEKEZETEK.get(k) ?? t;
+}
+
 export function csaladVallasBesorolas(manual: string | null | undefined, tagok: CsaladTag[], opciok: { nevekbol?: boolean } = {}): VallasBesorolas {
   if (manual === "EGYEZO" || manual === "VEGYES") {
     return { tipus: manual, forras: "KEZI", indok: `Kézzel megadva: ${manual === "VEGYES" ? "vegyes" : "egyező"} vallású`, nevJelzok: [] };

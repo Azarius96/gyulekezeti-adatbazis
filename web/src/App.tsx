@@ -29,6 +29,7 @@ const ValasztokNevjegyzeke = lazy(() => import("./pages/ValasztokNevjegyzeke").t
 const LelekszamJelentes = lazy(() => import("./pages/LelekszamJelentes").then((m) => ({ default: m.LelekszamJelentes })));
 const Dokumentumok = lazy(() => import("./pages/Dokumentumok").then((m) => ({ default: m.Dokumentumok })));
 const SzemelyiAdatlap = lazy(() => import("./pages/SzemelyiAdatlap").then((m) => ({ default: m.SzemelyiAdatlap })));
+const PresbiteriMeghivo = lazy(() => import("./pages/PresbiteriMeghivo").then((m) => ({ default: m.PresbiteriMeghivo })));
 const HivatalosIgazolasok = lazy(() => import("./pages/HivatalosIgazolasok").then((m) => ({ default: m.HivatalosIgazolasok })));
 const ValtozasTortenet = lazy(() => import("./pages/ValtozasTortenet").then((m) => ({ default: m.ValtozasTortenet })));
 const Papirkosar = lazy(() => import("./pages/Papirkosar").then((m) => ({ default: m.Papirkosar })));
@@ -81,6 +82,7 @@ function AppRoutes() {
         <Route path="valasztoi-nevjegyzek" element={<ValasztokNevjegyzeke />} />
         <Route path="lelekszam-jelentes" element={<LelekszamJelentes />} />
         <Route path="dokumentumok" element={<Dokumentumok />} />
+        <Route path="presbiteri-meghivo" element={<PresbiteriMeghivo />} />
         <Route path="valtozas-tortenet" element={<ValtozasTortenet />} />
         <Route path="papirkosar" element={<Papirkosar />} />
         <Route path="tovabbkepzesek" element={<Tovabbkepzesek />} />

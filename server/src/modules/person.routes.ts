@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { egysegesVallas } from "../lib/vallasTipus.js";
 import { z } from "zod";
 import { prisma, TORLOTTEKKEL } from "../lib/prisma.js";
 import { getAccessibleGyulekezetIds, canEditGyulekezet, assertCanEditPerson, isAdmin, type AuthUser } from "../auth/scope.js";
@@ -285,7 +286,7 @@ export async function personRoutes(app: FastifyInstance) {
         nem: data.nem,
         szuletesiDatum: data.szuletesiDatum ? new Date(data.szuletesiDatum) : null,
         szuletesiHely: data.szuletesiHely ?? null,
-        vallas: data.vallas ?? null,
+        vallas: egysegesVallas(data.vallas),
         csaladiAllapot: data.csaladiAllapot ?? null,
         megjegyzes: data.megjegyzes ?? null,
         hatralekKezdete: data.hatralekKezdete ?? null,
@@ -513,7 +514,7 @@ export async function personRoutes(app: FastifyInstance) {
           ? { szuletesiDatum: data.szuletesiDatum ? new Date(data.szuletesiDatum) : null }
           : {}),
         ...(data.szuletesiHely !== undefined ? { szuletesiHely: data.szuletesiHely } : {}),
-        ...(data.vallas !== undefined ? { vallas: data.vallas } : {}),
+        ...(data.vallas !== undefined ? { vallas: egysegesVallas(data.vallas) } : {}),
         ...(data.csaladiAllapot !== undefined ? { csaladiAllapot: data.csaladiAllapot } : {}),
         ...(data.elhunyt !== undefined ? { elhunyt: data.elhunyt } : {}),
         ...(data.elhunytDatuma !== undefined

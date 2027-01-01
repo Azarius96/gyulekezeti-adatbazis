@@ -37,6 +37,7 @@ export const prismaIncludingDeleted = rawPrisma;
 // Address, ConfirmationClass(Member), Kerulet, Egyhazmegye, AuditLog saját maga - ezek
 // szerkezeti/rendszer-adatok, nem az évtizedekig megőrzendő gyülekezeti nyilvántartás része.
 const AUDITED_MODELS = new Set([
+  "PresbiteriMeghivo",
   "Gyulekezet",
   "Person",
   "Household",
@@ -243,6 +244,13 @@ export async function resolveGyulekezetId(model: string, row: Record<string, unk
 
 type AuditAction = "CREATE" | "UPDATE" | "DELETE" | "RESTORE";
 
+/** Olyan mentés, ami semmit sem írt át (az `updatedAt`-on kívül): nem naplózandó. */
+function valtozatlan(before: unknown, after: unknown): boolean {
+  if (!before || !after) return false;
+  const lenyeg = (v: unknown) => JSON.stringify(Object.entries(toJsonSafe(v) as Record<string, unknown>).filter(([k]) => k !== "updatedAt").sort(([a], [b]) => a.localeCompare(b)));
+  return lenyeg(before) === lenyeg(after);
+}
+
 async function writeAuditLog(params: {
   action: AuditAction;
   entity: string;
@@ -361,6 +369,7 @@ export const prisma = rawPrisma.$extends({
         if (audited) {
           const toggle = isSoftDeleteToggle(model, (args as { data?: unknown }).data);
           const action: AuditAction = toggle ?? "UPDATE";
+          if (!toggle && valtozatlan(before, result)) return result;
           await writeAuditLog({
             action,
             entity: model,
@@ -379,7 +388,7 @@ export const prisma = rawPrisma.$extends({
               .catch(() => null)
           : null;
         const result = await query(args);
-        if (audited) {
+        if (audited && !valtozatlan(before, result)) {
           await writeAuditLog({
             action: before ? "UPDATE" : "CREATE",
             entity: model,

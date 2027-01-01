@@ -64,6 +64,7 @@ model Gyulekezet {
   koltsegvetesJovahagyasok KoltsegvetesJovahagyas[]
   szamadasKezik SzamadasKezi[]
   iktatoTetelek IktatoTetel[]
+  presbiteriMeghivok PresbiteriMeghivo[]
   leltarTargyak LeltarTargy[]
   utalvanyok Utalvany[]
   elszamolasok Elszamolas[]
@@ -1035,12 +1036,31 @@ model IktatoTetel {
   hivatkozas      String?
   sztorno         Boolean     @default(false)
   sztornoOk       String?
+  presbiteriMeghivo PresbiteriMeghivo?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([gyulekezetId, ev, sor])
   @@index([gyulekezetId, ev, szam])
+}
+
+// A presbiteri gyűlés meghívója. Létrehozásakor iktatótétel készül hozzá (a száma onnan jön); a kinyomtatott tartalom a
+// `tartalom` mezőben rögzül (JSON szövegként), hogy az újranyomtatás a tisztségek későbbi változásától függetlenül ugyanaz legyen.
+model PresbiteriMeghivo {
+  id            String      @id @default(cuid())
+  gyulekezet    Gyulekezet  @relation(fields: [gyulekezetId], references: [id], onDelete: Cascade)
+  gyulekezetId  String
+  iktatoTetel   IktatoTetel @relation(fields: [iktatoTetelId], references: [id], onDelete: Cascade)
+  iktatoTetelId String      @unique
+  gyulesNap     DateTime    @db.Date
+  ido           String
+  tartalom      String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([gyulekezetId, gyulesNap])
 }
 
 // ---------- Kifizetési utalvány / bevételi elismervény (Dispoziţie de plată - încasare către casierie) ----------

@@ -27,6 +27,8 @@ export interface NyitottNyugta {
   id: string | null;
   /** A nyugta napja (román idő): más napon nyitott nyugtára nem kerül új befizetés. */
   nap: string;
+  /** Az ablak kis sávra összecsukva; új számmal ismét teljes. */
+  rejtve?: boolean;
 }
 type Nyitottak = Readonly<Record<string, NyitottNyugta>>;
 
@@ -53,8 +55,9 @@ export const nyitottNyugta = (gyulekezetId: string): NyitottNyugta | null => nyi
 
 /** Nyitott nyugta megadása; null: lezárás („Új nyugta”). */
 export function nyitottBeallit(gyulekezetId: string, n: NyitottNyugta | null) {
-  const { [gyulekezetId]: _regi, ...tobbi } = nyitottak;
-  nyitottak = n ? { ...tobbi, [gyulekezetId]: n } : tobbi;
+  const { [gyulekezetId]: regi, ...tobbi } = nyitottak;
+  // ugyanannak a nyugtának az elrejtése megmarad a további befizetések után is
+  nyitottak = n ? { ...tobbi, [gyulekezetId]: regi?.szam === n.szam ? { rejtve: regi.rejtve, ...n } : n } : tobbi;
   try {
     localStorage.setItem(kulcs(), JSON.stringify(nyitottak));
   } catch {

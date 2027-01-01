@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { csaladVallasBesorolas, romanHangzasuNev, vallasKulcs, type CsaladTag } from "./vallasTipus.js";
+import { csaladVallasBesorolas, romanHangzasuNev, egysegesVallas, vallasKulcs, type CsaladTag } from "./vallasTipus.js";
 
 const tag = (vezeteknev: string, keresztnev: string, vallas: string | null = null, extra: Partial<CsaladTag> = {}): CsaladTag => ({
   vezeteknev, keresztnev, vallas, leanykoriNev: null, marriagesA: [], marriagesB: [], ...extra,
@@ -52,4 +52,12 @@ test("a névszabály csak a gyülekezetnél bekapcsolva érvényes; kikapcsolva 
   assert.equal(csaladVallasBesorolas(null, csalad, { nevekbol: true }).forras, "NEV");
   // a rögzített vallás a névszabálytól függetlenül mindig számít
   assert.equal(csaladVallasBesorolas(null, [tag("A", "B", "református"), tag("A", "C", "ortodox")]).forras, "VALLAS");
+});
+
+test("egy felekezet egyféle alakban tárolódik", () => {
+  for (const v of ["Ref", "ref.", "Református", " reformatus "]) assert.equal(egysegesVallas(v), "református");
+  assert.equal(egysegesVallas("Ortodox"), "ortodox");
+  assert.equal(egysegesVallas("jehova tanuja"), "Jehova tanúja");
+  assert.equal(egysegesVallas("Hit Gyülekezete"), "Hit Gyülekezete");
+  assert.equal(egysegesVallas("  "), null);
 });

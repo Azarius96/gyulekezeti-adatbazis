@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import { useMindenGyulekezet } from "../components/GyulekezetSelect";
 import { useAuth } from "../context/AuthContext";
 import { IrasKepMezo, useIrasKep } from "../components/PecsetAlairas";
+import { Alairasvonal, Pecset } from "../components/Alairasvonal";
 import { burialHelye, type PersonDetail } from "../lib/types";
 import { DateInput } from "../components/DateInput";
 import { IconChevronDown, IconChevronRight } from "../components/icons";
@@ -197,24 +198,6 @@ function rendezveEvig(p: PersonDetail, hianyzo: HianyzoEv[] | null, ev: number):
 
 /** Nevek összevetése ékezetek és kis-/nagybetű nélkül ("Szabo Laszlo" = "Szabó László"). */
 const nevKulcs = (nev: string) => nev.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
-
-/** Aláírásvonal a névvel; ha van aláíráskép, a vonal fölé kerül. */
-function Alairasvonal({ nev, cim, kep }: { nev: string; cim: string; kep?: string | null }) {
-  return (
-    <div style={{ display: "inline-block", textAlign: "center", width: 220, breakInside: "avoid" }}>
-      <div style={{ height: "14mm", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-        {kep && <img src={kep} alt="" style={{ maxHeight: "16mm", maxWidth: "100%", marginBottom: "-2mm" }} />}
-      </div>
-      <div style={{ borderTop: "1px solid #000", paddingTop: 4, minHeight: "1.4em" }}>{nev}</div>
-      <div style={{ fontStyle: "italic" }}>{cim}</div>
-    </div>
-  );
-}
-
-/** A pecsét képe (kb. 34 mm, mint a valódi), ennek hiányában a helyét jelölő betűk. */
-function Pecset({ kep, felirat }: { kep: string | null; felirat: string }) {
-  return kep ? <img src={kep} alt="" style={{ width: "34mm", height: "34mm", objectFit: "contain", mixBlendMode: "multiply" }} /> : <div>{felirat}</div>;
-}
 
 export function HivatalosIgazolasok() {
   const { id } = useParams<{ id: string }>();

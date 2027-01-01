@@ -1,7 +1,11 @@
+import { Prisma } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
-import { prisma, prismaIncludingDeleted } from "../lib/prisma.js";
+import { prisma, prismaIncludingDeleted, TORLOTTEKKEL } from "../lib/prisma.js";
 import { requireAuth } from "../auth/plugin.js";
 import { getAccessibleGyulekezetIds } from "../auth/scope.js";
+import { CSAK_BEVETEL, HATTER_NELKUL } from "./auditSzuro.js";
+import { nyugtaSzamok } from "./nyugtaKonyveles.js";
+import type { NyugtaTetelTipus } from "./nyugtaCalc.js";
 
 /**
  * VÁLTOZÁS-TÖRTÉNET
@@ -18,45 +22,44 @@ export async function auditRoutes(app: FastifyInstance) {
   app.get("/api/audit-log", async (req, reply) => {
     const user = req.currentUser!;
     const query =
-      (req.query as { gyulekezetId?: string; entity?: string; entityId?: string; personId?: string; action?: string; page?: string; limit?: string }) ?? {};
+      (req.query as { gyulekezetId?: string; entity?: string; entityId?: string; personId?: string; action?: string; page?: string; limit?: string; nezet?: string }) ?? {};
     const accessible = await getAccessibleGyulekezetIds(user);
 
     if (query.gyulekezetId && accessible !== "ALL" && !accessible.includes(query.gyulekezetId)) {
       return reply.code(403).send({ error: "Nincs jogosultság" });
     }
 
-    const where: Record<string, unknown> = {};
+    const feltetelek: Prisma.Sql[] = [HATTER_NELKUL];
     if (query.gyulekezetId) {
-      where.gyulekezetId = query.gyulekezetId;
+      feltetelek.push(Prisma.sql`a."gyulekezetId" = ${String(query.gyulekezetId)}`);
     } else if (accessible !== "ALL") {
-      where.gyulekezetId = { in: accessible };
+      feltetelek.push(Prisma.sql`a."gyulekezetId" = ANY(${accessible}::text[])`);
     }
-    if (query.entity) where.entity = query.entity;
-    if (query.entityId) where.entityId = query.entityId;
+    if (query.nezet === "bevetel") feltetelek.push(CSAK_BEVETEL);
+    if (query.entity) feltetelek.push(Prisma.sql`a."entity" = ${String(query.entity)}`);
+    if (query.entityId) feltetelek.push(Prisma.sql`a."entityId" = ${String(query.entityId)}`);
     // Egy személy teljes története: maga a személy rekordja és minden hozzá kapcsolódó rekord (befizetés, adomány, ajándék, keresztelés,
     // házasság, tisztség, temetés, költözés, háztartás-tagság stb.), amelynek pillanatfelvétele a személyre hivatkozik.
     if (query.personId) {
-      const pid = query.personId;
+      const pid = String(query.personId);
       const hivatkozok = ["personId", "spouseAId", "spouseBId", "parentId", "childId", "megvaltoPersonId"];
-      where.OR = [
-        { entity: "Person", entityId: pid },
-        ...hivatkozok.flatMap((k) => [{ after: { path: [k], equals: pid } }, { before: { path: [k], equals: pid } }]),
-      ];
+      const agak = hivatkozok.map((k) => Prisma.sql`a."after" ->> ${k}::text = ${pid} OR a."before" ->> ${k}::text = ${pid}`);
+      feltetelek.push(
+        Prisma.sql`((a."entity" = 'Person' AND a."entityId" = ${pid}) OR (a."entity" = 'NyugtaTetel' AND a."after" ->> 'hivatkozasId' = ${pid}) OR ${Prisma.join(agak, " OR ")})`,
+      );
     }
-    if (query.action) where.action = query.action;
+    if (query.action) feltetelek.push(Prisma.sql`a."action" = ${String(query.action)}`);
+    const szuro = Prisma.join(feltetelek, " AND ");
 
-    const limit = Math.min(Math.max(Number(query.limit) || 50, 1), 200);
-    const page = Math.max(Number(query.page) || 1, 1);
+    const limit = Math.min(Math.max(Math.trunc(Number(query.limit)) || 50, 1), 200);
+    const page = Math.max(Math.trunc(Number(query.page)) || 1, 1);
 
-    const [rows, total] = await Promise.all([
-      prisma.auditLog.findMany({
-        where,
-        orderBy: { createdAt: "desc" },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-      prisma.auditLog.count({ where }),
+    const [lap, darab] = await Promise.all([
+      prisma.$queryRaw<{ id: string }[]>`SELECT a."id" FROM "AuditLog" a WHERE ${szuro} ORDER BY a."createdAt" DESC, a."id" DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
+      prisma.$queryRaw<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM "AuditLog" a WHERE ${szuro}`,
     ]);
+    const total = darab[0]?.n ?? 0;
+    const rows = await prisma.auditLog.findMany({ where: { id: { in: lap.map((r) => r.id) } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
 
     const gyulekezetIds = Array.from(new Set(rows.map((r) => r.gyulekezetId).filter((id): id is string => !!id)));
     const gyulekezetek = gyulekezetIds.length
@@ -73,7 +76,9 @@ export async function auditRoutes(app: FastifyInstance) {
       const ids: unknown[] =
         r.entity === "Person"
           ? [r.entityId]
-          : [snap.personId, snap.spouseAId, snap.spouseBId, snap.parentId, snap.childId, snap.megvaltoPersonId];
+          : r.entity === "NyugtaTetel"
+            ? [snap.hivatkozasId]
+            : [snap.personId, snap.spouseAId, snap.spouseBId, snap.parentId, snap.childId, snap.megvaltoPersonId];
       return ids.filter((x): x is string => typeof x === "string" && x.length > 0);
     };
     const allPersonIds = Array.from(new Set(rows.flatMap(personIdsOf)));
@@ -102,6 +107,29 @@ export async function auditRoutes(app: FastifyInstance) {
       : [];
     const alkalomNev = new Map(alkalmak.map((a) => [a.id, a.nev]));
 
+    // a befizetés nyugtaszáma (a mostani: a javított szám látszik)
+    const TIPUS: Record<string, NyugtaTetelTipus> = { DuesPayment: "JARULEK", Donation: "ADOMANY", GiftRecipient: "AJANDEK", GravePurchase: "SIRHELY" };
+    const szamok = new Map<string, string>();
+    for (const [entity, tipus] of Object.entries(TIPUS)) {
+      const idk = rows.flatMap((r) => (r.entity === entity && r.entityId ? [r.entityId] : []));
+      if (!idk.length) continue;
+      // a törölt befizetés soránál is látszik, melyik nyugtán volt
+      const torolt = await prisma.nyugtaTetel.findMany({
+        where: { tipus, hivatkozasId: { in: idk }, ...TORLOTTEKKEL },
+        select: { hivatkozasId: true, nyugta: { select: { szam: true } } },
+      });
+      for (const t of torolt) if (t.nyugta?.szam) szamok.set(t.hivatkozasId, t.nyugta.szam);
+      for (const [id, n] of await nyugtaSzamok(tipus, idk)) if (n.szam) szamok.set(id, n.szam);
+    }
+    const nyitoNyugtak = rows.flatMap((r) => (r.entity === "NyugtaTetel" && typeof snapshot(r).nyugtaId === "string" ? [snapshot(r).nyugtaId as string] : []));
+    if (nyitoNyugtak.length) {
+      const ny = await prisma.nyugta.findMany({ where: { id: { in: nyitoNyugtak } }, select: { id: true, szam: true } });
+      for (const r of rows) {
+        const szam = r.entity === "NyugtaTetel" ? ny.find((n) => n.id === snapshot(r).nyugtaId)?.szam : null;
+        if (szam && r.entityId) szamok.set(r.entityId, szam);
+      }
+    }
+
     return {
       total,
       page,
@@ -111,6 +139,7 @@ export async function auditRoutes(app: FastifyInstance) {
         targetPersonId: personIdsOf(r)[0] ?? null,
         targetAlkalom: alkalomNev.get((snapshot(r).occasionId as string | undefined) ?? "") ?? null,
         targetHousehold: hhCim.get((r.entity === "Household" ? r.entityId : (snapshot(r).householdId as string | undefined)) ?? "") ?? null,
+        nyugtaszam: szamok.get(r.entityId ?? "") ?? null,
         id: r.id,
         userId: r.userId,
         userNev: r.userNev,

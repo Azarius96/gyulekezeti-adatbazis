@@ -1,13 +1,15 @@
 /** A háztartások listájának kliensoldali szűrői és rendezései (a már betöltött listán, azonnal). Tiszta függvények, kézzel is tesztelhetők. */
 
-export type Rendezes = "cim" | "legidosebb" | "legfiatalabb" | "tagok" | "nev";
+export type Rendezes = "cim" | "legidosebb" | "legfiatalabb" | "tagok" | "tagok-no" | "nev" | "nev-za";
 
 export const RENDEZESEK: { id: Rendezes; cimke: string }[] = [
   { id: "cim", cimke: "Cím szerint (alap)" },
-  { id: "legidosebb", cimke: "Legidősebb tag szerint (idősebb elöl)" },
-  { id: "legfiatalabb", cimke: "Legfiatalabb tag szerint (fiatalabb elöl)" },
+  { id: "legidosebb", cimke: "Kor szerint csökkenő (idősebb elöl)" },
+  { id: "legfiatalabb", cimke: "Kor szerint növekvő (fiatalabb elöl)" },
   { id: "tagok", cimke: "Létszám szerint (nagyobb család elöl)" },
-  { id: "nev", cimke: "Név szerint (ABC)" },
+  { id: "tagok-no", cimke: "Létszám szerint (kisebb család elöl)" },
+  { id: "nev", cimke: "Név szerint (A→Z)" },
+  { id: "nev-za", cimke: "Név szerint (Z→A)" },
 ];
 
 export interface SzuroBeallitas {
@@ -24,9 +26,29 @@ export interface SzuroBeallitas {
   hiany: "" | "van";
   /** csak a vegyes / csak az egyező vallású családok (a háztartás szintű besorolás szerint) */
   csv: "" | "VEGYES" | "EGYEZO";
+  neme: "" | "FERFI" | "NO";
+  /** utca (háztartás szintű), az `utcaKulcs` alakjában */
+  utca: string;
+  /** a személy idei járulékának állása */
+  jarulek: "" | JarulekAllapot;
+  konf: "" | "igen" | "nem";
+  /** élő tisztség (pl. PRESBITER) */
+  tiszt: string;
+  /** születési hónap, "01"–"12" */
+  honap: string;
 }
 
-export const URES_SZURO: SzuroBeallitas = { rendez: "cim", kisk: "", idos: "", csall: "", vallas: "", hiany: "", csv: "" };
+export type JarulekAllapot = "rendben" | "nem" | "kedvezmeny" | "reszben" | "tartozas";
+
+export const JARULEK_NEVEK: Record<JarulekAllapot, string> = {
+  rendben: "Rendben (fizetett vagy mentes)",
+  nem: "Nem fizetett",
+  kedvezmeny: "Kedvezményes, még nem fizetett",
+  reszben: "Részben fizetett",
+  tartozas: "Több éves tartozás",
+};
+
+export const URES_SZURO: SzuroBeallitas = { rendez: "cim", kisk: "", idos: "", csall: "", vallas: "", hiany: "", csv: "", neme: "", utca: "", jarulek: "", konf: "", tiszt: "", honap: "" };
 
 export interface SzuroTag {
   vezeteknev: string;
@@ -35,13 +57,18 @@ export interface SzuroTag {
   elhunyt: boolean;
   csaladiAllapot?: string | null;
   vallas?: string | null;
+  nem?: string;
+  confirmation?: unknown;
+  positions?: { tisztseg: string }[];
 }
 export interface SzuroHaztartas<T extends SzuroTag = SzuroTag> {
   nev: string | null;
   vallasTipus: string;
-  address: { utca: string; hazszam: string };
+  address: { telepules: string; utca: string; hazszam: string };
   tagok: T[];
 }
+
+export const utcaKulcs = (a: { telepules: string; utca: string }) => `${a.telepules}|${a.utca}`;
 
 const elok = <T extends SzuroTag>(h: SzuroHaztartas<T>) => h.tagok.filter((t) => !t.elhunyt);
 
@@ -56,7 +83,7 @@ export function legfiatalabbTag<T extends SzuroTag>(h: SzuroHaztartas<T>): T | n
 }
 
 /** Egy SZEMÉLY megfelel-e a (személy szintű) szűrőknek. */
-export function szemelyMegfelel<T extends SzuroTag>(t: T, s: SzuroBeallitas, kor: (t: T) => number | null): boolean {
+export function szemelyMegfelel<T extends SzuroTag>(t: T, s: SzuroBeallitas, kor: (t: T) => number | null, jarulek: (t: T) => JarulekAllapot | null): boolean {
   const k = kor(t);
   if (s.kisk === "van" && !(k !== null && k < 18)) return false;
   if (s.kisk === "nincs" && !(k !== null && k >= 18)) return false;
@@ -64,10 +91,15 @@ export function szemelyMegfelel<T extends SzuroTag>(t: T, s: SzuroBeallitas, kor
   if (s.csall && t.csaladiAllapot !== s.csall) return false;
   if (s.vallas && (t.vallas ?? "").trim().toLowerCase() !== s.vallas.trim().toLowerCase()) return false;
   if (s.hiany === "van" && t.szuletesiDatum) return false;
+  if (s.neme && t.nem !== s.neme) return false;
+  if (s.jarulek && jarulek(t) !== s.jarulek) return false;
+  if (s.konf && Boolean(t.confirmation) !== (s.konf === "igen")) return false;
+  if (s.tiszt && !t.positions?.some((p) => p.tisztseg === s.tiszt)) return false;
+  if (s.honap && t.szuletesiDatum?.slice(5, 7) !== s.honap) return false;
   return true;
 }
 
-const aktivSzemelySzuro = (s: SzuroBeallitas) => !!(s.kisk || s.idos || s.csall || s.vallas || s.hiany);
+export const aktivSzemelySzuro = (s: SzuroBeallitas) => !!(s.kisk || s.idos || s.csall || s.vallas || s.hiany || s.neme || s.jarulek || s.konf || s.tiszt || s.honap);
 
 function cimSorrend<T extends SzuroTag>(a: SzuroHaztartas<T>, b: SzuroHaztartas<T>): number {
   const u = a.address.utca.localeCompare(b.address.utca, "hu");
@@ -78,11 +110,11 @@ function cimSorrend<T extends SzuroTag>(a: SzuroHaztartas<T>, b: SzuroHaztartas<
   return a.address.hazszam.localeCompare(b.address.hazszam, "hu");
 }
 
-export function szurRendez<T extends SzuroTag, H extends SzuroHaztartas<T>>(lista: H[], s: SzuroBeallitas, kor: (t: T) => number | null): H[] {
+export function szurRendez<T extends SzuroTag, H extends SzuroHaztartas<T>>(lista: H[], s: SzuroBeallitas, kor: (t: T) => number | null, jarulek: (t: T) => JarulekAllapot | null): H[] {
   // Személy szintű szűrés: a háztartásnál csak a megfelelő SZEMÉLYEK maradnak; akinek senkije sem felel meg, kimarad.
-  const csaladSzurt = s.csv ? lista.filter((h) => h.vallasTipus === s.csv) : lista;
+  const csaladSzurt = lista.filter((h) => (!s.csv || h.vallasTipus === s.csv) && (!s.utca || utcaKulcs(h.address) === s.utca));
   const szurt: H[] = aktivSzemelySzuro(s)
-    ? csaladSzurt.map((h) => ({ ...h, tagok: h.tagok.filter((t) => !t.elhunyt && szemelyMegfelel(t, s, kor)) })).filter((h) => h.tagok.length > 0)
+    ? csaladSzurt.map((h) => ({ ...h, tagok: h.tagok.filter((t) => !t.elhunyt && szemelyMegfelel(t, s, kor, jarulek)) })).filter((h) => h.tagok.length > 0)
     : csaladSzurt;
   const nevKulcs = (h: H) => h.nev ?? (h.tagok[0] ? `${h.tagok[0].vezeteknev} ${h.tagok[0].keresztnev}` : "");
   const rendezo: Record<Rendezes, (a: H, b: H) => number> = {
@@ -98,7 +130,9 @@ export function szurRendez<T extends SzuroTag, H extends SzuroHaztartas<T>>(list
       return x === y ? cimSorrend(a, b) : x > y ? -1 : 1;
     },
     tagok: (a, b) => elok(b).length - elok(a).length || cimSorrend(a, b),
+    "tagok-no": (a, b) => elok(a).length - elok(b).length || cimSorrend(a, b),
     nev: (a, b) => nevKulcs(a).localeCompare(nevKulcs(b), "hu") || cimSorrend(a, b),
+    "nev-za": (a, b) => nevKulcs(b).localeCompare(nevKulcs(a), "hu") || cimSorrend(a, b),
   };
   return [...szurt].sort(rendezo[s.rendez]);
 }
