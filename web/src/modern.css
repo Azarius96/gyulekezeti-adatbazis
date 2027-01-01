@@ -571,14 +571,12 @@
 .ht-keret { padding: 0; overflow: auto; max-height: calc(100vh - 220px); }
 .ht { width: 100%; border-collapse: separate; border-spacing: 0; font-size: calc(13.5px * var(--fs, 1)); }
 /* a rögzített cellák háttere nem lehet áttetsző, különben a mögöttük görgő szöveg átütne: a felület színe a lap színére rétegezve */
-.ht th { position: sticky; top: 0; z-index: 2; background: linear-gradient(var(--color-surface-alt), var(--color-surface-alt)), var(--color-bg); text-align: left; padding: 6px 8px; vertical-align: top; }
-.ht thead tr.ht-szurok th { top: 40px; border-bottom: 2px solid var(--color-border); font-weight: 400; }
+.ht th { position: sticky; top: 0; z-index: 2; border-bottom: 2px solid var(--color-border); background: linear-gradient(var(--color-surface-alt), var(--color-surface-alt)), var(--color-bg); text-align: left; padding: 6px 8px; vertical-align: top; }
 .ht td { padding: 7px 10px; border-bottom: 1px solid var(--color-border); white-space: nowrap; }
 .ht tbody tr:hover td { background: var(--color-surface-alt); }
 .ht .ht-rendez { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 2px; border: 0; background: none; color: var(--color-text); font: inherit; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .ht .ht-rendez span { color: var(--color-text-muted); font-size: 0.85em; }
 .ht th[aria-sort="ascending"] .ht-rendez span, .ht th[aria-sort="descending"] .ht-rendez span { color: var(--color-primary-dark); }
-.ht .ht-szurok select { width: 100%; min-width: 96px; height: 30px; min-height: 30px; padding-top: 0; padding-bottom: 0; font-size: calc(12.5px * var(--fs, 1)); }
 .ht .ht-szam { text-align: right; font-variant-numeric: tabular-nums; }
 /* a név oszlop oldalra görgetéskor is látszik */
 .ht th:first-child { left: 0; z-index: 3; }
@@ -627,3 +625,17 @@
 /* a telefonos általános táblaszabály (blokk + saját görgetés) itt nem kell: a keret görgeti, így a fejléc és a név oszlop rögzített marad */
 .ht-keret table.ht { display: table; white-space: normal; }
 .meghivo-lap table { display: table; white-space: normal; }
+
+/* Háztartások - egy sor gyorsszűrő: egy kattintás be, még egy ki */
+.haz-szurok { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.haz-szurok .haz-chip { display: inline-flex; align-items: center; gap: 6px; height: 36px; min-height: 36px; margin: 0; padding: 0 14px; border-radius: 999px; border: 1px solid var(--color-border-strong); background-color: var(--color-surface); color: var(--color-text); font: inherit; font-size: calc(13px * var(--fs, 1)); font-weight: 600; white-space: nowrap; cursor: pointer; }
+.haz-szurok .haz-chip[aria-pressed="true"] { background-color: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.haz-szurok select.haz-chip--lista { width: 180px; max-width: 100%; padding-right: 34px; }
+.haz-szurok .haz-torles { height: 36px; padding: 0 6px; border: 0; background: none; color: var(--color-primary-dark); font: inherit; font-size: calc(13px * var(--fs, 1)); font-weight: 700; text-decoration: underline; cursor: pointer; }
+.eszkozsav select.haz-rendez { width: auto; height: 44px; border: 0; border-radius: 12px; box-shadow: var(--shadow-sm); font-weight: 600; }
+@media (max-width: 700px) {
+  .haz-szurok .haz-chip, .haz-szurok .haz-torles { height: 40px; min-height: 40px; }
+  .haz-eszkozsav select.haz-rendez { grid-column: 1 / -1; width: 100%; }
+}
+/* kereső, korhatár és rendezés egy sorban, ha elfér */
+@media (min-width: 701px) { .haz-eszkozsav .eszkozsav-kereso { flex-basis: 180px; } }

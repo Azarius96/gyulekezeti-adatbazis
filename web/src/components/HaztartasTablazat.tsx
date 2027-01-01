@@ -3,12 +3,10 @@ import { age as calcAge } from "../lib/age";
 import { datumSzoveg } from "../lib/tisztseg";
 import { szemelyNev } from "../lib/nev";
 import { CSALADI_ALLAPOT_NEVEK, type CsaladiAllapot } from "../lib/types";
-import { JARULEK_NEVEK, utcaKulcs, type JarulekAllapot, type SzuroBeallitas, type SzuroTag } from "../lib/haztartasSzuro";
+import { utcaKulcs, type JarulekAllapot, type SzuroTag } from "../lib/haztartasSzuro";
 
 type Tag = SzuroTag & { id: string; nem?: string; csaladiAllapot?: CsaladiAllapot | null };
 type Haz = { id: string; address: { telepules: string; utca: string; hazszam: string; emeletAjto: string | null } };
-
-export const HONAPOK = ["január", "február", "március", "április", "május", "június", "július", "augusztus", "szeptember", "október", "november", "december"];
 
 type Oszlop = "nev" | "kor" | "szul" | "nem" | "cim" | "vallas" | "csall" | "jarulek";
 
@@ -31,15 +29,11 @@ interface Props<T extends Tag, H extends Haz> {
   /** "oszlop:asc" / "oszlop:desc"; üres = cím szerinti alapsorrend */
   rendezes: string;
   setRendezes: (v: string) => void;
-  szuro: SzuroBeallitas;
-  setSzuro: (kulcs: keyof SzuroBeallitas, ertek: string) => void;
-  utcak: { kulcs: string; cimke: string }[];
-  vallasok: string[];
   jarulek: (t: T) => JarulekAllapot | null;
 }
 
-/** Excel-szerű személylista: oszlopfejre kattintva növekvő / csökkenő sorrend, a fej alatt oszloponkénti szűrő. */
-export function HaztartasTablazat<T extends Tag, H extends Haz>({ sorok, rendezes, setRendezes, szuro, setSzuro, utcak, vallasok, jarulek }: Props<T, H>) {
+/** Excel-szerű személylista: oszlopfejre kattintva növekvő / csökkenő sorrend. A szűrők a lista fölött vannak. */
+export function HaztartasTablazat<T extends Tag, H extends Haz>({ sorok, rendezes, setRendezes, jarulek }: Props<T, H>) {
   const [oszlop, irany] = rendezes.split(":") as [Oszlop | "", "asc" | "desc" | undefined];
 
   // az üres értékek (pl. hiányzó születési dátum) mindkét irányban a lista végére kerülnek
@@ -65,24 +59,6 @@ export function HaztartasTablazat<T extends Tag, H extends Haz>({ sorok, rendeze
         return (irany === "desc" ? -c : c) || szemelyNev(a.t).localeCompare(szemelyNev(b.t), "hu");
       });
 
-  function szuroMezo(id: Oszlop) {
-    const valaszto = (kulcs: keyof SzuroBeallitas, cimke: string, opciok: [string, string][]) => (
-      <select aria-label={`Szűrés: ${cimke}`} value={szuro[kulcs]} onChange={(e) => setSzuro(kulcs, e.target.value)}>
-        <option value="">Mind</option>
-        {opciok.map(([v, s]) => (
-          <option key={v} value={v}>{s}</option>
-        ))}
-      </select>
-    );
-    if (id === "szul") return valaszto("honap", "születési hónap", HONAPOK.map((h, i) => [String(i + 1).padStart(2, "0"), h]));
-    if (id === "nem") return valaszto("neme", "nem", [["FERFI", "Férfi"], ["NO", "Nő"]]);
-    if (id === "cim") return valaszto("utca", "utca", utcak.map((u) => [u.kulcs, u.cimke]));
-    if (id === "vallas") return valaszto("vallas", "vallás", vallasok.map((v) => [v, v]));
-    if (id === "csall") return valaszto("csall", "családi állapot", Object.entries(CSALADI_ALLAPOT_NEVEK));
-    if (id === "jarulek") return valaszto("jarulek", "idei járulék", Object.entries(JARULEK_NEVEK));
-    return null;
-  }
-
   return (
     <div className="card ht-keret">
       <table className="ht">
@@ -99,11 +75,6 @@ export function HaztartasTablazat<T extends Tag, H extends Haz>({ sorok, rendeze
                   {o.cim} <span aria-hidden="true">{oszlop === o.id ? (irany === "desc" ? "▼" : "▲") : "↕"}</span>
                 </button>
               </th>
-            ))}
-          </tr>
-          <tr className="ht-szurok">
-            {OSZLOPOK.map((o) => (
-              <th key={o.id}>{szuroMezo(o.id)}</th>
             ))}
           </tr>
         </thead>
@@ -126,7 +97,7 @@ export function HaztartasTablazat<T extends Tag, H extends Haz>({ sorok, rendeze
           })}
         </tbody>
       </table>
-      {rendezett.length === 0 && <p style={{ padding: "12px 16px", margin: 0 }}>Nincs találat. A fejléc szűrőit „Mind” értékre állítva a teljes lista visszajön.</p>}
+      {rendezett.length === 0 && <p style={{ padding: "12px 16px", margin: 0 }}>Nincs találat. A „Szűrők törlése” gombbal a teljes lista visszajön.</p>}
     </div>
   );
 }
