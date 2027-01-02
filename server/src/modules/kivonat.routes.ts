@@ -11,6 +11,7 @@ import { baniba, ervenyesKonyvelesiNap } from "./konyvelesCalc.js";
 import { atvezetesLetrehoz, hozzaferes, konyvelesKulcs, nyitoEgyenlegek, szamlaZar, utolsoSor } from "./konyveles.routes.js";
 import { PdfHiba } from "./kivonatPdf.js";
 import { egyezesek, ibanTisztit, kivonatOlvas, penzSzoveg, type Kivonat, type KivonatTetel, type KonyvSorJelolt } from "./kivonatCalc.js";
+import { LELTAR_KODOK, leltarSzinkron } from "./leltarKonyveles.js";
 
 /**
  * BANKI KIVONAT: a feltöltött PDF előnézete (semmit nem ír), majd a kiválasztott sorok könyvelése egy tranzakcióban. Az összeg és
@@ -420,6 +421,7 @@ export async function kivonatRoutes(app: FastifyInstance) {
           return false;
         });
 
+        const leltarba: string[] = []; // a most könyvelt leltári kiadások
         const ir = () =>
           prisma.$transaction(async (tx) => {
             // több szerverpéldány esetén is csak egy kivonatkönyvelés fut egy gyülekezetnél
@@ -446,6 +448,7 @@ export async function kivonatRoutes(app: FastifyInstance) {
                   },
                 });
                 tetelId = uj.id;
+                if (LELTAR_KODOK.includes(uj.tetelKod ?? "")) leltarba.push(uj.id);
               }
               const adat = { iban: b.iban, datum: napDatum(t.datum), irany: t.irany, osszeg: (t.bani / 100).toFixed(2), ref: t.ref, partnerKulcs: t.partnerKulcs || null, tetelId };
               const volt = regi.get(t.kulcs);
@@ -459,6 +462,7 @@ export async function kivonatRoutes(app: FastifyInstance) {
         // az érintett évek sorszámkulcsai (növekvő sorrendben, hogy ne legyen holtpont)
         const evek = [...new Set(konyvelendo.map((k) => Number(k.t.datum.slice(0, 4))))].sort();
         if (konyvelendo.length) await evek.reduceRight<() => Promise<unknown>>((kovetkezo, ev) => () => sorbanAllit(konyvelesKulcs(gyulekezetId, ev), kovetkezo), ir)();
+        for (const id of leltarba) await leltarSzinkron(id, { letrehoz: true }).catch((err) => app.log.error(err));
         return { konyvelt: konyvelendo.length, kihagyva, evek, egyenleg: await egyenleg(gyulekezetId, b, szamla) };
       });
     } catch (e) {

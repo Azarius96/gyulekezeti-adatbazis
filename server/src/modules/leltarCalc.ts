@@ -16,6 +16,16 @@ export const LELTAR_CSOPORTOK: { id: LeltarCsoport; nev: string; nevRo: string }
   { id: "KIS_ERTEKU", nev: "Kis értékű leltári tárgyak", nevRo: "Obiecte de inventar" },
 ];
 
+/** Az Excelből alszámmal (pl. „375/2”) átvett tételek helyettesítő számai innen indulnak; a következő szabad számot nem befolyásolják. */
+export const HELYETTES_SZAMTOL = 900_000;
+
+/** Ugyanaz a vásárlás-e: a beszerzés legfeljebb 31 napra a kiadástól, az érték 1 lejnél kisebb eltéréssel a kiadás összege. */
+export function egyezoVasarlas(targy: { beszerzesDatuma: string | null; milli: number; egysegBani: number }, kiadas: { datum: string; bani: number }): boolean {
+  if (!targy.beszerzesDatuma) return false;
+  const napok = Math.abs(Date.parse(targy.beszerzesDatuma) - Date.parse(kiadas.datum)) / 86_400_000;
+  return napok <= 31 && Math.abs(ertekBani(targy.milli, targy.egysegBani) - kiadas.bani) < 100;
+}
+
 export interface LeltarSelejtAdat {
   milli: number;
   hatarozatSzam: string;

@@ -76,6 +76,8 @@ export interface Tetel {
   nyugtaId?: string | null;
   /** Az évi kiadási sorszám (Kiad. sz.) a számlán - a szerver számolja a kiadások időrendjében; bevételnek és átvezetésnek nincs. */
   kiadSzam?: number | null;
+  /** A kiadáshoz tartozó leltári tárgyak száma (a kísérőívre ez kerül). */
+  leltariSzamok?: number[];
 }
 
 export interface EvAdat {

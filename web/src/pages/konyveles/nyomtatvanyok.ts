@@ -162,11 +162,12 @@ export function kiadasosNapok(tetelek: Tetel[], szamlaId: string): string[] {
   return [...new Set(szamlaKiadasai(tetelek, szamlaId).map((t) => t.datum))].sort();
 }
 
-/** A leltári szám megjegyzés a 201.12 (kis értékű leltári tárgy) kiadásokhoz. */
-export function leltariMegjegyzes(szamok: number[]): string {
-  if (szamok.length === 0) return "";
-  if (szamok.length === 1) return `A(z) ${szamok[0]}. kiadási szám alatt vásárolt tárgy leltári száma: _________`;
-  return `A(z) ${szamok.join("; ")}. kiadási számok alatt vásárolt tárgyak leltári száma: ${szamok.map(() => "_____").join(" ")}`;
+/** A leltári szám megjegyzés a kísérőíven: a leltárba vett tárgy száma, ahol még nincs, kitöltendő vonal. */
+export function leltariMegjegyzes(sorok: { kiadSzam: number; szamok: number[] }[]): string {
+  if (sorok.length === 0) return "";
+  const szam = (s: { szamok: number[] }) => (s.szamok.length ? s.szamok.join(", ") : "_________");
+  if (sorok.length === 1) return `A(z) ${sorok[0].kiadSzam}. kiadási szám alatt vásárolt tárgy leltári száma: ${szam(sorok[0])}`;
+  return `A(z) ${sorok.map((s) => s.kiadSzam).join("; ")}. kiadási számok alatt vásárolt tárgyak leltári száma: ${sorok.map(szam).join("; ")}`;
 }
 
 /**
@@ -179,7 +180,9 @@ export function kiseroivNap(o: { gyulekezetNev: string; fejlec?: Fejlec | null; 
   if (sorok.length === 0) return false;
   const szamok = sorok.map((t) => t.kiadSzam).filter((n): n is number => typeof n === "number");
   const cimSzam = szamok.length === 0 ? "" : szamok[0] === szamok[szamok.length - 1] ? `${szamok[0]} sz. kiadás` : `${szamok[0]} - ${szamok[szamok.length - 1]} sz. kiadások`;
-  const leltar = leltariMegjegyzes(sorok.filter((t) => t.tetelKod === "201.12").map((t) => t.kiadSzam).filter((n): n is number => typeof n === "number"));
+  const leltar = leltariMegjegyzes(
+    sorok.flatMap((t) => (typeof t.kiadSzam === "number" && (t.tetelKod === "201.12" || t.leltariSzamok?.length) ? [{ kiadSzam: t.kiadSzam, szamok: t.leltariSzamok ?? [] }] : [])),
+  );
   const ossz = kerek(sorok.reduce((s, t) => s + t.osszeg, 0));
   const lapok = Math.ceil(sorok.length / KISERO_SOR);
   const pgElozo = kiseroElozoOldalak(tetelek, szamla.id, nap);

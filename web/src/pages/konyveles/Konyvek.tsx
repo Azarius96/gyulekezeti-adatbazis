@@ -422,7 +422,7 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
       const elotte = elsoNegativNap(tetelek, szamla!.kezdoEgyenleg);
       const utana = elsoNegativNap([...masikak, { datum: urlap.datum, sor: ujSor, irany: urlap.irany, osszeg }], szamla!.kezdoEgyenleg);
       const figyelem = utana && (!elotte || utana < elotte) ? utana : null;
-      type Valasz = { iratszam: string | null; figyelmeztetes?: string | null; kihagyva?: boolean; uzenet?: string };
+      type Valasz = { iratszam: string | null; figyelmeztetes?: string | null; kihagyva?: boolean; uzenet?: string; leltariSzamok?: number[] };
       const valasz: Valasz = urlap.id
         ? await api.patch<Valasz>(`/api/konyveles/tetelek/${urlap.id}`, adatok)
         : await api.post<Valasz>("/api/konyveles/tetelek", {
@@ -439,7 +439,8 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
         szoveg:
           `${urlap.id ? "Módosítva" : "Rögzítve"}: ${szerkesztettAtvezetes ? "átvezetés" : `${urlap.irany === "BEVETEL" ? "bevétel" : "kiadás"} ${urlap.tetelKod}`}, ${penz(osszeg)} lej – a(z) ${datumHu(urlap.datum)} dátum szerinti helyre került` +
           (kesobbi > 0 ? ` (utólagos pótlás: a későbbi ${kesobbi} tétel egyenlege újraszámolódott).` : ".") +
-          (kapottSzam ? ` A nyugtaszám ${kapottSzam} lett (a javasoltat közben egy másik befizetés kapta).` : ""),
+          (kapottSzam ? ` A nyugtaszám ${kapottSzam} lett (a javasoltat közben egy másik befizetés kapta).` : "") +
+          (valasz.leltariSzamok?.length ? ` Leltári szám: ${valasz.leltariSzamok.join(", ")} (a tárgy nevét, darabszámát a Leltárban javíthatod).` : ""),
         figyelem:
           [
             valasz.figyelmeztetes,
@@ -587,9 +588,33 @@ export function Konyvek({ gyulekezetId, gyulekezetNev, ev, adat, tabla, szerkesz
     }
   };
 
-  /** Az évi kiadási sorszám (a kiadási kísérőíven is ez szerepel) – az összeg alatt, kis betűvel. */
+  /** Leltári szám egy leltári kiadáshoz, amelyiknek még nincs: meglévő tárgyé vagy új. */
+  async function leltarbaVesz(t: Tetel) {
+    const valasz = window.prompt("Ha a tárgy már szerepel a leltárban, írd be a leltári számát.\nHa új, hagyd üresen: a következő szabad számot kapja.", "");
+    if (valasz === null) return;
+    const szam = valasz.trim();
+    if (szam && !/^\d+$/.test(szam)) return setUzenet("A leltári szám egész szám legyen");
+    try {
+      const r = await api.post<{ leltariSzamok: number[] }>(`/api/konyveles/tetelek/${t.id}/leltar`, { leltariSzam: szam ? Number(szam) : null });
+      setSiker({ szoveg: `Leltári szám: ${r.leltariSzamok.join(", ")}.`, figyelem: null });
+      betolt();
+    } catch (err) {
+      setUzenet(hibaSzoveg(err));
+    }
+  }
+
+  /** Az évi kiadási sorszám (a kiadási kísérőíven is ez szerepel) és a leltári szám – az összeg alatt, kis betűvel. */
   const kiadasiSorszam = (t: (typeof megjelenitett)[number]["t"]) =>
-    t.irany === "KIADAS" && !atvezetes(t) && t.kiadSzam != null ? <div className="kv-halvany" title="Évi kiadási sorszám a számlán">{t.kiadSzam}. kiadás</div> : null;
+    t.irany === "KIADAS" && !atvezetes(t) ? (
+      <>
+        {t.kiadSzam != null && <div className="kv-halvany" title="Évi kiadási sorszám a számlán">{t.kiadSzam}. kiadás</div>}
+        {t.leltariSzamok?.length ? (
+          <div className="kv-halvany" title="Leltári szám">leltár: {t.leltariSzamok.join(", ")}</div>
+        ) : szerkeszthet && (t.tetelKod === "201.12" || t.tetelKod === "205.01") ? (
+          <div><button type="button" className="nyomt-link" onClick={() => void leltarbaVesz(t)}>leltári szám</button></div>
+        ) : null}
+      </>
+    ) : null;
 
   return (
     <div className="stack">

@@ -27,7 +27,7 @@ export const TETEL_SUGO: Record<string, string> = {
   "201.05": "Saját tulajdonú, vagy ingyenes használati (comodat) / bérleti szerződéssel használt jármű fenntartási költsége; szerződés nélkül nem fizethető.",
   "201.10": "Szolgáltatások (kéményseprés, tűzoltósági, munkaügyi kiadások, szerződéses takarítás). Nem ide: javítási és építkezési munkák, catering, erdészeti számla.",
   "201.11": "Egyházközségi protokoll (kávé, víz, virág, koszorú). Nem ide: szeretetvendégség, konferencia, szövetségi rendezvény.",
-  "201.12": "Kis értékű leltári tárgy: 2500 lejnél olcsóbb. A drágább eszköz alapeszköz (205.01). A kísérőíven a leltári számot fel kell tüntetni.",
+  "201.12": "Kis értékű leltári tárgy: 2500 lejnél olcsóbb. A drágább eszköz alapeszköz (205.01). Mentéskor magától bekerül a leltárba, és a száma rákerül a kísérőívre.",
   "201.13": "Karbantartás: minden nem engedélyköteles javítás. Az engedélyköteles javítás az „Általános javítások” (205.02).",
   "202.08": "Egyháztag segélyezéséhez kell: kérés, a kérést megindokló dokumentáció és presbiteri határozat.",
   "203.03": "Bankköltség, kezelési díj, árfolyamveszteség, kötvény- vagy részvényeladási veszteség.",

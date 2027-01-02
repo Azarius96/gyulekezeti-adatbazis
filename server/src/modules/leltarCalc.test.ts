@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { leltarCsv, leltariv, leltarVagyonleltar, selejtezettMilli, type LeltarAdat } from "./leltarCalc.js";
+import { leltarCsv, leltariv, leltarVagyonleltar, selejtezettMilli, type LeltarAdat, egyezoVasarlas } from "./leltarCalc.js";
 
 const targy = (o: Partial<LeltarAdat> & { leltariSzam: number }): LeltarAdat => ({
   id: `t${o.leltariSzam}`, csoport: "INGOSAG", megnevezes: "Pad", leiras: null, mertekEgyseg: "db", milli: 1000, egysegBani: 10000,
@@ -57,4 +57,13 @@ test("CSV: minden tétel (a selejtezett is), magyar formátum, képlet-injektál
   assert.match(sorok[2], /^2;Ingóságok;Pad;;db;10;3;7;100,00;700,00;2020-01-01;;;;3\/2027 \(2027-05-01\): 3 db;$/);
   assert.match(sorok[4], /Régi szék;;db;1;1;0;/);
   assert.match(sorok[5], /"'=HYPERLINK\(""x""\);"/);
+});
+
+test("egyező vásárlás: 31 napon belül és 1 lejnél kisebb eltéréssel", () => {
+  const targy = { beszerzesDatuma: "2025-03-15", milli: 2000, egysegBani: 17747 };
+  assert.equal(egyezoVasarlas(targy, { datum: "2025-03-31", bani: 35494 }), true);
+  assert.equal(egyezoVasarlas(targy, { datum: "2025-03-31", bani: 35593 }), true);
+  assert.equal(egyezoVasarlas(targy, { datum: "2025-03-31", bani: 35594 }), false);
+  assert.equal(egyezoVasarlas(targy, { datum: "2025-04-16", bani: 35494 }), false);
+  assert.equal(egyezoVasarlas({ ...targy, beszerzesDatuma: null }, { datum: "2025-03-31", bani: 35494 }), false);
 });

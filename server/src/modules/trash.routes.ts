@@ -4,6 +4,7 @@ import { requireAuth } from "../auth/plugin.js";
 import { getAccessibleGyulekezetIds, canEditGyulekezet, isAdmin } from "../auth/scope.js";
 import { befizetesVisszaallit, egyeztet, nyugtaTranzakcio } from "./nyugtaKonyveles.js";
 import { baniba, lejSzoveg } from "./konyvelesCalc.js";
+import { leltarSzinkron } from "./leltarKonyveles.js";
 
 /** A befizetés-fajták a nyugta-nyilvántartásban: a papírkosárból visszaállítva a könyvelésbe is visszakerülnek. */
 const BEFIZETES_TIPUS: Record<string, "JARULEK" | "ADOMANY" | "SIRHELY"> = { DuesPayment: "JARULEK", Donation: "ADOMANY", GravePurchase: "SIRHELY" };
@@ -369,6 +370,8 @@ export async function trashRoutes(app: FastifyInstance) {
       const parok = await prismaIncludingDeleted.konyvelesiTetel.findMany({ where: { parosId: row.parosId, deletedAt: { not: null }, NOT: { id } } });
       for (const par of parok) await prisma.konyvelesiTetel.update({ where: { id: par.id }, data: { deletedAt: null } });
     }
+    // a kiadáshoz tartozó leltári tárgy is visszajön
+    if (entity === "KonyvelesiTetel") await leltarSzinkron(id).catch((err) => app.log.error(err));
     return restored;
   });
 }

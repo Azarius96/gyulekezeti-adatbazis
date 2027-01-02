@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma, TORLOTTEKKEL } from "../lib/prisma.js";
 import { requireAuth } from "../auth/plugin.js";
 import { gyulHozzaferes, isoNap, napDatum, napSzoveg, nulSzuro, nullaz } from "../lib/gyulHozzaferes.js";
-import { SOROS_TRANZAKCIO, sorbanAllit } from "../lib/sorbanAllit.js";
+import { kovetkezoLeltariSzam, leltarMuvelet } from "./leltarKonyveles.js";
 import { baniba, ervenyesNap } from "./konyvelesCalc.js";
 import { ertekBani, mennyisegMilli, mennyisegSzoveg } from "./raktarCalc.js";
 import { raktarVagyonleltarOsszes } from "./raktar.routes.js";
@@ -115,16 +115,6 @@ function parseHiba(err: z.ZodError): string {
 const tulNagyErtek = (mennyiseg: number, egysegErtek: number) => mennyiseg * egysegErtek > LELTAR_MAX_ERTEK;
 const gyul = z.object({ gyulekezetId: z.string().min(1) });
 
-/** A gyülekezet leltárát módosító műveletek egymás után futnak (számkiosztás, selejtezhető mennyiség). */
-function leltarMuvelet<T>(gyulekezetId: string, fn: (tx: any) => Promise<T>): Promise<T> {
-  return sorbanAllit(`leltar:${gyulekezetId}`, () =>
-    prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`leltar:${gyulekezetId}`}))::text`;
-      return fn(tx);
-    }, SOROS_TRANZAKCIO),
-  );
-}
-
 type Eredmeny = { hiba: string; kod?: number } | { id: string };
 
 /**
@@ -190,8 +180,7 @@ export async function leltarRoutes(app: FastifyInstance) {
     const { gyulekezetId } = parsed.data;
     if (!(await gyulHozzaferes(req, reply, gyulekezetId, false))) return;
     const lista = await targyak(gyulekezetId);
-    const max = await prisma.leltarTargy.aggregate({ where: { gyulekezetId, ...TORLOTTEKKEL }, _max: { leltariSzam: true } });
-    return { targyak: lista.map(dto), kovetkezoSzam: (max._max.leltariSzam ?? 0) + 1 };
+    return { targyak: lista.map(dto), kovetkezoSzam: await kovetkezoLeltariSzam(prisma, gyulekezetId) };
   });
 
   /** A foglalt leltári szám magyarázata (a papírkosárban lévő tárgy is foglalja). */
@@ -220,8 +209,7 @@ export async function leltarRoutes(app: FastifyInstance) {
     const eredmeny = await leltarMuvelet<Eredmeny>(d.gyulekezetId, async (tx) => {
       let szam = d.leltariSzam ?? null;
       if (szam === null) {
-        const max = await tx.leltarTargy.aggregate({ where: { gyulekezetId: d.gyulekezetId, ...TORLOTTEKKEL }, _max: { leltariSzam: true } });
-        szam = (max._max.leltariSzam ?? 0) + 1;
+        szam = await kovetkezoLeltariSzam(tx, d.gyulekezetId);
       } else {
         const h = await szamFoglalt(tx, d.gyulekezetId, szam);
         if (h) return { hiba: h };
@@ -297,7 +285,8 @@ export async function leltarRoutes(app: FastifyInstance) {
       if ((await tx.leltarSelejtezes.count({ where: { targyId: id, sztorno: false } })) > 0) {
         return { hiba: "A tárgyhoz selejtezés tartozik, ezért nem törölhető (a leltárkönyvből nem tűnhet el)" };
       }
-      await tx.leltarTargy.update({ where: { id }, data: { deletedAt: new Date() } });
+      // a leltárban törölt tárgyat a könyvelés későbbi módosítása nem hozza vissza
+      await tx.leltarTargy.update({ where: { id }, data: { deletedAt: new Date(), konyvelesAuto: false } });
       return { id };
     });
     if ("hiba" in eredmeny) return reply.code(409).send({ error: eredmeny.hiba });

@@ -1343,6 +1343,10 @@ model LeltarTargy {
   megjegyzes      String?
   // klenódium, textília, történeti értékű irat vagy könyv: selejtezése tilos
   vedett          Boolean       @default(false)
+  // Könyvelési kiadásból bevezetett (vagy ahhoz kapcsolt) tárgy: a kiadási kísérőíven ennek a száma jelenik meg
+  konyvelesiTetelId String?
+  // a könyvelés vette fel: a kiadás törlésekor ez is a papírkosárba kerül
+  konyvelesAuto     Boolean     @default(false)
 
   selejtezesek LeltarSelejtezes[]
 
@@ -1352,6 +1356,7 @@ model LeltarTargy {
 
   @@unique([gyulekezetId, leltariSzam])
   @@index([gyulekezetId, csoport])
+  @@index([konyvelesiTetelId])
 }
 
 // Selejtezés (leírás a leltárból) presbiteri határozattal. Nem törölhető, a tévesen rögzített sztornózható.

@@ -16,6 +16,7 @@ import { ervenyesNyugtaszam, kovetkezoSzam } from "./nyugtaCalc.js";
 import { keziDuplikatum } from "./befizetesEllenorzes.js";
 import { hasznaltSzam, hasznaltUzenet, kovetkezoKivetele, nyugtaModosit, nyugtaTranzakcio, szamlaloBeallit, type Tx } from "./nyugtaKonyveles.js";
 import { nyugtaIratTipus } from "../lib/iratTipus.js";
+import { LELTAR_KODOK, leltarbaVesz, leltarSzinkron } from "./leltarKonyveles.js";
 
 /**
  * PÉNZÜGYI KÖNYVELÉS - kassza, bankszámlák, költségvetés, számadás, hibaellenőrzés.
@@ -376,19 +377,45 @@ export async function konyvelesRoutes(app: FastifyInstance) {
   });
 
   // ---------- tételek ----------
+  // A leltár követi a könyvelést; ha ez nem sikerül, a könyvelés akkor is megmarad (a sorról kézzel is leltárba vehető)
+  const leltar = (id: string, o?: Parameters<typeof leltarSzinkron>[1]) =>
+    leltarSzinkron(id, o).catch((err) => {
+      app.log.error(err);
+      return [] as number[];
+    });
+  const leltariKod = (...kodok: (string | null | undefined)[]) => kodok.some((k) => LELTAR_KODOK.includes(k ?? ""));
+
+  /** Leltári szám egy leltári kiadáshoz: meglévő tárgyé, a megadott új szám, vagy a következő szabad. */
+  app.post("/api/konyveles/tetelek/:id/leltar", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const parsed = z.object({ leltariSzam: z.number().int().min(1).max(1_000_000).nullish() }).safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: "A leltári szám 1 és 1 000 000 közötti egész szám legyen" });
+    const t = await prisma.konyvelesiTetel.findUnique({ where: { id } });
+    if (!t) return reply.code(404).send({ error: "Nem található" });
+    if (!(await hozzaferes(req, reply, t.gyulekezetId, true))) return;
+    const r = await leltarbaVesz(id, parsed.data.leltariSzam ?? null);
+    if ("hiba" in r) return reply.code(409).send({ error: r.hiba });
+    return r;
+  });
+
   app.get("/api/konyveles/tetelek", async (req, reply) => {
     const parsed = gyulEv.safeParse(req.query);
     if (!parsed.success) return reply.code(400).send({ error: "Hibás adatok" });
     const { gyulekezetId, ev } = parsed.data;
     if (!(await hozzaferes(req, reply, gyulekezetId, false))) return;
     const { szamlak, tetelek, kezdo, szarmaztatott } = await evAdatai(gyulekezetId, ev);
+    // a kiadásokhoz tartozó leltári számok (a kísérőívre ezek kerülnek)
+    const leltariSzamok = new Map<string, number[]>();
+    for (const x of await prisma.leltarTargy.findMany({ where: { gyulekezetId, konyvelesiTetelId: { not: null } }, select: { konyvelesiTetelId: true, leltariSzam: true }, orderBy: { leltariSzam: "asc" } })) {
+      leltariSzamok.set(x.konyvelesiTetelId!, [...(leltariSzamok.get(x.konyvelesiTetelId!) ?? []), x.leltariSzam]);
+    }
     return {
       ev,
       szamlak: szamlak.map((s) => ({ id: s.id, kod: s.kod, tipus: s.tipus, nev: s.nev, bankNev: s.bankNev, iban: s.iban, valuta: s.valuta, kezdoEgyenleg: lej(kezdo[s.id] ?? 0), kezdoSzarmaztatott: szarmaztatott[s.id] ?? true })),
       // a kiadási sorszám (Kiad. sz.) számlánként, az évi kiadások időrendjében - menet közben számolva, nincs eltárolva
       tetelek: (() => {
         const kiad = kiadasSzamok(tetelek.map((t) => ({ id: t.id, szamlaId: t.szamlaId, datum: nap(t.datum), sor: t.sor, irany: t.irany, tetelKod: t.tetelKod, partnerSzamlaId: t.partnerSzamlaId })));
-        return tetelek.map((t) => ({ ...tetelDto(t), kiadSzam: kiad.get(t.id) ?? null }));
+        return tetelek.map((t) => ({ ...tetelDto(t), kiadSzam: kiad.get(t.id) ?? null, leltariSzamok: leltariSzamok.get(t.id) ?? [] }));
       })(),
       forrasok: await nyugtaForrasok(tetelek.flatMap((t) => (t.nyugtaId ? [t.nyugtaId] : []))),
     };
@@ -493,9 +520,11 @@ export async function konyvelesRoutes(app: FastifyInstance) {
       return { kihagyva: true as const, uzenet: `Már benne van a könyvben (${mi}), nem írtam be újra.`, meglevoId: m.id };
     };
     if (!nyugtas) {
-      return sorbanAllit(konyvelesKulcs(d.gyulekezetId, ev), () => prisma.$transaction(async (tx) => {
+      const uj = await sorbanAllit(konyvelesKulcs(d.gyulekezetId, ev), () => prisma.$transaction(async (tx) => {
         return (await marBenne(tx as unknown as Tx)) ?? tetelDto(await letrehoz(tx as unknown as Tx, nullaz(d.iratszam)));
       }, SOROS_TRANZAKCIO));
+      if ("kihagyva" in uj || !leltariKod(uj.tetelKod)) return uj;
+      return { ...uj, leltariSzamok: await leltar(uj.id, { letrehoz: true }) };
     }
     return nyugtaTranzakcio(d.gyulekezetId, async (tx) => {
       const van = await marBenne(tx);
@@ -573,7 +602,8 @@ export async function konyvelesRoutes(app: FastifyInstance) {
         },
       });
     }, SOROS_TRANZAKCIO));
-    return tetelDto(uj);
+    if (!leltariKod(regi.tetelKod, uj.tetelKod)) return tetelDto(uj);
+    return { ...tetelDto(uj), leltariSzamok: await leltar(uj.id, { letrehoz: uj.tetelKod !== regi.tetelKod || uj.irany !== regi.irany, regi }) };
   });
 
   /**
@@ -646,6 +676,7 @@ export async function konyvelesRoutes(app: FastifyInstance) {
     await sorbanAllit(konyvelesKulcs(t.gyulekezetId, t.ev), () => prisma.$transaction(async (tx) => {
       for (const x of idk) await tx.konyvelesiTetel.update({ where: { id: x }, data: { deletedAt: mikor } });
     }, SOROS_TRANZAKCIO));
+    if (leltariKod(t.tetelKod)) await leltar(id);
     return { ok: true, torolt: idk.length };
   });
 
