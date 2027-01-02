@@ -67,22 +67,24 @@ export async function dashboardRoutes(app: FastifyInstance) {
 
     const where = gyulekezetIds ? { gyulekezetId: { in: gyulekezetIds } } : {};
 
-    const currentYear = new Date().getFullYear();
-    // Az idei elhunytak száma a TEMETŐ adataiból jön: a folyó évben rögzített (temetési dátumú) temetések
-    // száma - a kártyára kattintva a Temető oldal nyílik meg, ugyanezekkel az adatokkal.
-    const [elhunytakIdenre, elkoltoztekIdenre, kor] = await Promise.all([
+    // Az elmúlt 12 hónap, nem a naptári év: januárban se tűnjön el a decemberi költözés és haláleset.
+    const ma = new Date();
+    const ettol = new Date(Date.UTC(ma.getFullYear() - 1, ma.getMonth(), ma.getDate()));
+    const currentYear = ma.getFullYear();
+    // Az elhunytak száma a TEMETŐ adataiból jön (temetési dátum szerint) - a kártyára kattintva a Temető oldal nyílik meg.
+    const [elhunytak12, elkoltoztek12, kor] = await Promise.all([
       prisma.burial.count({
         where: {
           person: where,
-          datuma: { gte: new Date(currentYear, 0, 1), lte: new Date(currentYear, 11, 31, 23, 59, 59) },
+          datuma: { gte: ettol },
         },
       }),
-      // Az idén elköltözöttek: a gyülekezetből ténylegesen kikerült (ismeretlen célba költözött és most is kiköltözött, vagy
-      // másik gyülekezetbe átadott) tagok, a költözés (kezdeményezés) dátuma szerint az idei évben.
+      // Az elköltözöttek: a gyülekezetből ténylegesen kikerült (ismeretlen célba költözött és most is kiköltözött, vagy
+      // másik gyülekezetbe átadott) tagok, a költözés (kezdeményezés) dátuma szerint.
       prisma.movingRequest.count({
         where: {
           ...(gyulekezetIds ? { forrasGyulekezetId: { in: gyulekezetIds } } : {}),
-          kezdemenyezve: { gte: new Date(currentYear, 0, 1), lte: new Date(currentYear, 11, 31, 23, 59, 59) },
+          kezdemenyezve: { gte: ettol },
           OR: [{ status: "ELFOGADVA" }, { status: "ISMERETLEN_CELBA", person: { elkoltozott: true } }],
         },
       }),
@@ -158,8 +160,8 @@ export async function dashboardRoutes(app: FastifyInstance) {
 
     return {
       osszlétszám,
-      elhunytakIdenre,
-      elkoltoztekIdenre,
+      elhunytak12,
+      elkoltoztek12,
       ferfiak,
       nok,
       konfirmaloKoruak,

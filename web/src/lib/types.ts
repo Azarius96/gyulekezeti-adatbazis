@@ -304,9 +304,9 @@ export interface Gyulekezet {
 
 export interface DashboardStats {
   osszlétszám: number;
-  elhunytakIdenre: number;
+  elhunytak12: number;
   /** Az idén elköltözött, átiratkozott vagy kiiratkozott (a gyülekezetből kikerült) tagok száma. */
-  elkoltoztekIdenre: number;
+  elkoltoztek12: number;
   ferfiak: number;
   nok: number;
   konfirmaloKoruak: number;

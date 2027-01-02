@@ -113,7 +113,6 @@ export function Dashboard() {
   }, [gyulekezetId, megyeId]);
 
   const gy = gyulekezetId ? `&gyulekezetId=${gyulekezetId}` : "";
-  const currentYear = new Date().getFullYear();
 
   // Püspöki (csak statisztika) fiók: nincs gyors művelet, nincs hivatkozás személyes adatokra, nincs aktivitás/esemény.
   const statsOnly = isStatsOnly(user);
@@ -148,10 +147,10 @@ export function Dashboard() {
         <>
           <div className="kv-stat-racs">
             <StatCard label="Összlétszám (élő tagok)" value={stats.osszlétszám} to={linkTo(`/haztartasok?elhunyt=false${gy}`)} icon={IconUsers} tone="blue" />
-            <StatCard label={`Elhunytak (${currentYear})`} value={stats.elhunytakIdenre} to={linkTo("/temeto")} icon={IconCross} tone="muted" />
+            <StatCard label="Elhunytak (12 hónap)" value={stats.elhunytak12} to={linkTo("/temeto")} icon={IconCross} tone="muted" />
             <StatCard
-              label={`Elköltözött, átiratkozott (${currentYear})`}
-              value={stats.elkoltoztekIdenre}
+              label="Elköltözött, átiratkozott (12 hónap)"
+              value={stats.elkoltoztek12}
               to={linkTo("/anyakonyvek?ful=koltozesek")}
               icon={IconMapPin}
               tone="accent"

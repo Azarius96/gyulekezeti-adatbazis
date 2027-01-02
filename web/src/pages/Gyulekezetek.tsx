@@ -66,8 +66,8 @@ function StatGrid({ stats }: { stats: DashboardStats }) {
       <StatTile label="Presbiterek" value={stats.presbiterek} />
       <StatTile label="Gondnokok" value={stats.gondnokok} />
       <StatTile label="Nőszövetség" value={stats.noszovetseg} />
-      <StatTile label="Elhunytak idén" value={stats.elhunytakIdenre} />
-      <StatTile label="Elköltözöttek idén" value={stats.elkoltoztekIdenre} />
+      <StatTile label="Elhunytak (12 hónap)" value={stats.elhunytak12} />
+      <StatTile label="Elköltözöttek (12 hónap)" value={stats.elkoltoztek12} />
     </div>
   );
 }
