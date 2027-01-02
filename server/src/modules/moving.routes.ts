@@ -222,6 +222,10 @@ export async function movingRoutes(app: FastifyInstance) {
         ...(parsed.data.kezdemenyezve !== undefined ? { kezdemenyezve: new Date(parsed.data.kezdemenyezve) } : {}),
       },
     });
+    // A háztartási tagság a költözés napjával zárult: a dátum javításakor az is vele mozog (a törlés erről ismeri fel).
+    if (updated.status === "ISMERETLEN_CELBA" && updated.kezdemenyezve.getTime() !== existing.kezdemenyezve.getTime()) {
+      await prisma.householdMember.updateMany({ where: { personId: existing.personId, vege: existing.kezdemenyezve }, data: { vege: updated.kezdemenyezve } });
+    }
     return updated;
   });
 
@@ -234,9 +238,13 @@ export async function movingRoutes(app: FastifyInstance) {
       return reply.code(403).send({ error: "Nincs jogosultság" });
     }
     await prisma.movingRequest.delete({ where: { id } });
-    // Egy ismeretlen célba költözés törlése (tévedés javítása) a személyt újra aktív taggá teszi.
+    // Egy ismeretlen célba költözés törlése (tévedés javítása) a személyt újra aktív taggá teszi,
+    // és visszateszi oda, ahonnan a költözés kivette - kivéve, ha azóta máshová került.
     if (existing.status === "ISMERETLEN_CELBA") {
-      await prisma.person.updateMany({ where: { id: existing.personId, elkoltozott: true }, data: { elkoltozott: false } });
+      const { count } = await prisma.person.updateMany({ where: { id: existing.personId, elkoltozott: true }, data: { elkoltozott: false } });
+      if (count > 0 && (await prisma.householdMember.count({ where: { personId: existing.personId, vege: null } })) === 0) {
+        await prisma.householdMember.updateMany({ where: { personId: existing.personId, vege: existing.kezdemenyezve }, data: { vege: null } });
+      }
     }
     return { ok: true };
   });
